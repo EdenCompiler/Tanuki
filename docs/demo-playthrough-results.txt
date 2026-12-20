@@ -1,0 +1,31 @@
+OPENING STORY 1/7   Meet Bunbuku
+OPENING STORY 1/7   Meet Bunbuku
+ELDER TALK 1/7   Meet Bunbuku
+ELDER TALK 1/7   Meet Bunbuku
+RECIPE DRAW 2/7   Relight the Lantern Court
+COURT STORY 3/7   Find Petalbrook's lost tale
+MAP JOURNAL 3/7   Find Petalbrook's lost tale
+PETALBROOK EXPLORE 3/7   Find Petalbrook's lost tale
+TALE EXPLORE 4/7   Hear the lanternmakers
+PETAL-TALK TALK 4/7   Hear the lanternmakers
+PETAL-TALK TALK 4/7   Hear the lanternmakers
+MAP JOURNAL 5/7   Speak with Sunreed's keeper
+SUNREED EXPLORE 5/7   Speak with Sunreed's keeper
+SUN-TALK TALK 5/7   Speak with Sunreed's keeper
+SUN-TALK TALK 5/7   Speak with Sunreed's keeper
+ROAD EXPLORE 6/7   Defeat the Loose Bracket
+ROAD-WALK EXPLORE 6/7   Defeat the Loose Bracket
+ROAD-WALK EXPLORE 6/7   Defeat the Loose Bracket
+ROAD-WALK EXPLORE 6/7   Defeat the Loose Bracket
+BOSS-INTRO STORY 6/7   Defeat the Loose Bracket
+BATTLE EXPLORE 6/7   Defeat the Loose Bracket
+HEAD EXPLORE 6/7   Defeat the Loose Bracket
+GAPING EXPLORE 6/7   Defeat the Loose Bracket
+VICTORY STORY 7/7   Return the trade lantern
+MAP JOURNAL 7/7   Return the trade lantern
+ACCORD-TALK TALK 7/7   Return the trade lantern
+ACCORD-TALK TALK 7/7   Return the trade lantern
+ENDING STORY NIL
+ENDING STORY NIL
+COMPLETE MENU NIL
+COMPLETE 9 casts 3 foes 7 quests

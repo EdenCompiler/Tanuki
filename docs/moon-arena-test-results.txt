@@ -1,0 +1,77 @@
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 575/575 tests passed
+
+Rush real-input walkthrough:
+HALL MENU / wave NIL / hp 8 / ink 8.00
+LOADOUT MENU / wave NIL / hp 8 / ink 8.00
+READY EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+WAVE EXPLORE / wave 1 / hp 10 / ink 12.00
+IMPACT EXPLORE / wave 1 / hp 10 / ink 10.00
+IMPACT EXPLORE / wave 1 / hp 10 / ink 8.01
+IMPACT EXPLORE / wave 1 / hp 10 / ink 6.01
+IMPACT EXPLORE / wave 1 / hp 10 / ink 4.03
+IMPACT EXPLORE / wave 1 / hp 10 / ink 2.06
+IMPACT EXPLORE / wave 1 / hp 10 / ink 12.00
+WAVE-CLEAR EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 1 / hp 10 / ink 12.00
+WAVE EXPLORE / wave 2 / hp 10 / ink 12.00
+IMPACT EXPLORE / wave 2 / hp 10 / ink 10.00
+IMPACT EXPLORE / wave 2 / hp 10 / ink 8.01
+IMPACT EXPLORE / wave 2 / hp 10 / ink 6.01
+IMPACT EXPLORE / wave 2 / hp 10 / ink 4.03
+IMPACT EXPLORE / wave 2 / hp 10 / ink 2.06
+IMPACT EXPLORE / wave 2 / hp 10 / ink 10.00
+IMPACT EXPLORE / wave 2 / hp 10 / ink 12.00
+WAVE-CLEAR EXPLORE / wave 2 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 2 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 2 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 2 / hp 10 / ink 12.00
+COUNTDOWN EXPLORE / wave 2 / hp 10 / ink 12.00
+WAVE EXPLORE / wave 3 / hp 10 / ink 12.00
+IMPACT EXPLORE / wave 3 / hp 10 / ink 10.00
+IMPACT EXPLORE / wave 3 / hp 10 / ink 8.01
+IMPACT EXPLORE / wave 3 / hp 10 / ink 6.01
+IMPACT EXPLORE / wave 3 / hp 10 / ink 4.03
+IMPACT EXPLORE / wave 3 / hp 10 / ink 2.06
+IMPACT EXPLORE / wave 3 / hp 10 / ink 0.06
+APPROACH EXPLORE / wave 3 / hp 10 / ink 0.22
+APPROACH EXPLORE / wave 3 / hp 10 / ink 0.36
+DODGE EXPLORE / wave 3 / hp 10 / ink 0.55
+APPROACH EXPLORE / wave 3 / hp 10 / ink 0.69
+APPROACH EXPLORE / wave 3 / hp 10 / ink 0.83
+MELEE EXPLORE / wave 3 / hp 10 / ink 0.85
+MELEE EXPLORE / wave 3 / hp 10 / ink 0.92
+MELEE EXPLORE / wave 3 / hp 10 / ink 1.01
+MELEE EXPLORE / wave 3 / hp 10 / ink 1.08
+MELEE EXPLORE / wave 3 / hp 10 / ink 1.16
+RESULTS MENU / wave 3 / hp 10 / ink 1.19
+SUCCESS: VICTORY score 3573, time 9.30s, cleared 3.
+
+Other finite modes:
+GAUNTLET WAVE wave 1: HP 10, ink 12.0
+GAUNTLET WAVE-CLEAR wave 1: HP 10, ink 9.0
+GAUNTLET WAVE wave 2: HP 10, ink 9.8
+GAUNTLET WAVE-CLEAR wave 2: HP 10, ink 12.0
+GAUNTLET WAVE wave 3: HP 10, ink 12.0
+GAUNTLET WAVE-CLEAR wave 3: HP 10, ink 12.0
+GAUNTLET WAVE wave 4: HP 10, ink 12.0
+GAUNTLET WAVE-CLEAR wave 4: HP 10, ink 7.0
+GAUNTLET WAVE wave 5: HP 10, ink 7.8
+GAUNTLET RESULTS wave 5: HP 9, ink 2.1
+GAUNTLET COMPLETE: 5 waves, score 5541, 11.11 seconds.
+CIRCUIT WAVE wave 1: HP 10, ink 12.0
+CIRCUIT WAVE-CLEAR wave 1: HP 10, ink 12.0
+CIRCUIT WAVE wave 2: HP 10, ink 12.0
+CIRCUIT WAVE-CLEAR wave 2: HP 10, ink 12.0
+CIRCUIT WAVE wave 3: HP 10, ink 12.0
+CIRCUIT WAVE-CLEAR wave 3: HP 10, ink 6.1
+CIRCUIT WAVE wave 4: HP 10, ink 7.0
+CIRCUIT RESULTS wave 4: HP 6, ink 2.1
+CIRCUIT COMPLETE: 4 waves, score 4434, 19.11 seconds.

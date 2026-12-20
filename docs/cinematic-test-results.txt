@@ -1,0 +1,15 @@
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 568/568 tests passed
+
+Native frame and score smoke:
+VALLEY 2.0s: 345 batches; 0 lights; 1 emitters
+TRADE 6.5s: 387 batches; 1 lights; 1 emitters
+THEFT 11.7s: 398 batches; 1 lights; 3 emitters
+COURT 16.6s: 382 batches; 3 lights; 2 emitters
+WAKE 20.8s: 406 batches; 1 lights; 2 emitters
+CHO 25.8s: 406 batches; 1 lights; 2 emitters
+HANDOFF 30.5s: 406 batches; 1 lights; 2 emitters
+HANDOFF OK #<V3 0.000 0.000 8.000>
+SCORE 727650 samples
+OPTIONAL AUDIO BACKEND OK
+OPENAL NULL-DEVICE: soundtrack play, seek, stop verified.

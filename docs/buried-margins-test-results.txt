@@ -1,0 +1,9 @@
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 624/624 tests passed
+LEAF-AUDIO-TESTS: 6/6 tests passed
+
+Input-driven playthrough of all three ruins:
+RELIEVED: DONE position -0.2 -19.8 HP 18 ink 25.0 ticks 1202
+SUNKEN-SCRIPT: DONE position 0.2 -19.8 HP 18 ink 26.0 ticks 2376
+FROST-OBSERVATORY: DONE position 0.3 -19.8 HP 18 ink 27.0 ticks 3512
+PASS: 3512 ticks / 1756 frames

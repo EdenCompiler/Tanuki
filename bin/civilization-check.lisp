@@ -1,0 +1,16 @@
+;;;; Verify the real default-sized game, with no smaller test terrain.
+(require :asdf)
+(handler-bind ((style-warning #'muffle-warning)) (asdf:load-system :tanuki/play))
+(in-package :tanuki)
+(let* ((start (get-internal-real-time))
+       (g (new-game :title t :settings (make-settings :graphics :low-end)))
+       (terrain (game-terrain g))
+       (seconds (/ (- (get-internal-real-time) start) (float internal-time-units-per-second))))
+  (assert (= (terrain-size terrain) 1440f0))
+  (assert (= (mesh-vertex-count (terrain-mesh terrain)) (* 577 577)))
+  (assert (= (length (world-of-kind (game-world g) :frontier-folk)) 144))
+  (let ((f (game-frame g)))
+    (assert (plusp (length (frame-batches f)))))
+  (format t "Default-sized launch: 1440 units, ~D vertices, 144 NPCs; initialization ~,2Fs on test CPU.~%"
+          (mesh-vertex-count (terrain-mesh terrain)) seconds)
+  (finish-output))

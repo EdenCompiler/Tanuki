@@ -1,0 +1,5 @@
+1024x768 pointer 152.0/645.6 mapped to 190.0/687.0
+1280x720 pointer 640.0/360.0 mapped to 640.0/360.0
+1920x1080 pointer 0.0/0.0 mapped to 0.0/0.0
+640x480 pointer 320.0/240.0 mapped to 640.0/360.0
+GLFW symbol and all four letterbox transforms passed.

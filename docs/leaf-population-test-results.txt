@@ -1,0 +1,4 @@
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 555/555 tests passed
+
+Standalone engine example and 136 core tests passed. 96 residents, 24 per village.

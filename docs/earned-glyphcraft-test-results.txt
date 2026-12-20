@@ -1,0 +1,19 @@
+Earned Glyphcraft release verification
+
+Regression suite:
+  Leaf: 136/136
+  Tanuki: 693/693
+  Leaf Audio: 6/6
+  Total: 835/835
+
+Full campaign input-driven playthrough, fast dialogue:
+  35,442 live simulation ticks (19.69 minutes)
+  29/29 story objectives completed
+  All Redactor phases observed; finale reached with 12 HP.
+  No teleport, time skip, or injected gameplay state.
+  Walking 438.3s; combat 636.9s; reading 10.7s.
+  This was an automated gameplay-input test, not a human playtest.
+
+Recorded early-game playtest: 41.1s, 854x480, 30fps, audio.
+  Shows actual first arena combat and promotion from Novice to Apprentice.
+  Capture preceded the final minor defensive timing and arena-boundary fixes.

@@ -1,0 +1,24 @@
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 598/598 tests passed
+
+Native input-driven route and 30fps capture results (384-cell terrain):
+30 frames #<V3 0.000 0.000 8.645>
+60 frames #<V3 0.000 1.003 14.318>
+90 frames #<V3 0.000 -1.200 19.484>
+120 frames #<V3 0.000 -1.200 26.483>
+150 frames #<V3 0.000 0.650 32.297>
+180 frames #<V3 0.000 0.650 35.019>
+210 frames #<V3 0.000 -1.200 42.018>
+240 frames #<V3 0.000 3.190 49.018>
+270 frames #<V3 0.000 1.800 56.018>
+300 frames #<V3 0.000 8.515 59.442>
+330 frames #<V3 0.000 7.800 65.065>
+360 frames #<V3 0.000 7.800 65.065>
+390 frames #<V3 -4.503 14.900 65.066>
+420 frames #<V3 -15.073 13.238 65.066>
+450 frames #<V3 -16.551 3.000 61.420>
+480 frames #<V3 -16.551 3.000 61.420>
+Final travel position #<V3 -16.551 3.000 61.419>; marks (:MOON-ISLET :WIND-CRAG
+                                                         :LOST-STAMP); frames 486
+
+Video decoded without errors. 960x540, 486 native frames, 30 fps, 16.2 seconds. Offline rendered; this is not a live hardware FPS benchmark.

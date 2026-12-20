@@ -1,0 +1,16 @@
+Verification (Kinetic Codex / Borrowed Storms)
+874/874 automated tests passed: 136 Leaf, 732 Tanuki, 6 Leaf Audio.
+11 focused new tests also passed: legality, progression, costs, motion,
+collision, local air limits, actual vortex force and natural/arcane cost.
+Full unmodified public campaign: PASS 26.93 minutes; 48,469 real input
+ticks; 29 restored objectives; three Redactor phases. No time skips,
+teleports, forced ranks or quest flag mutations.
+Input-driven detours through earned ranks:
+  Featherfall 2 ink; jump peak 1.53 -> 2.28 paces.
+  Stone Stance 3 ink; Ice Skates 2 ink.
+  Kinetic Step 3 ink; 2.08 paces of motion without movement input.
+  Borrowed Storm 2 ink; atmospheric instability produced a natural vortex.
+  Arcane Vortex 6 ink; direct creation formed an arcane vortex.
+Reproducible detours: bin/kinetic-air-playthrough.lisp fast (from game root
+with ASDF dependencies configured). Supply a raw RGB path to record the
+rendered run and make .qa first for the audio file.

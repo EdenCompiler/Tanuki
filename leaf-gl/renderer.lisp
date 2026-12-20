@@ -1,0 +1,626 @@
+;;;; renderer.lisp — DRAW-FRAME: turns one immutable FRAME into pixels.
+;;;;
+;;;; (draw-frame renderer frame) => renderer'
+;;;; The RENDERER is an immutable record of GPU object handles and caches; drawing returns
+;;;; a *new* renderer (with any freshly uploaded meshes/buffers recorded in it). The passes:
+;;;;   1 shadow     depth of the world from the moon
+;;;;   2 scene      sky, terrain, toon objects + ink outlines, water, glow, particles (4x MSAA, HDR)
+;;;;   3 resolve    MSAA -> texture
+;;;;   4 bloom      bright pass + separable blurs at 1/2 and 1/4 resolution
+;;;;   5 composite  tonemap, bloom, vignette, grain, paper, "moon-time" grade
+;;;;   6 ui         text and rectangles on top, unaffected by post effects
+
+(in-package :leaf-gl)
+
+(defconstant +shadow-size+ 2048)
+
+(define-record gpu-mesh (vbo 0) (ebo 0) (index-count 0) (source nil))
+(define-record gpu-batch (vao 0) (instance-buffer 0) (data nil) (index-count 0) (mesh-key nil) (mesh-vbo 0) (mesh-generation nil) (capacity 0))
+
+(define-record renderer (:export t)
+  (programs (pmap-empty)) (meshes (pmap-empty)) (batches (pmap-empty)) (textures (pmap-empty))
+  (width 1280) (height 720) (samples 4) (profile :quality) (offscreen nil)
+  (scene nil) (resolve nil) (bloom-a nil) (bloom-b nil) (bloom-c nil) (bloom-d nil) (shadow nil) (final nil) (interface nil)
+  (uniform-cache (make-hash-table :test #'equal)) (resource-age (make-hash-table :test #'equal)) (tile-merge-cache (make-hash-table :test #'equal)) (frame-index 0) (texture-sources (pmap-empty)) (stats nil) (ui-items nil) (ui-count 0) (ui-capacity 0) (font-texture 0) (ui-vao 0) (ui-buffer 0) (empty-vao 0) (water-mesh nil))
+
+(defun renderer-final-fbo (renderer)
+  "The framebuffer that holds the finished image (0 = the window)."
+  (if (renderer-offscreen renderer) (target-fbo (renderer-final renderer)) 0))
+
+;;; --- Creation / resizing ---------------------------------------------------------------------------
+
+(defun profile-scale (profile)
+  ;; Raise the sampling floor. The inexpensive world LOD, particle and light
+  ;; limits are independent of this policy and remain in force.
+  (case profile (:low-end .75) (:performance .85) (t 1.0)))
+(defun profile-samples (profile) (if (eq profile :quality) 4 1))
+(defun profile-shadow-size (profile) (case profile (:low-end 512) (:performance 1024) (:quality +shadow-size+) (t 1536)))
+(defun profile-tier (profile) (case profile (:low-end 2) (:performance 1) (t 0)))
+(defun profile-ui-samples (profile &optional (width 1280) (height 720))
+  ;; The UI receives native-resolution coverage even on low-end machines.
+  ;; Avoid a large multisampled desktop-sized buffer for UHD low-end output.
+  (if (eq profile :low-end) (if (<= (* width height) 2073600) 2 1) 4))
+(defun profile-aa-strength (profile)
+  (case profile (:low-end .87f0) (:performance .78f0) (:balanced .63f0) (otherwise 0f0)))
+(defun profile-render-size (profile width height)
+  "Native output remains WIDTHxHEIGHT. A proportional cap bounds expensive
+scene work at larger windows, never stretches the scene's aspect ratio."
+  (let* ((w (max 1 width)) (h (max 1 height))
+         (cap (case profile (:low-end '(1152 648)) (:performance '(1920 1080))
+                 (:balanced '(2560 1440)) (otherwise nil)))
+         (scale (if cap (min (profile-scale profile) (/ (float (first cap) 1f0) w)
+                              (/ (float (second cap) 1f0) h))
+                    (profile-scale profile))))
+    (values (max 1 (round (* scale w))) (max 1 (round (* scale h))))))
+
+(defun make-targets (renderer width height)
+  (multiple-value-bind (sw sh) (profile-render-size (renderer-profile renderer) width height)
+  (let* (         (half-w (max 1 (floor sw 2))) (half-h (max 1 (floor sh 2)))
+         (quarter-w (max 1 (floor sw 4))) (quarter-h (max 1 (floor sh 4)))
+         (low (eq (renderer-profile renderer) :low-end))
+         (scene (make-scene-target sw sh (renderer-samples renderer))))
+    (renderer-with renderer
+      :width width :height height
+      :scene scene
+      :resolve (if (= (renderer-samples renderer) 1) scene (make-color-target sw sh :label "resolve"))
+      :bloom-a (make-color-target (if low quarter-w half-w) (if low quarter-h half-h) :label "bloom-a")
+      :bloom-b (make-color-target (if low quarter-w half-w) (if low quarter-h half-h) :label "bloom-b")
+      :bloom-c (make-color-target (if low 1 quarter-w) (if low 1 quarter-h) :label "bloom-c")
+      :bloom-d (make-color-target (if low 1 quarter-w) (if low 1 quarter-h) :label "bloom-d")
+      :interface (make-interface-target width height (profile-ui-samples (renderer-profile renderer) width height))
+      :final (and (renderer-offscreen renderer)
+                  (make-color-target width height :internal +rgba8+ :type +unsigned-byte+ :label "final"))))))
+
+(defun delete-targets (renderer)
+  (dolist (target (remove-duplicates (list (renderer-scene renderer) (renderer-resolve renderer) (renderer-bloom-a renderer)
+                        (renderer-bloom-b renderer) (renderer-bloom-c renderer) (renderer-bloom-d renderer)
+                        (renderer-final renderer) (renderer-interface renderer)) :test #'eq))
+    (delete-target target)))
+
+(defun make-gl-renderer (width height &key (profile :quality) (samples (profile-samples profile)) offscreen)
+  "Compile every program, create targets and static resources. OFFSCREEN renders to an
+RGBA8 texture instead of the window (for screenshots)."
+  (let* ((renderer (make-renderer :programs (pmap-map-values #'link-program (all-shaders))
+                                  :samples samples :profile profile :offscreen offscreen
+                                  :font-texture (make-font-texture)
+                                  :empty-vao (gen-id #'gl-gen-vertex-arrays)
+                                  :ui-vao (gen-id #'gl-gen-vertex-arrays) :ui-buffer (gen-id #'gl-gen-buffers)
+                                  :water-mesh (make-disc-mesh :water-disc 48)
+                                  :shadow (make-shadow-target (profile-shadow-size profile))))
+         (renderer (make-targets renderer width height)))
+    ;; UI vertex layout: pos(2) uv(2) color(4)
+    (gl-bind-vertex-array (renderer-ui-vao renderer))
+    (gl-bind-buffer +array-buffer+ (renderer-ui-buffer renderer))
+    (loop for (index size offset) in '((0 2 0) (1 2 8) (2 4 16))
+          do (gl-enable-vertex-attrib-array index)
+             (gl-vertex-attrib-pointer index size +gl-float+ 0 32 (cffi:make-pointer offset)))
+    renderer))
+
+(defun renderer-resize (renderer width height)
+  "Recreate size-dependent targets when the window size changed."
+  (if (and (= width (renderer-width renderer)) (= height (renderer-height renderer)))
+      renderer
+      (progn (delete-targets renderer) (make-targets renderer width height))))
+
+(defun renderer-set-profile (renderer profile)
+  "Change the render targets only on an explicit settings change; UI stays native."
+  (if (eq profile (renderer-profile renderer)) renderer
+      (progn
+        (delete-targets renderer) (delete-target (renderer-shadow renderer))
+        (make-targets (renderer-with renderer :profile profile :samples (profile-samples profile)
+                                     :shadow (make-shadow-target (profile-shadow-size profile)))
+                      (renderer-width renderer) (renderer-height renderer)))))
+
+;;; --- Uploading meshes and batches (cached by key; re-uploaded only when the data object changes) ---------
+
+(defun upload-mesh (mesh)
+  (let ((vbo (gen-id #'gl-gen-buffers)) (ebo (gen-id #'gl-gen-buffers))
+        (vertices (mesh-data-vertices mesh)) (indices (mesh-data-indices mesh)))
+    (gl-bind-vertex-array 0)
+    (gl-bind-buffer +array-buffer+ vbo)
+    (cffi:with-pointer-to-vector-data (p vertices) (gl-buffer-data +array-buffer+ (* 4 (length vertices)) p +static-draw+))
+    (gl-bind-buffer +element-array-buffer+ ebo)
+    (cffi:with-pointer-to-vector-data (p indices) (gl-buffer-data +element-array-buffer+ (* 4 (length indices)) p +static-draw+))
+    (make-gpu-mesh :vbo vbo :ebo ebo :index-count (length indices) :source mesh)))
+
+(defun stream-buffer (buffer data capacity)
+  "Reuse allocation for shrinking/changing streams and grow geometrically.
+Zero-length draws are valid; do not hand GL an empty-array pointer."
+  (let* ((bytes (* 4 (length data)))
+         (next (if (>= capacity (max 4 bytes)) capacity
+                   (max 256 (ash 1 (integer-length (max 1 (1- bytes))))))))
+    (gl-bind-buffer +array-buffer+ buffer)
+    (when (/= next capacity)
+      (gl-buffer-data +array-buffer+ next (cffi:null-pointer) +dynamic-draw+))
+    (when (plusp bytes)
+      (cffi:with-pointer-to-vector-data (p data)
+        (gl-buffer-sub-data +array-buffer+ 0 bytes p)))
+    next))
+
+(defun upload-instances (buffer data &optional (capacity 0))
+  (stream-buffer buffer data capacity))
+
+(defun same-mesh-source-p (a b)
+  (or (eq a b)
+      (and a b (equalp (mesh-data-vertices a) (mesh-data-vertices b))
+           (equalp (mesh-data-indices a) (mesh-data-indices b)))))
+
+(defun upload-batch (gpu-mesh data &optional mesh-key)
+  (let ((vao (gen-id #'gl-gen-vertex-arrays)) (instances (gen-id #'gl-gen-buffers)))
+    (gl-bind-vertex-array vao)
+    (gl-bind-buffer +array-buffer+ (gpu-mesh-vbo gpu-mesh))
+    (gl-bind-buffer +element-array-buffer+ (gpu-mesh-ebo gpu-mesh))
+    (loop for (index size offset) in '((0 3 0) (1 3 12) (2 2 24) (9 4 32))
+          do (gl-enable-vertex-attrib-array index)
+             (gl-vertex-attrib-pointer index size +gl-float+ 0 (* 4 +vertex-floats+) (cffi:make-pointer offset)))
+    (let ((capacity (upload-instances instances data)))
+    (loop for (index size offset) in '((3 4 0) (4 4 16) (5 4 32) (6 4 48) (7 4 64) (8 4 80))
+          do (gl-enable-vertex-attrib-array index)
+             (gl-vertex-attrib-pointer index size +gl-float+ 0 96 (cffi:make-pointer offset))
+             (gl-vertex-attrib-divisor index 1))
+    (make-gpu-batch :vao vao :instance-buffer instances :data data :index-count (gpu-mesh-index-count gpu-mesh) :mesh-key mesh-key :mesh-vbo (gpu-mesh-vbo gpu-mesh) :mesh-generation gpu-mesh :capacity capacity))))
+
+(defun water-batch (frame &optional mesh)
+  (let ((level (atmosphere-water-level (frame-atmosphere frame))))
+    (batch-of :water (or mesh (make-disc-mesh :water-disc 48)) :water
+              (list (make-draw-inst :matrix (mat4-trs (v3 0 level 0) (quat-identity) (v3 2550 1 2550)))))))
+
+(defun frame-batches* (renderer frame)
+  (append (frame-batches frame)
+          (list (water-batch frame (renderer-water-mesh renderer)))))
+
+(defun sync-textures (renderer batches)
+  "Upload texture specs once, or refresh a material after a mod replaces its spec."
+  (fold (lambda (r batch)
+          (fold (lambda (r entry)
+                  (let* ((spec (second entry)) (key (texture-spec-key spec))
+                         (prior (pmap-get (renderer-texture-sources r) key))
+                         (old (pmap-get (renderer-textures r) key)))
+                    (if (and old (or (eq prior spec) (equalp prior spec)))
+                        r
+                        (progn
+                          (when old (delete-id #'gl-delete-textures old))
+                          (renderer-with r
+                            :texture-sources (pmap-put (renderer-texture-sources r) key spec)
+                            :textures (pmap-put (renderer-textures r) key
+                              (make-image-texture (texture-spec-width spec) (texture-spec-height spec)
+                                                  (render-texture-spec spec))))))))
+                r (surface-textures (batch-surface batch))))
+        renderer batches))
+
+(defun sync-resources (renderer batches)
+  "Resolve mesh generations and stream instance data. Rebind VAOs when their
+mesh changes (including LOD and live mod reload), never draw old indices."
+  (let ((r (sync-textures renderer batches))
+        (sources (make-hash-table :test #'equal)) (mesh-uploads 0)
+        (stream-uploads 0) (uploaded-bytes 0))
+    (dolist (batch batches)
+      (let* ((mesh (batch-mesh batch)) (base (mesh-data-key mesh))
+             (seen (gethash base sources))
+             ;; A frame may have two revisions of one public mesh key,
+             ;; e.g. independently posed procedural models. Give variants a
+             ;; separate GPU cache entry instead of corrupting the first VAO.
+             (mesh-key (if (and seen (not (same-mesh-source-p seen mesh)))
+                           (list :mesh-variant base (batch-key batch)) base))
+             (old (pmap-get (renderer-meshes r) mesh-key))
+             (existing (pmap-get (renderer-batches r) (batch-key batch))))
+        (unless seen (setf (gethash base sources) mesh))
+        (unless (and old (same-mesh-source-p (gpu-mesh-source old) mesh))
+          (when old (free-gpu-mesh old))
+          (setf old (upload-mesh mesh)
+                r (renderer-with r :meshes (pmap-put (renderer-meshes r) mesh-key old)))
+          (incf mesh-uploads)
+          (incf uploaded-bytes (* 4 (+ (length (mesh-data-vertices mesh)) (length (mesh-data-indices mesh))))))
+        (cond ((or (null existing) (not (equal (gpu-batch-mesh-key existing) mesh-key))
+                   (not (eq (gpu-batch-mesh-generation existing) old)))
+               (when existing (free-gpu-batch existing))
+               (setf r (renderer-with r :batches (pmap-put (renderer-batches r) (batch-key batch)
+                                                         (upload-batch old (batch-data batch) mesh-key))))
+               (incf stream-uploads) (incf uploaded-bytes (* 4 (length (batch-data batch)))))
+              ((or (eq (gpu-batch-data existing) (batch-data batch)) (equalp (gpu-batch-data existing) (batch-data batch))) nil)
+              (t (let ((capacity (upload-instances (gpu-batch-instance-buffer existing) (batch-data batch) (gpu-batch-capacity existing))))
+                   (setf r (renderer-with r :batches (pmap-put (renderer-batches r) (batch-key batch)
+                         (gpu-batch-with existing :data (batch-data batch) :capacity capacity)))))
+                 (incf stream-uploads) (incf uploaded-bytes (* 4 (length (batch-data batch))))))))
+    (renderer-with r :stats (list :mesh-uploads mesh-uploads :stream-uploads stream-uploads :upload-bytes uploaded-bytes))))
+
+(defun free-gpu-batch (gpu)
+  (delete-id #'gl-delete-vertex-arrays (gpu-batch-vao gpu))
+  (delete-id #'gl-delete-buffers (gpu-batch-instance-buffer gpu)))
+(defun free-gpu-mesh (gpu)
+  (delete-id #'gl-delete-buffers (gpu-mesh-vbo gpu))
+  (delete-id #'gl-delete-buffers (gpu-mesh-ebo gpu)))
+
+(defun trim-resources (r active)
+  "Render-thread-owned residency: no GPU object used by this frame is
+   evicted. Old tile VAOs and instance buffers are bounded, also while
+   crossing the whole demo. Meshes are shared until their final VAO dies."
+  (let* ((now (1+ (renderer-frame-index r))) (age (renderer-resource-age r))
+         (low (plusp (profile-tier (renderer-profile r))))
+         (map (renderer-batches r)) (meshes (renderer-meshes r))
+         (limit (if low 900 1800)) (ttl (if low 120 360)))
+    (dolist (b active)
+      (setf (gethash (batch-key b) age) now))
+    ;; Only scan during periodic cleanup or when over budget.
+    (when (or (zerop (mod now 60)) (> (pmap-count map) limit))
+      (let ((old (sort (loop for key in (pmap-keys map) unless (= now (gethash key age 0))
+                             collect (cons key (gethash key age 0))) #'< :key #'cdr)))
+        (dolist (entry old)
+          (when (or (>= (- now (cdr entry)) ttl) (> (pmap-count map) limit))
+            (let ((key (car entry)))
+              (free-gpu-batch (pmap-get map key))
+              (setf map (pmap-remove map key))
+              (remhash key age))))
+        (let ((live (make-hash-table :test #'equal)))
+          (dolist (b (pmap-values map)) (setf (gethash (gpu-batch-mesh-key b) live) t))
+          (dolist (key (pmap-keys meshes))
+            (unless (gethash key live)
+              (free-gpu-mesh (pmap-get meshes key))
+              (setf meshes (pmap-remove meshes key)))))))
+    (renderer-with r :batches map :meshes meshes :frame-index now)))
+
+(defun tile-key-p (key)
+  "The generic static-chunk batch convention: :tile at the innermost key."
+  (and (consp key) (or (eq (first key) :tile) (tile-key-p (first key)))))
+(defun merge-visible-tiles (renderer batches pass)
+  "Merge only immutable spatial tile batches with identical geometry and
+   render state, after culling. Each visible-set signature caches one packed
+   instance vector. Turning the camera rebuilds only the groups it changes."
+  (let ((groups (make-hash-table :test #'equal)) (others nil)
+        (cache (renderer-tile-merge-cache renderer)))
+    (dolist (b batches)
+      (if (and (eq (batch-material b) :toon) (tile-key-p (batch-key b)))
+          (let* ((surface (batch-surface b))
+                 (key (list :visible-tiles pass (mesh-data-key (batch-mesh b)) (batch-mesh b)
+                            (and surface (surface-name surface)) (batch-outline b))))
+            (push b (gethash key groups)))
+          (push b others)))
+    (maphash (lambda (key reversed)
+               (let* ((bs (nreverse reversed)) (signature bs)
+                      (prior (gethash key cache)))
+                 (push (if (and prior (equal signature (car prior))) (cdr prior)
+                           (let* ((n (loop for b in bs sum (length (batch-data b))))
+                                  (data (make-array n :element-type 'single-float))
+                                  (offset 0))
+                             (dolist (b bs)
+                               (replace data (batch-data b) :start1 offset)
+                               (incf offset (length (batch-data b))))
+                             (let ((batch (batch-with (first bs) :key key :data data :count (/ n 24))))
+                               (setf (gethash key cache) (cons signature batch))
+                               batch)))
+                       others)))
+             groups)
+    (when (> (hash-table-count cache) 512) (clrhash cache))
+    (nreverse others)))
+
+;;; --- Pass context: everything derived from the frame once -----------------------------------------------------
+
+(define-record pass-context
+  (projection nil) (view nil) (view-proj nil) (inv-view-proj nil) (light-view-proj nil)
+  (eye nil) (width 0) (height 0) (uniforms nil))
+
+(defun rgb3 (v4) (v3 (v4-x v4) (v4-y v4) (v4-z v4)))
+
+(defun compute-light-matrix (atmosphere target &optional (shadow-size +shadow-size+))
+  "Orthographic moon-light matrix around TARGET, snapped to shadow-texels to stop shimmering."
+  (let* ((dir (atmosphere-sun-dir atmosphere)) (extent (atmosphere-shadow-extent atmosphere))
+         (view (mat4-look-at (v3+ target (v3* dir 90f0)) target (if (> (abs (v3-y dir)) 0.95f0) (v3 0 0 1) (v3 0 1 0))))
+         (texel (/ (* 2f0 extent) shadow-size))
+         ;; Snap the fixed world origin, not TARGET (which is always zero in this view).
+         (origin (mat4-transform-point view (v3 0 0 0)))
+         (cx (- (v3-x origin) (* texel (fround (/ (v3-x origin) texel)))))
+         (cy (- (v3-y origin) (* texel (fround (/ (v3-y origin) texel))))))
+    (mat4-mul (mat4-ortho (- cx extent) (+ cx extent) (- cy extent) (+ cy extent) 1f0 220f0) view)))
+
+(defun nearest-lights (frame count)
+  "PURE: the COUNT point lights closest to the camera target."
+  (let ((target (camera-target (frame-camera frame))))
+    (subseq (sort (copy-list (frame-lights frame)) #'< :key (lambda (l) (v3-dist (point-light-position l) target)))
+            0 (min count (length (frame-lights frame))))))
+
+(defun build-pass-context (renderer frame)
+  (let* ((camera (frame-camera frame)) (atmosphere (frame-atmosphere frame))
+         (width (target-width (renderer-scene renderer))) (height (target-height (renderer-scene renderer))))
+    (multiple-value-bind (projection view) (camera-projection-view camera (/ (float width 1f0) height))
+      (let* ((view-proj (mat4-mul projection view))
+             (light-vp (compute-light-matrix atmosphere (camera-target camera) (target-width (renderer-shadow renderer))))
+             (lights (nearest-lights frame (case (renderer-profile renderer) (:low-end 2) (:performance 4) (t 8)))) (zones (frame-zones frame)))
+        (make-pass-context
+         :projection projection :view view :view-proj view-proj :inv-view-proj (mat4-inverse view-proj)
+         :light-view-proj light-vp :eye (camera-eye camera) :width width :height height
+         :uniforms
+         (list :view-proj view-proj :inv-view-proj (mat4-inverse view-proj) :light-view-proj light-vp
+               :camera-pos (camera-eye camera) :time (frame-time frame) :render-tier (profile-tier (renderer-profile renderer))
+               :sun-dir (atmosphere-sun-dir atmosphere) :sun-color (rgb3 (atmosphere-sun-color atmosphere))
+               :ambient-color (rgb3 (atmosphere-ambient atmosphere))
+               :fog-color (rgb3 (atmosphere-fog-color atmosphere)) :fog-density (atmosphere-fog-density atmosphere)
+               :fog-layer (atmosphere-fog-layer atmosphere) :clouds (atmosphere-clouds atmosphere)
+               :water-motion (atmosphere-water-motion atmosphere)
+               :horizon-color (rgb3 (atmosphere-horizon atmosphere)) :zenith-color (rgb3 (atmosphere-zenith atmosphere))
+               :water-color (rgb3 (atmosphere-water-color atmosphere))
+               :moon-size (atmosphere-moon-size atmosphere) :stars (atmosphere-stars atmosphere)
+               :season (atmosphere-season atmosphere)
+               :shadow-map 1 :shadow-texel (/ 1f0 (target-width (renderer-shadow renderer))) :viewport (v2 width height)
+               :light-count (length lights)
+               :light-pos (pack-v4s (mapcar (lambda (l) (let ((p (point-light-position l)))
+                                                          (v4 (v3-x p) (v3-y p) (v3-z p) (point-light-radius l))))
+                                            lights) 8)
+               :light-col (pack-v4s (mapcar #'point-light-color lights) 8)
+               :zone-count (min 16 (length zones)) :zones (pack-v4s zones 16)))))))
+
+;;; --- Drawing helpers ----------------------------------------------------------------------------------------------
+
+(defun draw-batch (renderer batch)
+  (let ((gpu (pmap-get (renderer-batches renderer) (batch-key batch))))
+    (when (and gpu (plusp (batch-count batch)))
+      (gl-bind-vertex-array (gpu-batch-vao gpu))
+      (gl-draw-elements-instanced +triangles+ (gpu-batch-index-count gpu) +unsigned-int+ (cffi:null-pointer) (batch-count batch)))))
+
+(defun bind-surface (renderer program surface)
+  "Hand SURFACE's numbers to the toon PROGRAM and bind its texture maps."
+  (apply #'set-uniforms program (surface-uniforms surface))
+  (set-uniforms program :season-leaf (case (surface-name (or surface (default-surface))) ((:leaf :moss) 1.0) (:bark .18) (otherwise 0.0)))
+  (dolist (entry (surface-textures surface))
+    (destructuring-bind (unit spec) entry
+      (bind-texture-unit unit (pmap-get (renderer-textures renderer) (texture-spec-key spec))))))
+
+(defun fullscreen-triangle (renderer)
+  (gl-bind-vertex-array (renderer-empty-vao renderer))
+  (gl-draw-arrays +triangles+ 0 3))
+
+(defun material-batches (batches material) (remove material batches :key #'batch-material :test-not #'eq))
+
+;;; --- Pass 1: shadows ---------------------------------------------------------------------------------------------------
+
+(defun draw-shadow-pass (renderer pc batches)
+  (bind-target (renderer-shadow renderer))
+  (gl-enable +depth-test+) (gl-depth-mask 1) (gl-clear +depth-buffer-bit+)
+  (gl-enable +cull-face+) (gl-cull-face +back+)
+  (gl-enable +polygon-offset-fill+) (gl-polygon-offset 2f0 4f0)
+  (let ((program (use-program (renderer-programs renderer) :shadow)))
+    (set-uniforms program :view-proj (pass-context-light-view-proj pc))
+    (dolist (batch batches)
+      (when (member (batch-material batch) '(:toon :terrain)) (draw-batch renderer batch))))
+  (gl-disable +polygon-offset-fill+))
+
+;;; --- Pass 2: the scene ------------------------------------------------------------------------------------------------------
+
+(defun emitter-kind-id (kind)
+  (ecase kind (:firefly 0) (:spark 1) (:bloom 2) (:curse 3) (:leaf 4) (:ember 5) (:smoke 6) (:streak 7) (:petal 8) (:star 9) (:glyph 10) (:rain 11) (:snow 12) (:droplet 13) (:iceflake 14) (:flame 15) (:ink-fleck 16) (:rune-spark 17)))
+
+(defun emitter-alpha-blended-p (kind)
+  "Kinds drawn as solid dark-or-light shapes rather than added light: curses and smoke."
+  (member kind '(:curse :smoke :droplet :iceflake :ink-fleck)))
+
+(defun draw-particles (renderer frame pc)
+  (let* ((program (use-program (renderer-programs renderer) :particle))
+         (view (pass-context-view pc)))
+    (set-uniforms program :view-proj (pass-context-view-proj pc) :time (frame-time frame) :font-atlas 2
+                          :cam-right (v3 (aref view 0) (aref view 4) (aref view 8))
+                          :cam-up (v3 (aref view 1) (aref view 5) (aref view 9)))
+    (bind-texture-unit 2 (renderer-font-texture renderer))
+    (gl-bind-vertex-array (renderer-empty-vao renderer))
+    (dolist (e (frame-emitters frame))
+      (if (emitter-alpha-blended-p (emitter-kind e))
+          (gl-blend-func +src-alpha+ +one-minus-src-alpha+)
+          (gl-blend-func +src-alpha+ +one+))
+      (set-uniforms program :kind (emitter-kind-id (emitter-kind e)) :origin (emitter-origin e)
+                            :start (emitter-start e) :duration (emitter-duration e) :radius (emitter-radius e)
+                            :size (emitter-size e) :speed (emitter-speed e) :gravity (emitter-gravity e)
+                            :color-a (emitter-color-a e) :color-b (emitter-color-b e) :seed (emitter-seed e))
+      (gl-draw-arrays-instanced +triangle-strip+ 0 4 (emitter-count e)))))
+
+(defun draw-scene-pass (renderer frame pc batches)
+  (let ((programs (renderer-programs renderer)) (uniforms (pass-context-uniforms pc))
+        (fog (atmosphere-fog-color (frame-atmosphere frame))))
+    (bind-target (renderer-scene renderer))
+    (gl-clear-color (v4-x fog) (v4-y fog) (v4-z fog) 1f0)
+    (gl-depth-mask 1)
+    (gl-clear (logior +color-buffer-bit+ +depth-buffer-bit+))
+    (bind-texture-unit 1 (target-texture (renderer-shadow renderer)))
+    ;; sky
+    (gl-disable +depth-test+) (gl-disable +cull-face+) (gl-disable +blend+)
+    (apply #'set-uniforms (use-program programs :sky) uniforms)
+    (fullscreen-triangle renderer)
+    ;; opaque: terrain, then toon objects, then their ink outlines
+    (gl-enable +depth-test+) (gl-depth-func +lequal+) (gl-enable +cull-face+) (gl-cull-face +back+)
+    (apply #'set-uniforms (use-program programs :terrain) uniforms)
+    (dolist (b (material-batches batches :terrain)) (draw-batch renderer b))
+    (let ((program (use-program programs :toon)))
+      (apply #'set-uniforms program uniforms)
+      (set-uniforms program :map-albedo 3 :map-normal 4 :map-orm 5)
+      (dolist (b (material-batches batches :toon))
+        (bind-surface renderer program (batch-surface b))
+        (draw-batch renderer b)))
+    (let ((program (use-program programs :outline)))
+      (apply #'set-uniforms program uniforms)
+      (gl-cull-face +front+)
+      (dolist (b (material-batches batches :toon))
+        (let ((width (* (batch-outline b) (surface-outline (or (batch-surface b) (default-surface))))))
+          (when (plusp width) (set-uniforms program :outline-px width) (draw-batch renderer b))))
+      (gl-cull-face +back+))
+    ;; translucent: water, then additive glow, then particles (no depth writes)
+    (gl-depth-mask 0) (gl-enable +blend+) (gl-blend-func +src-alpha+ +one-minus-src-alpha+)
+    (apply #'set-uniforms (use-program programs :water) uniforms)
+    (dolist (b (material-batches batches :water)) (draw-batch renderer b))
+    ;; Alpha-over pigment and glass before additive highlights. Depth tested,
+    ;; no depth writes, double sided; only the dedicated VFX instance batches.
+    (gl-disable +cull-face+)
+    (apply #'set-uniforms (use-program programs :ink-seal) uniforms)
+    (dolist (b (material-batches batches :ink-seal)) (draw-batch renderer b))
+    (apply #'set-uniforms (use-program programs :spell-coat) uniforms)
+    (dolist (b (material-batches batches :spell-coat)) (draw-batch renderer b))
+    ;; Cloud funnels are alpha-over, not additive. Backface culling draws
+    ;; the two nested open surfaces without double-blending their back walls.
+    (when (material-batches batches :vortex)
+      (gl-enable +cull-face+) (gl-cull-face +back+)
+      (apply #'set-uniforms (use-program programs :vortex) uniforms)
+      (dolist (b (material-batches batches :vortex)) (draw-batch renderer b))
+      (gl-disable +cull-face+))
+    (when (material-batches batches :spell-volume)
+      (gl-enable +cull-face+) (gl-cull-face +back+)
+      (apply #'set-uniforms (use-program programs :spell-volume) uniforms)
+      (dolist (b (material-batches batches :spell-volume)) (draw-batch renderer b))
+      (gl-disable +cull-face+))
+    (gl-blend-func +src-alpha+ +one+)
+    (apply #'set-uniforms (use-program programs :glow) uniforms)
+    (dolist (b (material-batches batches :glow)) (draw-batch renderer b))
+    (gl-disable +cull-face+)
+    (dolist (b (material-batches batches :ribbon)) (draw-batch renderer b))
+    ;; effect geometry: glassy shells, then camera-facing ribbons (both double-sided, both additive)
+    (apply #'set-uniforms (use-program programs :shell) uniforms)
+    (dolist (b (material-batches batches :shell)) (draw-batch renderer b))
+    (apply #'set-uniforms (use-program programs :energy) uniforms)
+    (dolist (b (material-batches batches :energy)) (draw-batch renderer b))
+    (draw-particles renderer frame pc)
+    (gl-depth-mask 1) (gl-disable +blend+)))
+
+;;; --- Passes 3-5: resolve, bloom, composite --------------------------------------------------------------------------------------
+
+(defun resolve-scene (renderer)
+  (unless (eq (renderer-scene renderer) (renderer-resolve renderer))
+  (let* ((scene (renderer-scene renderer)) (resolve (renderer-resolve renderer)) (w (target-width scene)) (h (target-height scene)))
+    (gl-bind-framebuffer +read-framebuffer+ (target-fbo scene))
+    (gl-bind-framebuffer +draw-framebuffer+ (target-fbo resolve))
+    (gl-blit-framebuffer 0 0 w h 0 0 w h +color-buffer-bit+ +nearest+))))
+
+(defun post-pass (renderer program-name target source-texture &rest uniforms)
+  (bind-target target)
+  (let ((program (use-program (renderer-programs renderer) program-name)))
+    (bind-texture-unit 0 source-texture)
+    (apply #'set-uniforms program :source 0 uniforms)
+    (fullscreen-triangle renderer)))
+
+(defun draw-bloom (renderer)
+  (gl-disable +depth-test+) (gl-disable +cull-face+) (gl-disable +blend+)
+  (let* ((a (renderer-bloom-a renderer)) (b (renderer-bloom-b renderer))
+         (c (renderer-bloom-c renderer)) (d (renderer-bloom-d renderer))
+         (texel-a (v2 (/ 1f0 (target-width a)) 0f0)) (texel-a-v (v2 0f0 (/ 1f0 (target-height a))))
+         (texel-c (v2 (/ 1.5f0 (target-width c)) 0f0)) (texel-c-v (v2 0f0 (/ 1.5f0 (target-height c)))))
+    (post-pass renderer :bright a (target-texture (renderer-resolve renderer)) :threshold 0.85f0)
+    (post-pass renderer :blur b (target-texture a) :step-dir texel-a)
+    (post-pass renderer :blur a (target-texture b) :step-dir texel-a-v)
+    (unless (eq (renderer-profile renderer) :low-end)
+      (post-pass renderer :blur c (target-texture a) :step-dir (v2 0f0 0f0))
+      (dotimes (i (if (eq (renderer-profile renderer) :quality) 2 1))
+        (post-pass renderer :blur d (target-texture c) :step-dir texel-c)
+        (post-pass renderer :blur c (target-texture d) :step-dir texel-c-v)))))
+
+(defun draw-composite (renderer frame)
+  (let* ((fx (frame-postfx frame)) (w (renderer-width renderer)) (h (renderer-height renderer))
+         (program (progn (gl-bind-framebuffer +framebuffer+ (target-fbo (renderer-interface renderer)))
+                         (gl-viewport 0 0 w h)
+                         (use-program (renderer-programs renderer) :composite))))
+    (bind-texture-unit 0 (target-texture (renderer-resolve renderer)))
+    (bind-texture-unit 1 (target-texture (renderer-bloom-a renderer)))
+    (bind-texture-unit 2 (target-texture (if (eq (renderer-profile renderer) :low-end) (renderer-bloom-a renderer) (renderer-bloom-c renderer))))
+    (set-uniforms program :scene 0 :bloom-near 1 :bloom-far 2 :exposure (postfx-exposure fx)
+                          :bloom-amount (postfx-bloom fx) :vignette (postfx-vignette fx) :grain (postfx-grain fx)
+                          :contrast (postfx-contrast fx) :shadow-tint (postfx-shadow-tint fx)
+                          :highlight-tint (postfx-highlight-tint fx)
+                          :saturation (postfx-saturation fx) :tint (rgb3 (postfx-tint fx))
+                          :moon-time (postfx-moon-time fx) :time (frame-time frame) :viewport (v2 w h)
+                          :scene-texel (v2 (/ 1f0 (target-width (renderer-resolve renderer)))
+                                           (/ 1f0 (target-height (renderer-resolve renderer))))
+                          :aa-strength (profile-aa-strength (renderer-profile renderer))
+                          :aberration (postfx-aberration fx) :radial (postfx-radial fx) :focus (postfx-focus fx)
+                          :shock (postfx-shock fx) :flash (postfx-flash fx))
+    (fullscreen-triangle renderer)))
+
+;;; --- Pass 6: UI ---------------------------------------------------------------------------------------------------------------------
+
+(defun ui-transform (width height)
+  "Map the virtual 1280x720 UI space into NDC, letterboxed, as (sx sy ox oy)."
+  (let ((s (min (/ width 1280f0) (/ height 720f0))))
+    (v4 (/ (* 2f0 s) width) (/ (* -2f0 s) height)
+        (+ -1f0 (/ (- width (* 1280f0 s)) width)) (- 1f0 (/ (- height (* 720f0 s)) height)))))
+
+(defun draw-ui (renderer frame)
+  "Native-resolution UI stream. Unchanged immutable interface pages skip
+tessellation and buffer uploads; changing pages reuse reserved storage."
+  (let* ((items (frame-ui frame))
+         (changed (not (or (eq items (renderer-ui-items renderer)) (equalp items (renderer-ui-items renderer)))))
+         (vertices (when changed (ui-vertices items)))
+         (count (if changed (floor (length vertices) 8) (renderer-ui-count renderer)))
+         (r renderer))
+    (when changed
+      (setf r (renderer-with r :ui-items items :ui-count count
+                              :ui-capacity (if (plusp count)
+                                               (stream-buffer (renderer-ui-buffer r) vertices (renderer-ui-capacity r))
+                                               (renderer-ui-capacity r)))))
+    (when (plusp count)
+      (gl-bind-framebuffer +framebuffer+ (target-fbo (renderer-interface r)))
+      (gl-viewport 0 0 (renderer-width r) (renderer-height r))
+      (gl-disable +depth-test+) (gl-disable +cull-face+) (gl-enable +multisample+)
+      (gl-enable +blend+) (gl-blend-func +src-alpha+ +one-minus-src-alpha+)
+      (let ((program (use-program (renderer-programs r) :ui)))
+        (bind-texture-unit 0 (renderer-font-texture r))
+        (set-uniforms program :font-atlas 0 :xform (ui-transform (renderer-width r) (renderer-height r)))
+        (gl-bind-vertex-array (renderer-ui-vao r))
+        (gl-draw-arrays +triangles+ 0 count))
+      (gl-disable +blend+))
+    r))
+
+(defun resolve-interface (renderer)
+  "Resolve the four-sample UI/composite target into the final window or capture."
+  (let ((w (renderer-width renderer)) (h (renderer-height renderer)))
+    (gl-bind-framebuffer +read-framebuffer+ (target-fbo (renderer-interface renderer)))
+    (gl-bind-framebuffer +draw-framebuffer+ (renderer-final-fbo renderer))
+    (gl-blit-framebuffer 0 0 w h 0 0 w h +color-buffer-bit+ +nearest+)))
+
+;;; --- The entry point -------------------------------------------------------------------------------------------------------------------------
+
+(defun draw-frame (renderer frame)
+  "Render FRAME. Returns the (possibly updated) renderer."
+  (let* ((started (get-internal-real-time))
+         (*uniform-location-cache* (renderer-uniform-cache renderer))
+         (batches (frame-batches* renderer frame))
+         (pc (build-pass-context renderer frame))
+         (scene (visible-pass-batches batches (pass-context-view-proj pc)))
+         (shadow (visible-pass-batches batches (pass-context-light-view-proj pc) :shadow t))
+         ;; Ground grass is visually lit by the sun but need not render a
+         ;; second time into the tiny low-end shadow map.
+         (shadow (if (plusp (profile-tier (renderer-profile renderer)))
+                     (remove-if (lambda (b) (member (mesh-data-key (batch-mesh b)) '(:tuft :tuft-mid :tuft-far :blade :blade-mid :blade-far))) shadow)
+                     shadow))
+         (shadow (if (eq (renderer-profile renderer) :low-end)
+                     (remove-if (lambda (b)
+                                  (let* ((bounds (packed-batch-bounds b)) (c (car bounds)) (ext (cdr bounds))
+                                         (focus (camera-target (frame-camera frame)))
+                                         (dx (max 0.0 (- (abs (- (v3-x c) (v3-x focus))) (v3-x ext))))
+                                         (dz (max 0.0 (- (abs (- (v3-z c) (v3-z focus))) (v3-z ext)))))
+                                    (> (+ (* dx dx) (* dz dz)) (* 30.0 30.0)))) shadow)
+                     shadow))
+         (culled (- (count-if (lambda (b) (member (batch-material b) '(:toon :terrain))) batches)
+                    (count-if (lambda (b) (member (batch-material b) '(:toon :terrain))) scene)))
+         (scene (if (plusp (profile-tier (renderer-profile renderer))) (merge-visible-tiles renderer scene :scene) scene))
+         (shadow (if (plusp (profile-tier (renderer-profile renderer))) (merge-visible-tiles renderer shadow :shadow) shadow))
+         (active (union scene shadow :test #'eq))
+         (selected (get-internal-real-time))
+         (renderer (sync-resources renderer active))
+         (renderer (trim-resources renderer active))
+         (resident (get-internal-real-time))
+         (shadow-end 0) (scene-end 0) (post-end 0) (finished 0))
+    (draw-shadow-pass renderer pc shadow)
+    (setf shadow-end (get-internal-real-time))
+    (draw-scene-pass renderer frame pc scene)
+    (setf scene-end (get-internal-real-time))
+    (resolve-scene renderer)
+    (draw-bloom renderer)
+    (draw-composite renderer frame)
+    (setf post-end (get-internal-real-time))
+    (setf renderer (draw-ui renderer frame))
+    (resolve-interface renderer)
+    (setf finished (get-internal-real-time))
+    (flet ((ms (a b) (/ (* 1000f0 (- b a)) internal-time-units-per-second))
+           (triangles (list) (loop for b in list sum (* (batch-count b) (mesh-triangle-count (batch-mesh b))))))
+      (renderer-with renderer :stats (append (renderer-stats renderer)
+        (list :scene-batches (length scene) :shadow-batches (length shadow)
+              :culled-opaque culled :scene-triangles (triangles scene) :shadow-triangles (triangles shadow)
+              :resident-meshes (pmap-count (renderer-meshes renderer))
+              :resident-batches (pmap-count (renderer-batches renderer))
+              :visible-instances (loop for b in scene sum (batch-count b))
+              :cpu-submit-ms (ms started finished)
+              :cpu-visibility-ms (ms started selected) :cpu-residency-ms (ms selected resident)
+              :cpu-shadow-ms (ms resident shadow-end) :cpu-scene-ms (ms shadow-end scene-end)
+              :cpu-post-ms (ms scene-end post-end) :cpu-ui-ms (ms post-end finished)))))))
