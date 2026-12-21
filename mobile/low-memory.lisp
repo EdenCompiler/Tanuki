@@ -121,7 +121,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
          ;; creature, not just the player. Otherwise a far NPC can sink into
          ;; a coarse triangle that bridges a valley beneath its feet.
          (actors (when (member profile '(:low-end :performance))
-                   (loop for e in (world-entity-list (game-world g))
+                   (loop for e in (or (and (boundp '*r15-view-entities*) *r15-view-entities*) (world-entity-list (game-world g)))
                          when (and (or (entity-prop e :npc) (military-soldier-p e)
                                        (eq (entity-kind e) :border-camp)
                                        (registry-foe (game-registry g) (entity-kind e)))

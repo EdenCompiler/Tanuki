@@ -451,3 +451,77 @@ library has 678 entry definitions, is page-aligned to 16KB, and was linked
 against the original Android runtime. The APK passed v2/v3 signature
 verification and byte-for-byte bundle validation. On-device performance
 is unverified until Bruno tests the build.
+
+
+## R14 — scene preparation and exact contact
+R13 on Android measured 4 FPS, STEP 46 ms, VIEW 140 ms, UI 0 ms. The expensive
+work was CPU-side 3D frame generation, particularly model preparation and
+grounding. R14 compiles immutable record-copy functions and the complete
+grounded character call chain natively, hoists invariant matrix math,
+prepares local road and ruin candidates for exact triangle collision, caches
+stationary passive entity poses and packed instance groups, and updates the
+noninteractive HUD at 5 Hz. Combatants are not cached; the connected hero
+updates fully in motion. The debug overlay now exposes ENT, HERO and MAP
+CPU stages. No resolution reduction.
+
+Native ECL/GLES host test, same seed, serpent, 40 movement frames (first
+five excluded), 1600×720:
+
+| Metric | R13 | R14 |
+| --- | ---: | ---: |
+| Median scene preparation | 24.26 ms | 16.02 ms |
+| Median total frame | 78.61 ms | 66.74 ms |
+| Median simulation step | 10.10 ms | 10.11 ms |
+| Median draw | 41.22 ms | 39.26 ms |
+| 90th-percentile total | 100.11 ms | 104.92 ms |
+
+3,750 local terrain/road support samples matched the authoritative sampler
+exactly; both builds moved the serpent 9.67471m. Host software rendering is
+not a phone FPS prediction. R14 is signed with the R13 development key and
+same package; it upgrades R13 without deleting saves. R14 unpack marker
+updates native modules automatically.
+
+
+## R15 — repeatable low-end performance gate and direct native rendering
+
+The official Android emulator 37.4.4 and Android 11 images were attempted on
+the x86_64 development host. ARM64 AVDs are rejected on this host; x86_64
+AVDs require KVM, and the host exposes neither KVM nor VMX/SVM. Direct ARM
+QEMU boot also failed because the audio PCI bus was unavailable. These
+failures are emulator/host limitations, not app crashes. See
+https://developer.android.com/studio/run/emulator-acceleration.
+
+Use `mobile/benchmark-low-end.py` for a repeatable 3 GiB process address-space
+limit, two CPU cores, native 1600×720, ECL and Mesa software rasterizer.
+It records p90, median, submission, RSS and marks the physical phone target
+unverified. The 30 FPS target means p90 frame time <= 33.3 ms on actual
+low-end ARM hardware. The host is a regression gate, not an emulator FPS
+substitute.
+
+R15 reduces background frontier simulation to 15 Hz while retaining elapsed
+world time and full-rate movement/combat. A retained 120m entity neighborhood
+cuts global render scans; exact stock terrain triangle/corner caching and
+linear-contact specialization avoid repeated mesh lookups. The support test
+checks 3,750 terrain/road samples against the original sampler.
+
+The renderer can render directly to a native-depth (24-bit) window, eliminating
+the intermediate full-screen scene RGBA texture and composite pass. The
+original color grade is baked into a 32^3 floating-point color LUT; opaque
+shaders preserve it, with dynamic grading fallback. Transparent effects
+retain blending. If the window has no 24-bit depth buffer or the direct shader
+cannot compile, the engine automatically uses the existing scene FBO path.
+Sky shades uncovered pixels after opaque depth; painterly terrain noise is
+code-generated and sampled, and distant vegetation uses an ink rim instead
+of a separate silhouette pass. Native resolution, UI and near character
+outlines are preserved.
+
+Same 3 GiB/two-core 1600x720 Serpent route, first 35 post-warm-up frames:
+R14 median step 10.62ms, view 17.29ms, draw 66.38ms, entire frame 99.36ms.
+R15 direct test confirmed all frames drew to native surface, actual game
+movement and no GL errors. Short direct test median submission approximately
+17ms compared to R14 53ms, but software rendering/driver waits vary. R15
+180-frame multi-direction playtest: 175 post-warm-up frames, median step
+9.45ms, view 13.68ms, draw 66.51ms, total 94.99ms, p90 132.79ms, peak RSS
+327 MiB, all 180 direct frames. The synthetic 30FPS gate is NOT met;
+physical Android performance has not been verified. The APK uses the same
+package and key as R13/R14, updates in place, and preserves saves.

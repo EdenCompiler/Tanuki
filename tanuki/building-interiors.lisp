@@ -131,13 +131,15 @@
                            (ceiling (+ (room-floor-height spec floor) (if (= floor 1) (getf spec :upper-height) (getf spec :level)))))
                       (and (< -.4f0 (v3-y q) ceiling)
                            (room-contains-local-p spec q floor margin)))))
-             (world-entity-list w))))
+             (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-entities-of-kinds))
+              (r16-entities-of-kinds w '(:frontier-house :village-hall)) (world-entity-list w)))))
 
 (defun room-floor-height (spec floor)
   (if (= floor 1) (getf spec :upper-floor) (+ (getf spec :deck) .035f0)))
 (defun room-support-terrain (g)
   (let* ((terrain (game-terrain g)) (p (player-pos (game-player g))) (w (game-world g))
-         (near (remove-if-not (lambda (e) (and (room-built-p e) (< (xz-distance (entity-pos e) p) 20f0))) (world-entity-list w))))
+         (near (remove-if-not (lambda (e) (and (room-built-p e) (< (xz-distance (entity-pos e) p) 20f0))) (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-entities-of-kinds))
+              (r16-entities-of-kinds w '(:frontier-house :village-hall)) (world-entity-list w)))))
     (if (null near) terrain
         (terrain-with terrain :height-fn
           (lambda (x z)
@@ -397,7 +399,8 @@
                                 (let* ((spec (room-entity-spec e)) (q (room-local e terrain p)))
                                   (and (< (abs (v3-x q)) 1.35f0)
                                        (< (abs (- (v3-z q) (getf spec :front))) 1.45f0)
-                                       (< (v3-y q) (+ (getf spec :deck) 1.2f0)))))) (world-entity-list w)))
+                                       (< (v3-y q) (+ (getf spec :deck) 1.2f0)))))) (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-entities-of-kinds))
+              (r16-entities-of-kinds w '(:frontier-house :village-hall)) (world-entity-list w))))
            (e (room-current g)))
       (cond
         (door (list :door door (if (room-open-p w door) "Close door" (concatenate 'string "Open " (room-role-name (getf (room-entity-spec door) :role))))))

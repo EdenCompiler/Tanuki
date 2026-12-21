@@ -98,6 +98,50 @@
     (setf (aref m 0) c (aref m 4) (- s) (aref m 1) s (aref m 5) c)
     m))
 
+(defun mat4-translate-after (parent pos)
+  "Compose a local translation without creating a temporary 4x4 matrix."
+  (declare (type mat4 parent) (type v3 pos))
+  (let ((out (copy-seq parent))
+        (x (v3-x pos)) (y (v3-y pos)) (z (v3-z pos)))
+    (declare (type mat4 out) (type f32 x y z))
+    (dotimes (row 4 out)
+      (setf (aref out (+ 12 row))
+            (+ (* (aref parent row) x) (* (aref parent (+ row 4)) y)
+               (* (aref parent (+ row 8)) z) (aref parent (+ row 12)))))))
+
+(defun mat4-scale-after (parent scale)
+  "Compose a local scale. The parent and translation remain untouched."
+  (declare (type mat4 parent) (type v3 scale))
+  (let ((out (copy-seq parent))
+        (sx (v3-x scale)) (sy (v3-y scale)) (sz (v3-z scale)))
+    (declare (type mat4 out) (type f32 sx sy sz))
+    (dotimes (row 4 out)
+      (setf (aref out row) (* (aref parent row) sx)
+            (aref out (+ 4 row)) (* (aref parent (+ 4 row)) sy)
+            (aref out (+ 8 row)) (* (aref parent (+ 8 row)) sz)))))
+
+(defun mat4-euler-node (parent pos rx ry rz)
+  "Compose parent * T * Ry * Rx * Rz with one local transform allocation.
+   Authored angle units, order and hierarchy are exactly the existing DSL."
+  (declare (type mat4 parent) (type v3 pos) (type f32 rx ry rz))
+  (let* ((cx (cos rx)) (sx (sin rx)) (cy (cos ry)) (sy (sin ry))
+         (cz (cos rz)) (sz (sin rz))
+         (r00 (+ (* cy cz) (* sy sx sz))) (r01 (+ (* (- cy) sz) (* sy sx cz)))
+         (r02 (* sy cx)) (r10 (* cx sz)) (r11 (* cx cz)) (r12 (- sx))
+         (r20 (+ (* (- sy) cz) (* cy sx sz))) (r21 (+ (* sy sz) (* cy sx cz)))
+         (r22 (* cy cx))
+         (px (v3-x pos)) (py (v3-y pos)) (pz (v3-z pos))
+         (out (make-array 16 :element-type 'single-float)))
+    (declare (type mat4 out) (type f32 cx sx cy sy cz sz r00 r01 r02 r10 r11 r12 r20 r21 r22 px py pz))
+    (dotimes (row 4 out)
+      (let ((a (aref parent row)) (b (aref parent (+ 4 row)))
+            (c (aref parent (+ 8 row))) (d (aref parent (+ 12 row))))
+        (declare (type f32 a b c d))
+        (setf (aref out row) (+ (* a r00) (* b r10) (* c r20))
+              (aref out (+ 4 row)) (+ (* a r01) (* b r11) (* c r21))
+              (aref out (+ 8 row)) (+ (* a r02) (* b r12) (* c r22))
+              (aref out (+ 12 row)) (+ (* a px) (* b py) (* c pz) d))))))
+
 (defun mat4-from-quat (q)
   (declare (type quat q))
   (with-quat (x y z w) q

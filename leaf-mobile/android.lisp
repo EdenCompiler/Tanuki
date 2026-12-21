@@ -136,7 +136,8 @@
 (defun choose-window-config (display config count)
   ;; Don't require an alpha channel or 24-bit native depth from older
   ;; Mali/Adreno drivers. The actual scene uses its own depth target.
-  (loop for attributes in '((#x3033 4 #x3040 64 #x3024 8 #x3023 8 #x3022 8 #x3021 8 #x3025 16 #x3032 0 #x3038)
+  (loop for attributes in '((#x3033 4 #x3040 64 #x3024 8 #x3023 8 #x3022 8 #x3021 8 #x3025 24 #x3032 0 #x3038)
+                           (#x3033 4 #x3040 64 #x3024 8 #x3023 8 #x3022 8 #x3021 8 #x3025 16 #x3032 0 #x3038)
                            (#x3033 4 #x3040 64 #x3024 8 #x3023 8 #x3022 8 #x3025 0 #x3038)
                            (#x3033 4 #x3040 64 #x3024 5 #x3023 6 #x3022 5 #x3025 0 #x3038)
                            (#x3033 4 #x3040 64 #x3038))

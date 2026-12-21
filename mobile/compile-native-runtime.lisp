@@ -20,7 +20,7 @@
   (when (and *host-asset-copy* (string= f "module-124.fasc"))
     (setf (symbol-value (find-symbol "*MOBILE-BULK-COPY*" :leaf)) *host-asset-copy*))
   (load (merge-pathnames f *module-dir*) :verbose nil :print nil))
-(dolist (f '("low-memory" "streaming" "fast-shaders" "geometry-budget" "simulation-budget" "frame-meter"
+(dolist (f '("low-memory" "performance-r14" "performance-r15" "performance-r16" "streaming" "fast-shaders" "geometry-budget" "simulation-budget" "frame-meter"
              "responsive-loop" "ui-cache" "renderer-budget" "performance-r13"))
   (load (format nil "mobile/~A.lisp" f) :verbose nil :print nil))
 (ext:install-c-compiler)
@@ -59,13 +59,19 @@
             (setf *package* (find-package (second form))))
           (push (cons *package* form) result))))
     (nreverse result)))
+;; Install the updated portable model DSL for native compilation; existing
+;; portable module records and model registry remain unchanged.
+(dolist (entry (source-forms "leaf/model.lisp"))
+  (when (and (eq (first (cdr entry)) 'defmacro)
+             (string= (symbol-name (second (cdr entry))) "DEFINE-MODEL"))
+    (let ((*package* (car entry))) (eval (cdr entry)))))
 (defun emit-form (out package form)
   (let ((*package* package) (*print-readably* t) (*print-pretty* nil))
     (format out "~&(in-package ~S)~%" (package-name package))
     (write form :stream out) (terpri out)))
 (defun form-name (entry)
   (let ((form (cdr entry)))
-    (and (consp form) (eq (first form) 'defun) (symbolp (second form)) (second form))))
+    (and (consp form) (member (symbol-name (first form)) '("DEFUN" "DEFINE-MODEL") :test #'string=) (symbolp (second form)) (second form))))
 (defun write-ffi-unit (path)
   (with-open-file (out path :direction :output :if-exists :supersede)
     (write-line "(declaim (optimize (speed 3) (safety 2) (debug 1)))" out)
@@ -113,30 +119,67 @@
         (destructuring-bind (pkg form variable symbol) alias
           (declare (ignore form))
           (emit-form out pkg `(setf ,(intern variable pkg) (symbol-function ',symbol))))))))
+(defun fast-record-copy-source (form)
+  ;; ECL stores these records as ordinary structure slots. Copy once, update
+  ;; only supplied fields. No old record is modified. Keyword behavior and
+  ;; declared slot types match the portable generated helper.
+  (let* ((name (second form)) (spec (cddr form))
+         (with (intern (format nil "~A-WITH" name)))
+         (record (intern "%LEAF-RECORD")) (copy (intern "%LEAF-COPY")))
+    (loop while (or (stringp (first spec))
+                    (and (consp (first spec)) (keywordp (caar spec)))) do (pop spec))
+    (let ((supplied (loop for slot in spec collect (intern (format nil "%LEAF-SUPPLIED-~A" (first slot))))))
+      `(defun ,with (,record &key ,@(loop for slot in spec for flag in supplied
+                                       collect (list (first slot) nil flag)))
+         (declare (type ,name ,record))
+         (let ((,copy (copy-structure ,record)))
+           ,@(loop for slot in spec for flag in supplied for i from 0
+                   for type = (getf (cddr slot) :type t)
+                   collect `(when ,flag
+                              (si::structure-set ,copy ',name ,i (the ,type ,(first slot)))))
+           ,copy)))))
+(defun write-record-unit (path sources)
+  ;; The installed portable modules own structure definitions. Compile only
+  ;; immutable copy helpers, never redefine the structure or its constructor.
+  (with-open-file (out path :direction :output :if-exists :supersede)
+    (write-line "(declaim (optimize (speed 3) (safety 2) (debug 1)))" out)
+    (dolist (source sources)
+      (dolist (entry (source-forms source))
+        (let ((form (cdr entry)) (*package* (car entry)))
+          (when (and (consp form) (string= (symbol-name (first form)) "DEFINE-RECORD"))
+            (emit-form out (car entry) (fast-record-copy-source form))))))))
 (ensure-directories-exist ".qa/r12-native/")
 (defparameter *units*
   '(("ffi")
+    ("records" "leaf/input.lisp" "leaf/model.lisp" "leaf/frame.lisp" "leaf/surface.lisp" "leaf-gl/renderer.lisp"
+     "tanuki/world.lisp" "tanuki/state.lisp" "tanuki/player.lisp" "tanuki/terrain.lisp" "tanuki/registry.lisp")
     ("input" "leaf/input.lisp" "leaf-mobile/touch.lisp" "leaf-mobile/android.lisp"
      "mobile/tanuki-mobile.lisp" "mobile/low-memory.lisp" "mobile/frame-meter.lisp" "mobile/responsive-loop.lisp" "mobile/performance-r13.lisp")
     ("render" "leaf-gl/gpu.lisp" "leaf-gl/font.lisp" "leaf-gl/renderer.lisp" "leaf-gl/visibility.lisp"
-     "mobile/low-memory.lisp" "mobile/fast-shaders.lisp" "mobile/ui-cache.lisp" "mobile/renderer-budget.lisp" "mobile/performance-r13.lisp")
+     "mobile/low-memory.lisp" "mobile/fast-shaders.lisp" "mobile/ui-cache.lisp" "mobile/renderer-budget.lisp" "mobile/performance-r13.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")
     ("hud" "leaf/shape2d.lisp" "tanuki/ui-skin.lisp" "tanuki/minimap.lisp" "tanuki/hud-layouts.lisp"
      "tanuki/arena-hud.lisp" "tanuki/gear-ui.lisp" "tanuki/grimoire-ui.lisp" "tanuki/skill-tree-ui.lisp"
      "tanuki/economy-ui.lisp" "tanuki/menu.lisp" "tanuki/ui.lisp")
+    ("rigs" "leaf/mat4.lisp" "leaf/model.lisp" "tanuki/animation.lisp" "tanuki/models.lisp"
+     "tanuki/animal-rigs.lisp" "tanuki/resident-avatar.lisp" "tanuki/serpent-hero.lisp")
+    ("gameplay" "leaf/fp.lisp" "leaf/geometry.lisp" "tanuki/tactics.lisp" "tanuki/magic-progression.lisp" "tanuki/player.lisp" "tanuki/motion.lisp" "tanuki/traversal.lisp"
+     "tanuki/gear.lisp" "tanuki/shrines.lisp" "tanuki/coach.lisp" "tanuki/arena-trials.lisp"
+     "tanuki/pilgrimage.lisp" "tanuki/demo.lisp" "tanuki/duel.lisp" "tanuki/caravans.lisp"
+     "tanuki/military.lisp" "tanuki/city-growth.lisp" "tanuki/living-world.lisp")
     ("scene" "tanuki/ui.lisp" "tanuki/view.lisp" "tanuki/low-end.lisp" "mobile/low-memory.lisp" "mobile/streaming.lisp" "mobile/geometry-budget.lisp"
      "mobile/simulation-budget.lisp" "mobile/frame-meter.lisp" "mobile/responsive-loop.lisp")
     ("simulation" "tanuki/air-laws.lisp" "tanuki/force-weaving.lisp" "tanuki/element-physics.lisp"
      "tanuki/world-physics.lisp" "tanuki/civilization.lisp" "tanuki/building-interiors.lisp"
      "tanuki/ruins.lisp" "tanuki/village-roads.lisp" "tanuki/terrain.lisp" "tanuki/chart.lisp"
      "tanuki/life-simulation.lisp" "tanuki/creature-intelligence.lisp" "tanuki/physics-laws.lisp"
-     "tanuki/registry.lisp" "tanuki/world.lisp" "leaf/fp.lisp" "mobile/performance-r13.lisp")))
+     "tanuki/registry.lisp" "tanuki/world.lisp" "tanuki/game.lisp" "tanuki/step.lisp" "tanuki/frontier.lisp" "tanuki/ecosystem.lisp" "tanuki/combat.lisp" "leaf/fp.lisp" "mobile/performance-r13.lisp" "mobile/performance-r14.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")))
 (defparameter *input-names*
-  '("R13-STEP-BUDGET-P" "INPUT-STEP" "INPUT-MERGE" "INPUT-CONSUME" "ACTION-MASK" "INPUT-HELD-P" "INPUT-PRESSED-P" "INPUT-RELEASED-P"
+  '("CHOOSE-WINDOW-CONFIG" "R13-STEP-BUDGET-P" "INPUT-STEP" "INPUT-MERGE" "INPUT-CONSUME" "ACTION-MASK" "INPUT-HELD-P" "INPUT-PRESSED-P" "INPUT-RELEASED-P"
     "COMBINE-MOBILE-UI" "PHONE-METER-UI" "TOUCH-KEYS" "TOUCH-OVERLAY" "TOUCH-INPUT" "TOUCH-EVENT" "VISIBLE-BUTTONS" "BUTTON-AT"
     "PUMP" "PUMP-INPUT-QUEUE" "HANDLE-INPUT-EVENT" "POINT-EVENT" "RUN-ANDROID" "IDLE-MENU-SNAPSHOT-P" "INPUT-ACTIVITY-P"
     "PRESENT-MOBILE-FRAME" "R12-BASE-PRESENT" "PHONE-TIMING-MS" "PHONE-SMOOTH" "MOBILE-SHELL-STEP" "MOBILE-MENU-SELECTION" "MOBILE-TITLE-FRAME"))
 (defparameter *render-names*
-  '("MOBILE-VISIBLE-EMITTER-P" "R13-ATLAS-VERTICES" "UNIFORM-NAME" "SET-UNIFORM" "SET-UNIFORMS" "USE-PROGRAM" "PACK-V4S" "GEN-ID" "DELETE-ID" "BIND-TEXTURE-UNIT"
+  '("R16-UNIFORM-CONTEXT" "R16-UNIFORM-ENTRY" "R16-WRITE-UNIFORM" "R16-SET-UNIFORM-ENTRY" "R16-PASS-UNIFORMS" "R15-DIRECT-AVAILABLE-P" "R15-DIRECT-SHADER" "R15-GRADE-UNIFORMS" "R15-TONE-CHANNEL" "R15-GRADE-PIXELS" "R15-DEFAULT-GRADE-P" "R15-ENSURE-GRADE" "R15-NOISE-PIXELS" "R15-ENSURE-NOISE" "R15-RIM-BATCH-P" "MOBILE-VISIBLE-EMITTER-P" "R13-ATLAS-VERTICES" "UNIFORM-NAME" "SET-UNIFORM" "SET-UNIFORMS" "USE-PROGRAM" "PACK-V4S" "GEN-ID" "DELETE-ID" "BIND-TEXTURE-UNIT"
     "BIND-TARGET" "UI-CONVEX-P" "UI-VERTICES" "TESSELLATE-UI-ITEMS" "UI-ITEM-VERTICES" "ROUND-POINTS" "GLYPH-UV" "SOLID-UV"
     "UPLOAD-MESH" "STREAM-BUFFER" "UPLOAD-INSTANCES" "SAME-MESH-SOURCE-P" "UPLOAD-BATCH" "WATER-BATCH" "FRAME-BATCHES*"
     "SYNC-TEXTURES" "SYNC-RESOURCES" "FREE-GPU-BATCH" "FREE-GPU-MESH" "TRIM-RESOURCES" "TILE-KEY-P" "MERGE-VISIBLE-TILES"
@@ -145,11 +188,11 @@
     "RESOLVE-SCENE" "RESOLVE-INTERFACE" "GROUP-OPAQUE-MATERIALS" "LOCAL-MESH-BOUNDS" "PACKED-BATCH-BOUNDS" "FRUSTUM-PLANES"
     "BOUNDS-VISIBLE-P" "VISIBLE-OPAQUE-P" "VISIBLE-PASS-BATCHES"))
 (defparameter *scene-names*
-  '("ENTITY-BATCHES" "GAME-LIGHTS" "GAME-EMITTERS" "SUPPORT-PART-DEPTH" "GAME-UI" "WORLD-FRAME" "GAME-FRAME" "CINEMATIC-FRAME" "VISIBLE-SCENERY-BATCHES" "VISIBLE-GENERATED-TERRAIN"
+  '("ENTITY-BATCHES" "GROUNDED-CREATURE-PARTS" "PLAYER-BATCHES" "PLAYER-MODEL-PARTS" "GROUNDED-ENTITY-PARTS" "SUPPORT-MESH-BOUNDS" "ENTITY-PARTS" "ORGANIC-LOD-PARTS" "STORYBOOK-PARTS" "ENTITY-ROOT" "VIEW-ENTITY" "LIFE-WINDOW-LIGHTING" "GAME-LIGHTS" "GAME-EMITTERS" "SUPPORT-PART-DEPTH" "GAME-UI" "WORLD-FRAME" "GAME-FRAME" "CINEMATIC-FRAME" "VISIBLE-SCENERY-BATCHES" "VISIBLE-GENERATED-TERRAIN"
     "STREAM-TERRAIN-TILE" "STREAM-PRUNE" "STREAM-BATCH" "STREAM-READ-MESH" "STREAM-READ-INSTANCES"
     "LITE-BATCH" "LITE-MESH" "LITE-TILE-BATCH-P" "LITE-STOCK-MESHES" "TERRAIN-TILE-DIST" "COARSE-TERRAIN-TILE" "GAMEPLAY-DRAW-DISTANCE" "STREAM-TERRAIN-P" "PHONE-LOD-BATCH" "PHONE-LOW-MESH" "LIGHTER-WORLD-FRAME" "WORLDSIM-STEP"))
 (defparameter *simulation-names*
-  '("SEQUENCE-GROUP-BY" "WORLD-OF-KIND" "R13-MINIMAP-ILLUSTRATION" "WORLD-PUT" "WORLD-SET-FLAG" "MESH-HEIGHT-SAMPLER"
+  '("R16-ENTITIES-OF-KINDS" "BUILDING-CAMERA-CLEAR" "ROOM-SUPPORT-TERRAIN" "ROOM-PLAYER-COLLIDERS" "ROOM-PLAYER-STEP" "R16-COMBAT-ENTITIES" "LIVING-FOES" "NEARBY-WITH" "R16-KIND-TABLE" "R16-KIND-QUERY" "R16-DELTA-TABLE" "R16-REGISTER-DELTA" "R16-RESOLVE-WORLD-INDEX" "WORLD-ENTITY-LIST" "WORLD-REMOVE" "WORLD-ADD" "WORLD-UPDATE" "ENTITY-WITH-PROP" "APPLY-EFFECTS" "APPLY-EFFECT" "RUN-FOES" "FRONTIER-STEP" "ECO-MOTION" "COMBAT-STEP" "R16-LOCAL-SERPENT-KEY" "R16-ROOT-PARTS" "R16-SERPENT-PLAYER-PARTS" "R15-TERRAIN-CELL" "R15-CONTACT-BASE" "R15-CONTACT-PLANE" "R15-PLANE-DEPTH" "R15-FAST-SUPPORT-DEPTH" "R15-VIEW-ENTITIES" "R15-BUDGETED-FRONTIER" "R15-SIM-MS" "STEP-EXPLORE" "GAME-STEP" "SEQUENCE-GROUP-BY" "MESH-BOUNDS" "R14-VISUAL-ENTITY-PARTS" "R14-PACKED-KIND" "R14-IDLE-HERO-BATCHES" "R14-PREPARE-ROAD" "R14-ROAD-RISE" "R14-CONTACT-ROADS" "R14-RUIN-OVERLAP-P" "R14-CONTACT-HEIGHT" "R14-SUPPORT-VERTEX-DEPTH" "R14-VIEW-MS" "WORLD-OF-KIND" "R16-MAP-STATIC-OVERLAY" "R13-MINIMAP-ILLUSTRATION" "WORLD-PUT" "WORLD-SET-FLAG" "MESH-HEIGHT-SAMPLER"
     "ROAD-GAME-SYNC" "ROADBED-HEIGHT-OFFSET" "ROAD-SEGMENT-RISE" "TERRAIN-WITH-ROAD-PLAN"
     "TERRAIN-HEIGHT" "TERRAIN-VISUAL-HEIGHT" "RUIN-FLOOR-CONTAINING" "RUIN-FLOOR-LEVEL-AT" "RUIN-FLOOR-LEVEL"
     "RUIN-COLLIDERS" "RUIN-NEAR" "DESTRUCTIBLE-COLLIDERS" "ROOM-CURRENT" "ROOM-BUILT-P"
@@ -173,18 +216,21 @@
   (dolist (unit *units*)
     (let* ((name (first unit)) (src (format nil ".qa/r12-native/~A.lisp" name))
            (obj (format nil ".qa/r12-native/~A.o" name)))
-      (if (string= name "ffi")
-          (write-ffi-unit src)
-          (write-function-unit src (rest unit)
-                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((string= name "hud") nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
-                               :aliases *aliases*))
-      (format t "~&R12 compiling ~A~%" name) (finish-output)
+      (if (and (probe-file obj) (member name (uiop:split-string (or (uiop:getenv "LEAF_REUSE_UNITS") "") :separator " ") :test #'string=))
+          (push (namestring (truename obj)) objects)
+          (progn
+      (cond ((string= name "ffi") (write-ffi-unit src))
+            ((string= name "records") (write-record-unit src (rest unit)))
+            (t (write-function-unit src (rest unit)
+                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((member name '("hud" "gameplay" "rigs") :test #'string=) nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
+                               :aliases *aliases*)))
+      (format t "~&R14 compiling ~A~%" name) (finish-output)
       (multiple-value-bind (file warnings fail)
           (if *cross-target* (compile-file src :target *cross-target* :system-p t :output-file obj :c-file t :h-file t :data-file t)
               (compile-file src :system-p t :output-file obj :c-file t :h-file t :data-file t))
         (declare (ignore warnings))
         (when (or fail (not file)) (error "R12 ~A failed" name))
-        (push (namestring file) objects))))
+        (push (namestring file) objects))))))
   (let ((output (or (uiop:getenv "LEAF_R12_OUTPUT") "dist/android/lib/arm64-v8a/leaf_r12")))
     (if *cross-target*
         (with-compilation-unit (:target *cross-target*)

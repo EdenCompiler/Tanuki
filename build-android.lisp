@@ -29,7 +29,7 @@
          (mods (uiop:ensure-directory-pathname (under "mods/" root)))
          (files (append (mapcar (lambda (p) (cons (file-namestring p) p)) code)
                         (append (mapcar (lambda (name) (cons name (merge-pathnames (concatenate 'string "mobile/" name) root)))
-                                      '("low-memory.lisp" "streaming.lisp" "fast-shaders.lisp" "geometry-budget.lisp" "simulation-budget.lisp" "frame-meter.lisp" "responsive-loop.lisp" "ui-cache.lisp" "renderer-budget.lisp" "performance-r13.lisp" "load-native-r12.lisp" "native-r12-symbols.sexp"))
+                                      '("low-memory.lisp" "performance-r14.lisp" "performance-r15.lisp" "performance-r16.lisp" "streaming.lisp" "fast-shaders.lisp" "geometry-budget.lisp" "simulation-budget.lisp" "frame-meter.lisp" "responsive-loop.lisp" "ui-cache.lisp" "renderer-budget.lisp" "performance-r13.lisp" "load-native-r12.lisp" "native-r12-symbols.sexp"))
                                  (list
                               (cons "manifest.sexp" (merge-pathnames "manifest.sexp" (uiop:ensure-directory-pathname precompiled)))
                               (cons "valley.bin" (merge-pathnames "valley.bin" (uiop:ensure-directory-pathname precompiled)))

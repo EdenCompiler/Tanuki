@@ -180,20 +180,21 @@ overlap in a ball there and a chain of them bends without a pinch. The capsule, 
              spec
            (assert (string= (symbol-name tag) "PART") () "define-model: expected (part name ...) or (limb name ...), got ~S" spec)
            (when parent (assert (member parent previous) () "define-model: parent ~S must be defined before ~S" parent pname))
-           (let ((node (node-symbol pname)) (draw (draw-symbol pname))
+           (let ((node (node-symbol pname))
                  (parent-node (if parent (node-symbol parent) 'root)))
              (push pname previous)
              (destructuring-bind (rx ry rz) rot
                (setf bindings
                      (append bindings
-                             `((,node (mat4-mul ,parent-node
-                                                (mat4-mul (mat4-translation (v3 ,@at))
-                                                          (mat4-mul (mat4-rotation-y (float ,ry 1f0))
-                                                                    (mat4-mul (mat4-rotation-x (float ,rx 1f0)) (mat4-rotation-z (float ,rz 1f0)))))))
-                               (,draw (mat4-mul ,node (mat4-scaling (v3 ,@scale))))))))
+                             `((,node ,(if (every (lambda (v) (and (numberp v) (zerop v))) rot)
+                                           `(mat4-translate-after ,parent-node (v3 ,@at))
+                                           `(mat4-euler-node ,parent-node (v3 ,@at)
+                                                            (float ,rx 1f0) (float ,ry 1f0) (float ,rz 1f0))))))))
+             ;; Hidden joints still exist for children, but never allocate an
+             ;; unused scaled matrix. Rendered parts compose scale directly.
              (push `(when ,when
                       (make-model-part :mesh ,mesh :material ,material :surface ,(or surface (and (eq material :toon) default-surface))
-                                       :inst (make-draw-inst :matrix ,draw :color ,color
+                                       :inst (make-draw-inst :matrix (mat4-scale-after ,node (v3 ,@scale)) :color ,color
                                                              :params (v4 ,emissive ,corruptible ,sway 0))))
                    results))))))
     `(defun ,name (root ,@params)

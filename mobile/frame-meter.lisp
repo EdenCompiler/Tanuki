@@ -26,8 +26,8 @@
       (setf *phone-meter-base-ui* base *phone-meter-last-label* *phone-meter-label*
             *phone-meter-ui* (append base (list (ui-round 4 4 315 24 4 (v4 .10 .08 .14 .82))
                                                (ui-text 10 7 1.25 *phone-meter-label* (v4 1 .95 .81 1))
-                                               (ui-round 326 4 430 24 4 (v4 .10 .08 .14 .82))
-                                               (ui-text 332 7 1.25 *phone-meter-detail* (v4 1 .95 .81 1)))))))
+                                               (ui-round 326 4 610 24 4 (v4 .10 .08 .14 .82))
+                                               (ui-text 332 7 1.15 *phone-meter-detail* (v4 1 .95 .81 1)))))))
 (defvar *phone-original-present* (symbol-function 'present-mobile-frame))
 (defun present-mobile-frame (frame)
   (let* ((active (and *surface* (frame-batches frame)))
@@ -45,17 +45,19 @@
           (when (>= span 1000f0)
             (setf *phone-frame-rate* (/ (* 1000f0 *phone-meter-count*) span)
                   *phone-meter-label* (format nil "~,0F FPS | CPU ~,0F | DRAW ~,0F | ~A"
-                                             *phone-frame-rate* (+ *phone-step-ms* *phone-view-ms*) *phone-present-ms* (cond (*r12-native-active* "R13-AOT") (*native-hot-active* "AOT") (t "BC")))
+                                             *phone-frame-rate* (+ *phone-step-ms* *phone-view-ms*) *phone-present-ms* (cond (*r12-native-active* "R16-AOT") (*native-hot-active* "AOT") (t "BC")))
                   *phone-meter-start* (get-internal-real-time)
                   *phone-meter-count* 0)
             (ignore-errors (android-log *phone-meter-label*))
             (when (and *surface* (mobile-surface-renderer *surface*))
               (let ((stats (leaf-gl::renderer-stats (mobile-surface-renderer *surface*))))
                 (setf *phone-meter-detail*
-                      (format nil "STEP ~,0F VIEW ~,0F SUB ~,0F UI ~,0F SW ~,0F"
-                              *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0)
-                              (getf stats :cpu-ui-ms 0) (max 0 (- *phone-present-ms* (getf stats :cpu-submit-ms 0)))))
-                (ignore-errors (android-log (format nil "R13 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0))))))))))))
+                      (format nil "S ~,0F V ~,0F M ~,0F F ~,0F E ~,0F P ~,0F U ~,0F SUB ~,0F ~A"
+                              *phone-step-ms* *phone-view-ms* (tanuki::r15-sim-ms :move) (tanuki::r15-sim-ms :foes)
+                              (tanuki::r14-view-ms :entities) (tanuki::r14-view-ms :player)
+                              (tanuki::r14-view-ms :hud) (getf stats :cpu-submit-ms 0)
+                              (if leaf-gl::*r15-direct-active* "DIRECT" "FBO")))
+                (ignore-errors (android-log (format nil "R16 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0))))))))))))
 (in-package :tanuki)
 (defvar *r11-game-frame-before-meter* (symbol-function 'game-frame))
 (defun game-frame (game)

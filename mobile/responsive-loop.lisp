@@ -69,10 +69,10 @@
   (if (not (eq (game-mode game) :explore))
       (progn (setf *r12-hud-key* nil) (funcall *r12-game-ui-original* game))
       (let* ((hero (game-hero game)) (now (game-time game))
-             (key (list (hero-hp hero) (hero-ink hero) (game-toast game)
+             (key (list (hero-hp hero) (floor (* 10f0 (hero-ink hero))) (game-toast game)
                         (active-hud-layout game) (settings-language (game-settings game)))))
         (if (and (equal key *r12-hud-key*) (<= *r12-hud-time* now)
-                 (< (- now *r12-hud-time*) .10f0))
+                 (< (- now *r12-hud-time*) .20f0))
             *r12-hud-value*
             (setf *r12-hud-time* now *r12-hud-key* key
                   *r12-hud-value* (funcall *r12-game-ui-original* game))))))

@@ -144,17 +144,20 @@ mandala is open, and with :talk when the tanuki is talking to it."
           (when (< ly (+ near .04f0))
             (let ((verts (mesh-data-vertices mesh)))
               (declare (type (simple-array single-float (*)) verts))
-              (loop for i fixnum from 0 below (length verts) by +vertex-floats+
-                    for x = (aref verts i) for y = (aref verts (+ i 1)) for z = (aref verts (+ i 2))
-                    for wy = (+ (aref mat 13) (* x (aref mat 1)) (* y (aref mat 5)) (* z (aref mat 9)))
-                    when (< wy (+ near .04f0))
-                      do (if flat
-                             ;; Near-planar feet use the upper sampled height;
-                             ;; exact triangle queries remain for sloped ground.
-                             (setf deep (max deep (- near wy)))
-                             (let ((wx (+ cx (* x (aref mat 0)) (* y (aref mat 4)) (* z (aref mat 8))))
-                               (wz (+ cz (* x (aref mat 2)) (* y (aref mat 6)) (* z (aref mat 10)))))
-                           (setf deep (max deep (- (terrain-height terrain wx wz) wy))))))))
+              (if (and *mobile-support-registry* (fboundp 'r14-support-vertex-depth))
+                  (setf deep (if (fboundp 'r15-fast-support-depth)
+                                 (r15-fast-support-depth terrain verts mat near flat cx cz rx rz)
+                                 (r14-support-vertex-depth verts mat near flat
+                                    (r14-contact-height terrain cx cz rx rz))))
+                  (progn
+                    (loop for i fixnum from 0 below (length verts) by +vertex-floats+
+                          for x = (aref verts i) for y = (aref verts (+ i 1)) for z = (aref verts (+ i 2))
+                          for wy = (+ (aref mat 13) (* x (aref mat 1)) (* y (aref mat 5)) (* z (aref mat 9)))
+                          when (< wy (+ near .04f0))
+                            do (if flat (setf deep (max deep (- near wy)))
+                                   (let ((wx (+ cx (* x (aref mat 0)) (* y (aref mat 4)) (* z (aref mat 8))))
+                                         (wz (+ cz (* x (aref mat 2)) (* y (aref mat 6)) (* z (aref mat 10)))))
+                                     (setf deep (max deep (- (terrain-height terrain wx wz) wy))))))))))
           deep)))))
 
 (defun grounded-creature-parts (g parts pos)
@@ -208,9 +211,9 @@ mandala is open, and with :talk when the tanuki is talking to it."
                            (eq (game-mode g) :explore))
                   ;; Deliberately wider than the display: never cull a creature
                   ;; which could be visible in a normal or ultrawide viewport.
-                  (multiple-value-bind (projection view) (camera-projection-view (game-camera g) 3.2f0)
+                  (multiple-value-bind (projection view) (camera-projection-view (or (and (boundp '*r14-camera*) *r14-camera*) (game-camera g)) 3.2f0)
                     (leaf-gl::frustum-planes (mat4-mul projection view)))) #-leaf-mobile-build nil))
-    (dolist (e (world-entity-list (game-world g)))
+    (dolist (e (or (and (boundp '*r15-view-entities*) *r15-view-entities*) (world-entity-list (game-world g))))
       (let ((distance (xz-distance (entity-pos e) pos)))
         (when (and (< distance (gameplay-draw-distance g e)) (opening-visible-entity-p g e)
                    (or (null planes) (not (member (entity-kind e)
@@ -222,12 +225,16 @@ mandala is open, and with :talk when the tanuki is talking to it."
                            (cons (v3 (v3-x p) (+ y 3f0) (v3-z p)) (v3 9f0 9f0 9f0)) planes))))
           (let ((kind (entity-kind e)))
             (unless (gethash kind groups) (pushnew kind kinds))
-            (setf (gethash kind groups)
-                  (nconc (storybook-parts (organic-lod-parts (grounded-entity-parts g e) distance))
-                         (gethash kind groups)))))))
+            (push (if (and (member :leaf-mobile-build *features*) (fboundp 'r14-visual-entity-parts))
+                      (r14-visual-entity-parts g e distance)
+                      (storybook-parts (organic-lod-parts (grounded-entity-parts g e) distance)))
+                  (gethash kind groups))))))
     (mapcan (lambda (kind)
-              (model-parts->batches (list :entity kind) (game-meshes g)
-                                    (gethash kind groups) :outline 2.2f0 :surfaces (game-surfaces g)))
+              (if (and (member :leaf-mobile-build *features*) (fboundp 'r14-packed-kind))
+                  (r14-packed-kind g kind (gethash kind groups))
+                  (model-parts->batches (list :entity kind) (game-meshes g)
+                    (loop for group in (gethash kind groups) append (copy-list group))
+                    :outline 2.2f0 :surfaces (game-surfaces g))))
             (nreverse kinds))))
 
 (defun companion-batches (g)
@@ -287,13 +294,17 @@ mandala is open, and with :talk when the tanuki is talking to it."
   (let* ((p (game-player g))
          (root (mat4-mul (mat4-translation (player-pos p)) (mat4-rotation-y (player-yaw p))))
          (pose (game-player-pose g))
-         (parts (hero-model root (game-time g) pose
-                   (append (list :casting (member (game-mode g) '(:draw :cast))
-                                 :portable-loom (and (eq (main-discipline (game-world g)) :margin)
-                                                     (not (margin-apparatus-p g))))
-                           (gear-outfit (game-world g)))
-                   (hero-race (game-world g)) p
-                   (unless (serpent-p (game-world g)) (motion-foot-targets g pose)))))
+         (outfit (append (list :casting (member (game-mode g) '(:draw :cast))
+                               :portable-loom (and (eq (main-discipline (game-world g)) :margin)
+                                                   (not (margin-apparatus-p g))))
+                         (gear-outfit (game-world g))))
+         (serpent (serpent-p (game-world g)))
+         (parts (if (and serpent (fboundp 'r16-serpent-player-parts)
+                         (eq (game-mode g) :explore) (eq (player-action p) :none)
+                         (player-grounded p) (< (player-cast01 p) .08f0))
+                    (r16-serpent-player-parts g p root pose outfit)
+                    (hero-model root (game-time g) pose outfit (hero-race (game-world g)) p
+                                (unless serpent (motion-foot-targets g pose))))))
     (grounded-creature-parts g parts (player-pos p))))
 
 (defun player-batches (g)
@@ -755,7 +766,7 @@ It is the same world region and height used by live field collision."
                (f (room-floor-height spec floor)))
           (push (make-point-light :position (room-world e (game-terrain g) 0 (+ f 1.65f0) 0)
                                   :color (v4 .95 .78 .56 1f0) :radius 6.0f0) lights))))
-    (dolist (e (world-entity-list (game-world g)))
+    (dolist (e (or (and (boundp '*r15-view-entities*) *r15-view-entities*) (world-entity-list (game-world g))))
       (when (and (or (not (member :leaf-mobile-build *features*)) (< (xz-distance (entity-pos e) (player-pos (game-player g))) 100f0)) (member (entity-kind e) '(:lantern :accord-lantern :fragment :withered :head :imp :shell :spitter :blob :dash :ampersand :comma :tilde :dagger :asterisk :wisp :dojo :rival-gama :rival-kon :rival-fukuro :rival-daruma)))
       (let ((p (entity-pos e)) (ground (terrain-height (game-terrain g) (v3-x (entity-pos e)) (v3-z (entity-pos e)))))
         (case (entity-kind e)
