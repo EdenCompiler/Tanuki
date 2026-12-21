@@ -203,16 +203,29 @@ overlap in a ball there and a chain of them bends without a pinch. The capsule, 
          (declare (ignorable ,@(mapcar #'first lets) ,@(mapcar #'first bindings)))
          (remove nil (list ,@(reverse results)))))))
 
+(defun pack-model-parts (parts)
+  "Pack directly from model parts without an intermediate draw-instance list."
+  (let ((data (make-array (* +instance-floats+ (length parts)) :element-type 'single-float))
+        (off 0))
+    (declare (type fixnum off))
+    (dolist (part parts data)
+      (let ((inst (model-part-inst part)))
+        (replace data (draw-inst-matrix inst) :start1 off)
+        (write-v4! data (+ off 16) (draw-inst-color inst))
+        (write-v4! data (+ off 20) (draw-inst-params inst))
+        (incf off +instance-floats+)))))
+
 (defun model-parts->batches (key-prefix meshes parts &key (outline 0.03f0) surfaces)
   "Group MODEL-PARTs by (mesh, material, surface) into BATCHes. MESHES is a pmap keyword -> mesh-data and SURFACES a pmap keyword -> SURFACE
 (see SURFACE-TABLE); a part naming no surface, or one that is not in the table, gets the plain default look.
 KEY-PREFIX names the batches for the renderer's cache."
   (mapcar (lambda (group)
             (destructuring-bind ((mesh-key material . surface-name) . members) group
-              (batch-of (list key-prefix mesh-key material surface-name) (or (pmap-get meshes mesh-key)
-                  (and (keywordp mesh-key) (pmap-get meshes (intern (string-upcase (symbol-name mesh-key)) :keyword)))
-                  (pmap-get meshes :sphere)) material
-                        (mapcar #'model-part-inst members)
-                        :outline (if (eq material :toon) outline 0f0)
-                        :surface (and surface-name surfaces (pmap-get surfaces surface-name)))))
+              (make-batch :key (list key-prefix mesh-key material surface-name)
+                          :mesh (or (pmap-get meshes mesh-key)
+                                    (and (keywordp mesh-key) (pmap-get meshes (intern (string-upcase (symbol-name mesh-key)) :keyword)))
+                                    (pmap-get meshes :sphere))
+                          :material material :data (pack-model-parts members) :count (length members)
+                          :outline (if (eq material :toon) outline 0f0)
+                          :surface (and surface-name surfaces (pmap-get surfaces surface-name)))))
           (sequence-group-by (lambda (p) (list* (model-part-mesh p) (model-part-material p) (model-part-surface p))) parts)))

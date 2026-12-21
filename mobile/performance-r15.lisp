@@ -230,9 +230,9 @@
                  (not (r14-contact-roads (or (terrain-road-grid terrain) (roadbed-grid))
                            (- cx rx .001f0) (- cz rz .001f0) (+ cx rx .001f0) (+ cz rz .001f0))))
         (r23-cell-plane terrain cx cz cell)))))
-(defun r15-plane-depth (verts mat near plane)
+(defun r15-plane-depth (verts mat near plane &optional (stride +vertex-floats+))
   "A linear height plane turns the exact penetration scan into a dot product."
-  (declare (type (simple-array single-float (*)) verts mat) (type single-float near))
+  (declare (type (simple-array single-float (*)) verts mat) (type single-float near) (type fixnum stride))
   (destructuring-bind (base sx sz) plane
     (declare (type single-float base sx sz))
     (let* ((cy (aref mat 13)) (mx (aref mat 1)) (my (aref mat 5)) (mz (aref mat 9))
@@ -241,16 +241,16 @@
            (c (- (+ (* sx (aref mat 8)) (* sz (aref mat 10))) mz))
            (bias (- base cy)) (limit (+ near .04f0)) (deep 0f0))
       (declare (type single-float cy mx my mz a b c bias limit deep))
-      (loop for i fixnum from 0 below (length verts) by +vertex-floats+
+      (loop for i fixnum from 0 below (length verts) by stride
             for x single-float = (aref verts i) for y single-float = (aref verts (+ i 1))
             for z single-float = (aref verts (+ i 2))
             for wy single-float = (+ cy (* x mx) (* y my) (* z mz))
             when (< wy limit) do (setf deep (max deep (+ bias (* x a) (* y b) (* z c)))))
       deep)))
-(defun r15-fast-support-depth (terrain verts mat near flat cx cz rx rz &optional sampler known-plane plane-ready)
+(defun r15-fast-support-depth (terrain verts mat near flat cx cz rx rz &optional sampler known-plane plane-ready (stride +vertex-floats+))
   (let ((plane (and (not flat) (if plane-ready known-plane (r15-contact-plane terrain cx cz rx rz)))))
-    (if plane (r15-plane-depth verts mat near plane)
-        (r14-support-vertex-depth verts mat near flat (or sampler (r14-contact-height terrain cx cz rx rz))))))
+    (if plane (r15-plane-depth verts mat near plane stride)
+        (r14-support-vertex-depth verts mat near flat (or sampler (r14-contact-height terrain cx cz rx rz)) stride))))
 
 (in-package :leaf-gl)
 ;;;; Direct native-resolution tile framebuffer path. On devices with a 24-bit

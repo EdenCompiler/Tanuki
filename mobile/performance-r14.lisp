@@ -6,6 +6,7 @@
   (dx 0f0 :type single-float) (dz 0f0 :type single-float)
   (area 0f0 :type single-float) (half 0f0 :type single-float)
   (rise 0f0 :type single-float) (staged nil))
+(defvar *support-position-cache* (make-hash-table :test #'eq))
 (defvar *r14-road-data* (make-hash-table :test #'eq :weakness :key))
 (defun r14-prepare-road (segment)
   (or (gethash segment *r14-road-data*)
@@ -96,17 +97,17 @@
                         (if ruin (or (ruin-floor-level-at x z) most-negative-single-float)
                             most-negative-single-float))))))))))
 
-(defun r14-support-vertex-depth (verts mat near flat sampler)
+(defun r14-support-vertex-depth (verts mat near flat sampler &optional (stride +vertex-floats+))
   "Exact mesh scan with unboxed math and invariant matrix columns hoisted."
   (declare (type (simple-array single-float (*)) verts mat)
-           (type single-float near) (type function sampler))
+           (type single-float near) (type function sampler) (type fixnum stride))
   (let ((deep 0f0) (mx0 (aref mat 0)) (mx1 (aref mat 1)) (mx2 (aref mat 2))
         (my0 (aref mat 4)) (my1 (aref mat 5)) (my2 (aref mat 6))
         (mz0 (aref mat 8)) (mz1 (aref mat 9)) (mz2 (aref mat 10))
         (cx (aref mat 12)) (cy (aref mat 13)) (cz (aref mat 14))
         (limit (+ near .04f0)))
     (declare (type single-float deep mx0 mx1 mx2 my0 my1 my2 mz0 mz1 mz2 cx cy cz limit))
-    (loop for i fixnum from 0 below (length verts) by +vertex-floats+
+    (loop for i fixnum from 0 below (length verts) by stride
           for x = (aref verts i) for y = (aref verts (+ i 1)) for z = (aref verts (+ i 2))
           for wy single-float = (+ cy (* x mx1) (* y my1) (* z mz1))
           when (< wy limit)
@@ -135,6 +136,70 @@
 (defvar *r14-entity-parts-cache* (make-hash-table :test #'eql))
 (defvar *r14-entity-batch-cache* (make-hash-table :test #'eq))
 (defvar *r14-camera* nil)
+(defvar *r24-static-prop-cache* (make-hash-table :test #'eql))
+(defvar *r24-opaque-prop-batches* (make-hash-table :test #'eq))
+
+(defun r24-prop-settled-p (g e)
+  (let ((age (- (game-time g) (entity-prop e :changed -100f0))))
+    (case (entity-kind e)
+      ((:stone :plinth) t)
+      (:lantern (or (not (entity-prop e :lit)) (>= age 1f0)))
+      (:sprout (or (not (entity-prop e :bloom)) (>= age 1f0)))
+      (otherwise nil))))
+
+(defun r24-prop-glow (kind now)
+  (case kind
+    (:stone (+ .8f0 (* .3f0 (sin (* now 2f0)))))
+    (:plinth (+ .6f0 (* .3f0 (sin (* now 2.5f0)))))
+    (:lantern (+ 2.4f0 (* .5f0 (sin (* now 9f0)))))
+    (otherwise nil)))
+
+(defun r24-retained-prop (g e distance flags)
+  (let* ((id (entity-id e)) (kind (entity-kind e)) (now (game-time g))
+         (bucket (floor distance 3f0))
+         (cache (gethash id *r24-static-prop-cache*))
+         (parts (if (and cache (eq e (first cache)) (eq (game-terrain g) (second cache))
+                         (eq (game-registry g) (third cache)) (equal flags (fourth cache))
+                         (= bucket (fifth cache)))
+                    (sixth cache)
+                    (let ((new (storybook-parts (organic-lod-parts (grounded-entity-parts g e) distance))))
+                      (when (> (hash-table-count *r24-static-prop-cache*) 512) (clrhash *r24-static-prop-cache*))
+                      (setf (gethash id *r24-static-prop-cache*)
+                            (list e (game-terrain g) (game-registry g) flags bucket new))
+                      new)))
+         (glow (r24-prop-glow kind now)))
+    ;; Animate emissive values without recreating the immutable opaque model.
+    ;; The shader still handles wind sway for the retained stem/leaf meshes.
+    (if (null glow) parts
+        (mapcar (lambda (part)
+                  (if (member (model-part-material part) '(:glow :ribbon))
+                      (let* ((inst (model-part-inst part)) (params (draw-inst-params inst)))
+                        (model-part-with part :inst (draw-inst-with inst
+                          :params (v4 glow (v4-y params) (v4-z params) (v4-w params)))))
+                      part))
+                parts))))
+
+(defun r24-packed-prop-kind (g kind groups)
+  ;; Separate static opaque instances from exact animated lights. Each material
+  ;; keeps its original entity order and batch key; only the light data changes.
+  (let* ((solid (mapcar (lambda (group) (remove-if-not (lambda (p) (eq (model-part-material p) :toon)) group)) groups))
+         (other (loop for group in groups
+                      append (remove-if (lambda (p) (eq (model-part-material p) :toon)) group)))
+         (prior (gethash kind *r24-opaque-prop-batches*))
+         (opaque
+           (if (and prior (eq (game-meshes g) (first prior)) (eq (game-surfaces g) (second prior))
+                    (equal solid (third prior)))
+               (fourth prior)
+               (let ((batches (model-parts->batches (list :entity kind) (game-meshes g)
+                                  (loop for group in solid append (copy-list group))
+                                  :outline 2.2f0 :surfaces (game-surfaces g))))
+                 (setf (gethash kind *r24-opaque-prop-batches*)
+                       (list (game-meshes g) (game-surfaces g) solid batches))
+                 batches))))
+    (append (copy-list opaque)
+            (model-parts->batches (list :entity kind) (game-meshes g) other
+                                  :outline 2.2f0 :surfaces (game-surfaces g)))))
+
 (defun r14-visual-entity-parts (g e distance)
   (let* ((kind (entity-kind e))
          (passive (and (eq (game-mode g) :explore)
@@ -157,7 +222,11 @@
              (= bucket (fifth entry)) (<= (sixth entry) now)
              (< (- now (sixth entry)) (if (< distance 12f0) .16f0 .30f0)))
         (seventh entry)
-        (let ((parts (storybook-parts (organic-lod-parts (grounded-entity-parts g e) distance))))
+        (let ((parts (if (and passive (r24-prop-settled-p g e)
+                                   (not (civic-destroyed-p e)) (not (entity-prop e :civic-planned))
+                                   (not (entity-prop e :npc)))
+                              (r24-retained-prop g e distance flags)
+                              (storybook-parts (organic-lod-parts (grounded-entity-parts g e) distance)))))
           (when passive
             (when (> (hash-table-count *r14-entity-parts-cache*) 512)
               (clrhash *r14-entity-parts-cache*))
@@ -170,9 +239,12 @@
     (if (and prior (eq (game-meshes g) (first prior)) (eq (game-surfaces g) (second prior))
              (equal groups (third prior)))
         (copy-list (fourth prior))
-        (let ((batches (model-parts->batches (list :entity kind) (game-meshes g)
-                         (loop for group in groups append (copy-list group))
-                         :outline 2.2f0 :surfaces (game-surfaces g))))
+        (let ((batches (if (and (member kind '(:stone :sprout :lantern))
+                                (eq (registry-model (game-registry g) kind) (registry-model (base-mod-registry) kind)))
+                           (r24-packed-prop-kind g kind groups)
+                           (model-parts->batches (list :entity kind) (game-meshes g)
+                             (loop for group in groups append (copy-list group))
+                             :outline 2.2f0 :surfaces (game-surfaces g)))))
           (when (> (hash-table-count *r14-entity-batch-cache*) 128) (clrhash *r14-entity-batch-cache*))
           (setf (gethash kind *r14-entity-batch-cache*)
                 (list (game-meshes g) (game-surfaces g) groups batches))

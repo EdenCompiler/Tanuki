@@ -9,8 +9,19 @@
 (defun report-mod-problems (problems)
   (dolist (p problems) (format *error-output* "~&[mods] skipped ~A: ~A~%" (car p) (cdr p))))
 
+(defun game-window-icon (directory)
+  ;; Generated from assets/tanuki-icon.svg. Missing assets or a compositor
+  ;; that does not support custom window icons cannot prevent game startup.
+  (ignore-errors
+    (with-open-file (in (merge-pathnames "assets/tanuki-icon.rgba" directory)
+                       :element-type '(unsigned-byte 8))
+      (let ((pixels (make-array (* 64 64 4) :element-type '(unsigned-byte 8))))
+        (when (= (read-sequence pixels in) (length pixels))
+          (list 64 64 pixels))))))
+
 (defun play (&key (mods-directory *default-mods-directory*) (save-directory (default-save-directory))
-                  (width 1280) (height 720) capture-mouse graphics)
+                  (width 1280) (height 720) capture-mouse graphics
+                  (asset-root (asdf:system-source-directory :tanuki)))
   "Open a window and play, starting at the title screen. Mods in MODS-DIRECTORY are loaded first; saves and
 settings live in SAVE-DIRECTORY. Mouse look is off by default (arrow keys turn the camera); pass
 :capture-mouse t to steer with the mouse.
@@ -34,6 +45,7 @@ This is where the pure game meets the disk: after every step the requests the ga
                           :view #'game-frame :profile (lambda (g) (settings-graphics (game-settings g)))
                           :performance-meter (lambda (g) (settings-performance-meter (game-settings g))) :keymap (default-keymap)
                           :title "Tanuki and the Quoted Moon" :width width :height height
+                          :icon (game-window-icon asset-root)
                           :capture-mouse (lambda (g) (and capture-mouse (eq (game-mode g) :explore))))
         (game-audio-close)))))
 
@@ -78,7 +90,7 @@ command line, play, and turn any error into a message and a failing exit code."
             (write-line +executable-usage+)
             (play :mods-directory (if (eq mods :default) (merge-pathnames "mods/" (executable-directory)) mods)
                   :save-directory (if (eq saves :default) (default-save-directory) saves)
-                  :graphics graphics :width (if graphics 960 1280) :height (if graphics 540 720)))
+                  :graphics graphics :asset-root (executable-directory) :width (if graphics 960 1280) :height (if graphics 540 720)))
         (finish-output)
         (sb-ext:exit :code 0))
     (error (condition)

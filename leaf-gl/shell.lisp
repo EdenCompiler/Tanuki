@@ -9,12 +9,12 @@ skipped: losing a photograph must never stop the game."
   (handler-case (write-png path (read-framebuffer-rgb 0 width height) width height)
     (error () nil)))
 
-(defun run-windowed (&key init step view keymap (title "Leaf") (width 1280) (height 720) (hz 60)
+(defun run-windowed (&key init step view keymap (title "Leaf") (width 1280) (height 720) (hz 60) icon
                           (done-p (constantly nil)) (capture-mouse t) (profile (constantly :balanced)) (performance-meter (constantly nil)))
   "Open a window and run Leaf's generic loop with the OpenGL renderer as `present`.
 INIT: () -> state   STEP: (state input dt) -> state   VIEW: (state) -> frame"
   (with-gl-float-traps-masked
-    (let* ((context (open-window title width height))
+    (let* ((context (open-window title width height :icon icon))
            (renderer (multiple-value-bind (w h) (context-size context) (make-gl-renderer w h :profile :balanced)))
            (key-codes (pmap-keys (keymap-keys keymap)))
            (captured nil) (current nil) (last-capture nil) (meter-start (glfw-get-time)) (meter-frames 0) (meter-fps 0.0))

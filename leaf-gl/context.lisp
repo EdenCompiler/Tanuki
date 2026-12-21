@@ -15,7 +15,21 @@
     p))
 
 ;;; --- Interactive window (GLFW) ---------------------------------------------------------------
-(defun open-window (title width height &key (samples 0) (vsync t))
+(cffi:defcstruct glfw-image
+  (width :int) (height :int) (pixels :pointer))
+
+(defun set-context-window-icon (window icon)
+  "ICON is (width height immutable RGBA8 vector); GLFW copies the pixels."
+  (destructuring-bind (w h bytes) icon
+    (when (and (plusp w) (plusp h) (= (length bytes) (* w h 4)))
+      (cffi:with-foreign-object (image '(:struct glfw-image))
+        (cffi:with-pointer-to-vector-data (pixels bytes)
+          (setf (cffi:foreign-slot-value image '(:struct glfw-image) 'width) w
+                (cffi:foreign-slot-value image '(:struct glfw-image) 'height) h
+                (cffi:foreign-slot-value image '(:struct glfw-image) 'pixels) pixels)
+          (glfw-set-window-icon window 1 image))))))
+
+(defun open-window (title width height &key (samples 0) (vsync t) icon)
   "Open a GLFW window with an OpenGL 3.3 core context, current on this thread."
   (cffi:load-foreign-library 'libgl) (cffi:load-foreign-library 'libglfw)
   (unless (= 1 (glfw-init)) (error "glfwInit failed (is a display available?)"))
@@ -25,6 +39,7 @@
   (glfw-window-hint #x0002100D samples)
   (let ((window (glfw-create-window width height title (cffi:null-pointer) (cffi:null-pointer))))
     (when (cffi:null-pointer-p window) (glfw-terminate) (error "glfwCreateWindow failed: OpenGL 3.3 core unavailable?"))
+    (when icon (ignore-errors (set-context-window-icon window icon)))
     (glfw-make-context-current window)
     (glfw-swap-interval (if vsync 1 0))
     (make-gl-context :kind :window :handle window :width width :height height)))

@@ -111,6 +111,26 @@ mandala is open, and with :talk when the tanuki is talking to it."
       (setf (gethash mesh *support-mesh-bounds*)
             (multiple-value-list (mesh-bounds mesh)))))
 
+(defvar *support-position-cache* (make-hash-table :test #'eq))
+(defun support-position-vertices (mesh)
+  "The contact solver needs positions only, not normals, UVs or color.
+   Cache a compact immutable stream in the original vertex order."
+  (let* ((source (mesh-data-vertices mesh)) (n (floor (length source) +vertex-floats+)))
+    (declare (type (simple-array single-float (*)) source) (type fixnum n))
+    (if (< n 64) (values source +vertex-floats+)
+        (values
+         (or (gethash mesh *support-position-cache*)
+             (let ((packed (make-array (* 3 n) :element-type 'single-float)))
+               (declare (type (simple-array single-float (*)) packed))
+               (loop for off fixnum from 0 below (length source) by +vertex-floats+
+                     for dst fixnum from 0 by 3
+                     do (setf (aref packed dst) (aref source off)
+                              (aref packed (+ dst 1)) (aref source (+ off 1))
+                              (aref packed (+ dst 2)) (aref source (+ off 2))))
+               (when (> (hash-table-count *support-position-cache*) 192) (clrhash *support-position-cache*))
+               (setf (gethash mesh *support-position-cache*) packed)))
+         3))))
+
 (defvar *mobile-support-registry* nil)
 (defun support-part-depth (terrain meshes part ground)
   "Maximum visible penetration of this lower-body part. Cheap bounds reject
@@ -151,12 +171,15 @@ mandala is open, and with :talk when the tanuki is talking to it."
                (flat (and *mobile-support-registry* (< (- near (min h0 h1 h2 h3 h4)) .005f0)))
                (deep 0f0))
           (when (< ly (+ near .04f0))
-            (let ((verts (mesh-data-vertices mesh)))
-              (declare (type (simple-array single-float (*)) verts))
+            (multiple-value-bind (verts stride)
+                (if (and *mobile-support-registry* (fboundp 'r14-support-vertex-depth))
+                    (support-position-vertices mesh)
+                    (values (mesh-data-vertices mesh) +vertex-floats+))
+              (declare (type (simple-array single-float (*)) verts) (type fixnum stride))
               (if (and *mobile-support-registry* (fboundp 'r14-support-vertex-depth))
                   (setf deep (if (fboundp 'r15-fast-support-depth)
-                                 (r15-fast-support-depth terrain verts mat near flat cx cz rx rz sampler (second contact) (not (null contact)))
-                                 (r14-support-vertex-depth verts mat near flat sampler)))
+                                 (r15-fast-support-depth terrain verts mat near flat cx cz rx rz sampler (second contact) (not (null contact)) stride)
+                                 (r14-support-vertex-depth verts mat near flat sampler stride)))
                   (progn
                     (loop for i fixnum from 0 below (length verts) by +vertex-floats+
                           for x = (aref verts i) for y = (aref verts (+ i 1)) for z = (aref verts (+ i 2))

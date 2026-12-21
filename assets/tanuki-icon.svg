@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="paper" x2=".2" y2="1">
+      <stop stop-color="#f7e7b7"/><stop offset="1" stop-color="#ddb77a"/>
+    </linearGradient>
+    <linearGradient id="fur" x2="0" y2="1">
+      <stop stop-color="#d9a36e"/><stop offset="1" stop-color="#ad6e46"/>
+    </linearGradient>
+  </defs>
+  <!-- The same cream paper, plum ink and forest colors used in Tanuki's HUD. -->
+  <rect x="15" y="15" width="482" height="482" rx="108" fill="#34283c" stroke="#251f35" stroke-width="7"/>
+  <rect x="28" y="28" width="456" height="456" rx="97" fill="url(#paper)" stroke="#a17d54" stroke-width="4" />
+  <path d="M52 345 Q86 466 259 468 Q412 470 461 359" fill="#78915f" opacity=".85"/>
+  <!-- Quoted moon, an open circle interrupted by a parenthesis-like stroke. -->
+  <path d="M363 110 C431 148 452 237 419 302" fill="none" stroke="#fff5ce" stroke-width="18" stroke-linecap="round"/>
+  <path d="M75 290 C52 228 70 157 125 116" fill="none" stroke="#946858" stroke-width="7" stroke-linecap="round" opacity=".5"/>
+  <circle cx="104" cy="132" r="6" fill="#fff6d5"/><circle cx="420" cy="122" r="5" fill="#fff6d5"/>
+  <circle cx="442" cy="188" r="4" fill="#fff6d5"/>
+  <!-- Tall rounded ears, broad cheeks and the distinct raccoon-dog mask. -->
+  <g stroke="#402a35" stroke-width="11" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M139 183 C93 167 84 119 110 93 C139 66 186 87 192 135 L174 177 Z" fill="#ab704e"/>
+    <path d="M337 135 C344 87 392 69 419 95 C446 123 432 172 385 184 L352 166 Z" fill="#ab704e"/>
+    <path d="M130 148 Q102 127 124 110 Q153 96 166 139" fill="#664a50" stroke-width="7"/>
+    <path d="M362 138 Q378 101 401 112 Q421 132 394 151" fill="#664a50" stroke-width="7"/>
+    <path d="M256 127 C333 126 403 174 413 259 C432 344 365 405 256 412 C147 411 84 348 98 270 C109 186 171 127 256 127 Z" fill="url(#fur)"/>
+    <path d="M111 292 Q140 347 182 350 Q196 393 256 400 Q316 393 330 350 Q375 347 402 291 C399 359 344 399 256 405 C169 399 113 357 111 292 Z" fill="#f1d5a7" stroke="none"/>
+    <path d="M127 237 C140 193 185 182 218 209 C239 228 229 279 203 314 C174 341 131 318 121 285 C117 266 119 251 127 237 Z" fill="#5d4247" stroke-width="7"/>
+    <path d="M385 237 C372 193 328 182 295 209 C274 228 284 279 310 314 C339 341 381 318 391 285 C395 266 393 251 385 237 Z" fill="#5d4247" stroke-width="7"/>
+    <path d="M156 259 C153 234 167 219 185 221 C202 223 215 239 211 264 C207 290 165 291 156 259 Z" fill="#fff0c9" stroke-width="6"/>
+    <path d="M301 264 C297 239 310 223 327 221 C345 219 359 234 356 259 C347 291 305 290 301 264 Z" fill="#fff0c9" stroke-width="6"/>
+    <ellipse cx="188" cy="254" rx="12" ry="18" fill="#30222e" stroke="none"/>
+    <ellipse cx="324" cy="254" rx="12" ry="18" fill="#30222e" stroke="none"/>
+    <circle cx="192" cy="248" r="4" fill="#fff7df" stroke="none"/>
+    <circle cx="328" cy="248" r="4" fill="#fff7df" stroke="none"/>
+    <path d="M230 313 Q256 296 282 313 Q276 334 256 338 Q236 334 230 313 Z" fill="#402a35" stroke-width="4"/>
+    <path d="M256 337 L256 347 M256 347 Q242 362 228 350 M256 347 Q270 362 284 350" fill="none" stroke-width="6"/>
+    <path d="M215 293 Q256 270 296 293" fill="none" stroke="#f0c993" stroke-width="6"/>
+    <path d="M150 201 Q174 181 197 191 M313 191 Q337 181 361 201" fill="none" stroke="#7f533e" stroke-width="7"/>
+  </g>
+  <g fill="#a86b56"><circle cx="177" cy="322" r="4"/><circle cx="189" cy="333" r="3"/><circle cx="335" cy="322" r="4"/><circle cx="323" cy="333" r="3"/></g>
+  <!-- Poko's little leaf, inked by hand rather than a generic text badge. -->
+  <path d="M255 149 Q220 125 224 97 Q266 78 301 94 Q306 127 268 150 Z" fill="#8aa564" stroke="#3e4c37" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M250 137 Q266 117 284 104 M264 122 L247 115 M269 117 L280 124" fill="none" stroke="#526b44" stroke-width="5" stroke-linecap="round"/>
+  <path d="M258 151 Q254 158 254 170" fill="none" stroke="#3e4c37" stroke-width="6" stroke-linecap="round"/>
+  <path d="M148 390 Q255 433 365 389" fill="none" stroke="#6a433d" stroke-width="5" opacity=".45" stroke-linecap="round"/>
+</svg>

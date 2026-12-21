@@ -65,11 +65,11 @@
    registries, meshes and world data are shared read-only."
   (let* ((weak '(leaf::*circle-spatial-cache*
                  *r16-snapshot-index* *r16-snapshot-kinds* *r16-combat-cache* *r16-foe-kinds*
-                 *r14-road-data* *civic-collision-cache* *scar-index-cache* *civic-vegetation-cache*
+                 *r14-road-data* *support-position-cache* *civic-collision-cache* *scar-index-cache* *civic-vegetation-cache*
                  *ruin-gate-collider-cache* *room-interior-collider-cache* *built-road-batch-cache*
                  *railway-cache* *scenery-partition-cache* *lite-batch-cache* *terrain-lite-cache*
                  *phone-render-meshes* *phone-render-batches* *static-entity-parts* *support-mesh-bounds*))
-         (strong '(*r15-sim-costs* *r14-view-costs* *r14-entity-parts-cache* *r14-entity-batch-cache*
+         (strong '(*r15-sim-costs* *r14-view-costs* *r14-entity-parts-cache* *r14-entity-batch-cache* *r24-static-prop-cache* *r24-opaque-prop-batches*
                    *r16-serpent-poses* *architect-house-cache* *room-visual-cache*
                    *culture-house-cache* *civic-road-blueprints* *pt-br-dynamic-cache*))
          (vars (append weak strong '(*r15-view-neighborhood* *r15-view-entities* *r14-resting-hero*
@@ -96,7 +96,7 @@
                   (*railway-cache* . 96) (*scenery-partition-cache* . 32)
                   (*lite-batch-cache* . 512) (*terrain-lite-cache* . 128)
                   (*phone-render-meshes* . 384) (*phone-render-batches* . 512)
-                  (*static-entity-parts* . 256) (*support-mesh-bounds* . 512)))
+                  (*static-entity-parts* . 256) (*support-mesh-bounds* . 512) (*support-position-cache* . 192)))
     (let ((table (symbol-value (car spec))))
       (when (> (hash-table-count table) (cdr spec))
         (clrhash table)))))
@@ -199,7 +199,7 @@
 
 #+ecl
 (defun r17-pipeline-marker ()
-  (merge-pathnames "r23-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
+  (merge-pathnames "r24-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
 #+ecl
 (defun r17-clear-marker ()
   (ignore-errors (delete-file (r17-pipeline-marker))))

@@ -140,6 +140,7 @@
   (glfw-destroy-window "glfwDestroyWindow" :void (window :pointer))
   (glfw-get-time "glfwGetTime" :double)
   (glfw-set-window-title "glfwSetWindowTitle" :void (window :pointer) (title :string))
+  (glfw-set-window-icon "glfwSetWindowIcon" :void (window :pointer) (count :int) (images :pointer))
   (glfw-get-proc-address "glfwGetProcAddress" :pointer (name :string)))
 
 #+(or win32 windows leaf-gl-proc-loader)

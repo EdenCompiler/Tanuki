@@ -58,6 +58,8 @@ it is running in. Run it with SBCL on ~(~A~) (this machine is ~(~A~))." platform
     (ensure-directories-exist output)
     (copy-folder (merge-pathnames "mods/" root) (merge-pathnames "mods/" output))
     (uiop:copy-file (merge-pathnames "README.md" root) (merge-pathnames "README.md" output))
+    (when (probe-file (merge-pathnames "assets/tanuki-icon.svg" root))
+      (copy-folder (merge-pathnames "assets/" root) (merge-pathnames "assets/" output)))
     (dolist (library libraries)
       (let ((found (find-library library root platform)))
         (if found
