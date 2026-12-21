@@ -71,3 +71,46 @@ Copy `examples/mods/moon-garden/` as a folder into `mods/`, restart, and enter C
 
 ## Verification and trust
 Use the headless checker to validate metadata, whitelisted source, manifest paths, duplicate IDs, dependency order and installer execution. Test actual spell, model and combat callbacks in-game: installing successfully does not prove all possible runtime behavior. The loader's whitelist is a guardrail, **not an operating-system security sandbox**. Only run trusted mods. Arbitrary untrusted Lisp, malicious resource usage and incompatible mod behavior are not made safe by the SDK.
+
+## Portable mods on PC and Android
+
+The exact same API 1/2 sources can be packaged for Android. No new language
+or compiled platform-specific binary is needed. Organize files in subfolders
+and declare their load order in the existing manifest, for example:
+
+```lisp
+(:id :moon-garden :api 2
+ :files ("models/plants.lisp" "spells/garden.lisp" "mod.lisp"))
+```
+
+Create a single transport file from this folder:
+
+```sh
+python tools/pack-mod.py mods/moon-garden
+```
+
+The result, `mods/moon-garden.tanukimod`, contains the original UTF-8
+source files and manifest. Share it with someone using Android or PC.
+The portable format supports up to 32 declared source files plus the manifest, license and README, nested folders
+(up to eight path components), and 4 MiB total. Paths must use lowercase
+ASCII letters, numbers, hyphens or underscores. The root manifest can
+declare any order. Files are not evaluated while unpacking.
+
+On PC the normal folders still work. To unpack a portable mod:
+
+```sh
+sbcl --script bin/mod-tool.lisp import moon-garden.tanukimod
+```
+
+On Android, close Tanuki first, then open the Files app, select the
+`.tanukimod` file and choose Share → Tanuki (or Open with Tanuki).
+The title presents a confirmation card; only choose Import trusted mod
+if you trust the creator. The game loads the existing mod API and lists
+accepted content in Mods. No broad filesystem permission is needed.
+After import, start a new game, or open the appropriate save with its mods.
+
+Mods with custom terrain or stock mesh/surface changes may require more
+memory and loading time. Existing untrusted Lisp restrictions still apply:
+the API whitelist is not an isolation sandbox. The Android file-sharing
+bridge requires physical device validation; the package/loader and mod
+registry are tested in the native ECL host environment.

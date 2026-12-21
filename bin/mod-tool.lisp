@@ -5,7 +5,7 @@
 (in-package :tanuki)
 
 (defun tool-usage ()
-  (format t "~&Tanuki mod SDK, API ~D~%  sbcl --script bin/mod-tool.lisp list-api [module]~%  sbcl --script bin/mod-tool.lisp check [mods-folder]~%  sbcl --script bin/mod-tool.lisp new MOD-ID [mods-folder]~%" (mod-api-version)))
+  (format t "~&Tanuki mod SDK, API ~D~%  sbcl --script bin/mod-tool.lisp list-api [module]~%  sbcl --script bin/mod-tool.lisp check [mods-folder]~%  sbcl --script bin/mod-tool.lisp new MOD-ID [mods-folder]~%  sbcl --script bin/mod-tool.lisp import FILE.tanukimod [mods-folder]~%" (mod-api-version)))
 
 (defun tool-write (folder name body)
   (let ((path (merge-pathnames name folder)))
@@ -48,6 +48,8 @@
                (when (or (null (second args)) (string-equal (second args) (symbol-name module)))
                  (format t "~&[TANUKI-API/~A]~%  ~{~A~^~%  ~}~%" module (mod-api-module-symbols module)))))
             ((equal command "check") (tool-check (if (second args) (uiop:ensure-directory-pathname (second args)) default)))
+            ((equal command "import")
+             (format t "~&Imported ~A~%" (install-portable-mod (second args) (if (third args) (uiop:ensure-directory-pathname (third args)) default))))
             ((equal command "new") (tool-scaffold (second args) (if (third args) (uiop:ensure-directory-pathname (third args)) default)))
             (t (tool-usage))))
   (error (c) (format *error-output* "~&mod-tool: ~A~%" c) (uiop:quit 1)))

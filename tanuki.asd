@@ -135,6 +135,7 @@
    (:file "modding/helpers")
    (:file "modding/packages")
    (:file "modding/loader") ; manifest authoring and dependency-safe loading
+   (:file "modding/portable") ; data-only transport for desktop/mobile mods
    (:file "modapi") ; compatibility umbrella
    (:file "main"))        ; entry points
   :in-order-to ((test-op (test-op :tanuki/tests))))
