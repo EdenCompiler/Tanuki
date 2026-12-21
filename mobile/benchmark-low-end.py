@@ -13,6 +13,8 @@ parser.add_argument("--cores", type=int, default=2)
 parser.add_argument("--memory-mib", type=int, default=3072)
 parser.add_argument("--log", default="low-end-benchmark.log")
 parser.add_argument("--disable-direct", action="store_true")
+parser.add_argument("--pipeline", action="store_true", help="Exercise the R17 simulation/view/render lanes")
+parser.add_argument("--cpu-only", action="store_true", help="Isolate frame preparation; not a presentation FPS test")
 parser.add_argument("--require-30", action="store_true", help="Fail the surrogate gate if p90 exceeds 33.3 ms")
 args = parser.parse_args()
 env = os.environ.copy()
@@ -22,24 +24,27 @@ env.update(HOME=str(Path(args.home).resolve()), EGL_PLATFORM="surfaceless", XDG_
            LEAF_BENCH_FRAMES=str(args.frames))
 if args.disable_direct:
     env["LEAF_DISABLE_DIRECT"] = "1"
+if args.cpu_only:
+    env["LEAF_BENCH_CPU_ONLY"] = "1"
 cpus = sorted(os.sched_getaffinity(0))
 def limit():
     os.sched_setaffinity(0, set(cpus[:args.cores]))
     cap = args.memory_mib * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-cmd = [str(Path(args.ecl).resolve()), "-norc", "-shell", "mobile/test-r16-ecl.lisp"]
+cmd = [str(Path(args.ecl).resolve()), "-norc", "-shell", "mobile/test-r17-pipeline-ecl.lisp" if args.pipeline else "mobile/test-r16-ecl.lisp"]
 with open(args.log, "w") as log:
     result = subprocess.run(cmd, env=env, preexec_fn=limit, stdout=log, stderr=subprocess.STDOUT)
 text = Path(args.log).read_text(errors="replace")
 rows = [[float(x) for x in r] for r in re.findall(
-    r"ECL FRAME \d+ STEP ([\d.]+) VIEW ([\d.]+) DRAW ([\d.]+) TOTAL ([\d.]+)", text)][5:]
+    r"(?:ECL|R17) FRAME \d+ STEP ([\d.]+) VIEW ([\d.]+) DRAW ([\d.]+) (?:TOTAL|INTERVAL) ([\d.]+)", text)][5:]
 if result.returncode or not rows or "PASS ACTUAL ECL GLES movement" not in text:
     raise SystemExit(f"Functional regression failed; see {args.log}")
 totals = [x[-1] for x in rows]
 p90 = statistics.quantiles(totals, n=10)[-1] if len(totals) >= 10 else max(totals)
 submits = [float(x) for x in re.findall(r":CPU-SUBMIT-MS ([\d.]+)", text)][5:]
 summary = {
-    "measurement": "x86 host ECL + Mesa software rasterizer; not real-device FPS",
+    "measurement": "x86 host ECL preparation only" if args.cpu_only else "x86 host ECL + Mesa software rasterizer; not real-device FPS",
+    "parallel_pipeline": args.pipeline,
     "cores": args.cores, "address_space_mib": args.memory_mib, "resolution": [1600, 720],
     "frames": len(rows), "median_step_ms": statistics.median(x[0] for x in rows),
     "median_view_ms": statistics.median(x[1] for x in rows),
@@ -48,7 +53,7 @@ summary = {
     "median_submit_ms": statistics.median(submits) if submits else None,
     "direct_frames": len(re.findall(r"^DIRECT T$", text, re.M)),
     "peak_rss_mib": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024,
-    "surrogate_30fps_gate": p90 <= 33.3333, "physical_phone_30fps_verified": False
+    "surrogate_30fps_gate": not args.cpu_only and p90 <= 33.3333, "physical_phone_30fps_verified": False
 }
 print(json.dumps(summary, indent=2))
 if args.require_30 and not summary["surrogate_30fps_gate"]:

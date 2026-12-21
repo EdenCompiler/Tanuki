@@ -21,7 +21,7 @@
     (setf (symbol-value (find-symbol "*MOBILE-BULK-COPY*" :leaf)) *host-asset-copy*))
   (load (merge-pathnames f *module-dir*) :verbose nil :print nil))
 (dolist (f '("low-memory" "performance-r14" "performance-r15" "performance-r16" "streaming" "fast-shaders" "geometry-budget" "simulation-budget" "frame-meter"
-             "responsive-loop" "ui-cache" "renderer-budget" "performance-r13"))
+             "parallel-runtime" "responsive-loop" "ui-cache" "renderer-budget" "performance-r13"))
   (load (format nil "mobile/~A.lisp" f) :verbose nil :print nil))
 (ext:install-c-compiler)
 
@@ -154,7 +154,7 @@
     ("records" "leaf/input.lisp" "leaf/model.lisp" "leaf/frame.lisp" "leaf/surface.lisp" "leaf-gl/renderer.lisp"
      "tanuki/world.lisp" "tanuki/state.lisp" "tanuki/player.lisp" "tanuki/terrain.lisp" "tanuki/registry.lisp")
     ("input" "leaf/input.lisp" "leaf-mobile/touch.lisp" "leaf-mobile/android.lisp"
-     "mobile/tanuki-mobile.lisp" "mobile/low-memory.lisp" "mobile/frame-meter.lisp" "mobile/responsive-loop.lisp" "mobile/performance-r13.lisp")
+     "mobile/tanuki-mobile.lisp" "mobile/parallel-runtime.lisp" "mobile/low-memory.lisp" "mobile/frame-meter.lisp" "mobile/responsive-loop.lisp" "mobile/performance-r13.lisp")
     ("render" "leaf-gl/gpu.lisp" "leaf-gl/font.lisp" "leaf-gl/renderer.lisp" "leaf-gl/visibility.lisp"
      "mobile/low-memory.lisp" "mobile/fast-shaders.lisp" "mobile/ui-cache.lisp" "mobile/renderer-budget.lisp" "mobile/performance-r13.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")
     ("hud" "leaf/shape2d.lisp" "tanuki/ui-skin.lisp" "tanuki/minimap.lisp" "tanuki/hud-layouts.lisp"
@@ -174,8 +174,8 @@
      "tanuki/life-simulation.lisp" "tanuki/creature-intelligence.lisp" "tanuki/physics-laws.lisp"
      "tanuki/registry.lisp" "tanuki/world.lisp" "tanuki/game.lisp" "tanuki/step.lisp" "tanuki/frontier.lisp" "tanuki/ecosystem.lisp" "tanuki/combat.lisp" "leaf/fp.lisp" "mobile/performance-r13.lisp" "mobile/performance-r14.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")))
 (defparameter *input-names*
-  '("CHOOSE-WINDOW-CONFIG" "R13-STEP-BUDGET-P" "INPUT-STEP" "INPUT-MERGE" "INPUT-CONSUME" "ACTION-MASK" "INPUT-HELD-P" "INPUT-PRESSED-P" "INPUT-RELEASED-P"
-    "COMBINE-MOBILE-UI" "PHONE-METER-UI" "TOUCH-KEYS" "TOUCH-OVERLAY" "TOUCH-INPUT" "TOUCH-EVENT" "VISIBLE-BUTTONS" "BUTTON-AT"
+  '("MOBILE-MAIN" "R17-MAILBOX-SEND" "R17-MAILBOX-TRY-SEND" "R17-MAILBOX-RECEIVE" "R17-MAILBOX-CLOSE" "R17-PRIVATE-CACHES" "R17-STAGE-ERROR" "R17-PIPELINE-STATE" "R17-PIPELINE-FAILURE" "R17-PIPELINE-PUBLISH-STATE" "R17-COPY-STAGE-COSTS" "R17-RESTORE-STAGE-COSTS" "R17-START-PIPELINE" "R17-STOP-PIPELINE" "R17-PARALLEL-AVAILABLE-P" "R17-PIPELINE-MARKER" "R17-CLEAR-MARKER" "R17-MOBILE-START" "R17-MOBILE-SYNC" "R17-OWNER-STOP" "R17-OWNER-REFRESH" "R17-OWNER-START-IF-READY" "R17-OWNER-SUBMIT" "R17-OWNER-FRAME" "CHOOSE-WINDOW-CONFIG" "R13-STEP-BUDGET-P" "INPUT-STEP" "INPUT-MERGE" "INPUT-CONSUME" "ACTION-MASK" "INPUT-HELD-P" "INPUT-PRESSED-P" "INPUT-RELEASED-P"
+    "COMBINE-MOBILE-UI" "PHONE-METER-UI" "PHONE-RECORD-PRESENTATION" "PHONE-P90-INTERVAL" "TOUCH-KEYS" "TOUCH-OVERLAY" "TOUCH-INPUT" "TOUCH-EVENT" "VISIBLE-BUTTONS" "BUTTON-AT"
     "PUMP" "PUMP-INPUT-QUEUE" "HANDLE-INPUT-EVENT" "POINT-EVENT" "RUN-ANDROID" "IDLE-MENU-SNAPSHOT-P" "INPUT-ACTIVITY-P"
     "PRESENT-MOBILE-FRAME" "R12-BASE-PRESENT" "PHONE-TIMING-MS" "PHONE-SMOOTH" "MOBILE-SHELL-STEP" "MOBILE-MENU-SELECTION" "MOBILE-TITLE-FRAME"))
 (defparameter *render-names*

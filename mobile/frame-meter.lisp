@@ -9,6 +9,25 @@
 (defvar *phone-view-ms* 0f0)
 (defvar *phone-present-ms* 0f0)
 (defvar *phone-last-present* nil)
+(defvar *phone-parallel-active* nil)
+(defvar *phone-intervals* (make-array 120 :element-type 'single-float :initial-element 0f0))
+(defvar *phone-interval-count* 0)
+(defvar *phone-interval-cursor* 0)
+(defun phone-record-presentation ()
+  (let ((now (get-internal-real-time)))
+    (when *phone-last-present*
+      (let ((ms (/ (* 1000f0 (- now *phone-last-present*)) internal-time-units-per-second)))
+        (if (> ms 1000f0)
+            (setf *phone-interval-count* 0 *phone-interval-cursor* 0)
+            (progn (setf (aref *phone-intervals* *phone-interval-cursor*) ms)
+                   (setf *phone-interval-cursor* (mod (1+ *phone-interval-cursor*) 120)
+                         *phone-interval-count* (min 120 (1+ *phone-interval-count*)))))))
+    (setf *phone-last-present* now)))
+(defun phone-p90-interval ()
+  (if (zerop *phone-interval-count*) 0f0
+      (let ((sorted (sort (subseq *phone-intervals* 0 *phone-interval-count*) #'<)))
+        (aref sorted (min (1- (length sorted)) (floor (* .9f0 (length sorted))))))))
+
 (defvar *phone-meter-label* "Starting...")
 (defvar *phone-meter-detail* "")
 (defvar *phone-meter-count* 0)
@@ -37,6 +56,7 @@
                     frame)))
     (prog1 (funcall *phone-original-present* shown)
       (when active
+        (phone-record-presentation)
         (when (and *r12-native-marker-pending* (fboundp 'clear-r12-native-marker)) (clear-r12-native-marker))
         (setf *phone-present-ms* (phone-smooth *phone-present-ms* (phone-timing-ms start)))
         (unless *phone-meter-start* (setf *phone-meter-start* start))
@@ -45,19 +65,20 @@
           (when (>= span 1000f0)
             (setf *phone-frame-rate* (/ (* 1000f0 *phone-meter-count*) span)
                   *phone-meter-label* (format nil "~,0F FPS | CPU ~,0F | DRAW ~,0F | ~A"
-                                             *phone-frame-rate* (+ *phone-step-ms* *phone-view-ms*) *phone-present-ms* (cond (*r12-native-active* "R16-AOT") (*native-hot-active* "AOT") (t "BC")))
+                                             *phone-frame-rate* (+ *phone-step-ms* *phone-view-ms*) *phone-present-ms* (cond (*phone-parallel-active* "R17-PAR") (*r12-native-active* "R17-AOT") (*native-hot-active* "AOT") (t "BC")))
                   *phone-meter-start* (get-internal-real-time)
                   *phone-meter-count* 0)
             (ignore-errors (android-log *phone-meter-label*))
             (when (and *surface* (mobile-surface-renderer *surface*))
               (let ((stats (leaf-gl::renderer-stats (mobile-surface-renderer *surface*))))
                 (setf *phone-meter-detail*
-                      (format nil "S ~,0F V ~,0F M ~,0F F ~,0F E ~,0F P ~,0F U ~,0F SUB ~,0F ~A"
+                      (format nil "S ~,0F V ~,0F M ~,0F F ~,0F E ~,0F P ~,0F U ~,0F SUB ~,0F P90 ~,0F ~A"
                               *phone-step-ms* *phone-view-ms* (tanuki::r15-sim-ms :move) (tanuki::r15-sim-ms :foes)
                               (tanuki::r14-view-ms :entities) (tanuki::r14-view-ms :player)
-                              (tanuki::r14-view-ms :hud) (getf stats :cpu-submit-ms 0)
+                              (tanuki::r14-view-ms :hud) (getf stats :cpu-submit-ms 0) (phone-p90-interval)
                               (if leaf-gl::*r15-direct-active* "DIRECT" "FBO")))
-                (ignore-errors (android-log (format nil "R16 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0))))))))))))
+                (ignore-errors (android-log (format nil "R17 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D p90=~,1F parallel=~S" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0)
+                                            (phone-p90-interval) *phone-parallel-active*)))))))))))
 (in-package :tanuki)
 (defvar *r11-game-frame-before-meter* (symbol-function 'game-frame))
 (defun game-frame (game)
