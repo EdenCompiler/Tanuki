@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.99 PC migration)
+# Tanuki and the Quoted Moon — Leaf native C port (0.100 PC migration)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), which is now the authoritative PC reference. It remains intact.
@@ -49,27 +49,33 @@ This iteration targets Linux and Windows only. Leaf-mobile is retained but is no
 
 ## Controls
 
-WASD move, arrows rotate, RMB drag camera, Space jump, Shift sprint,
-Ctrl dodge, LMB melee, Q cast, Tab switch schools, 1–6 recipe, K Grimoire,
-E interact, M atlas, I inventory, F8 civilization ledger, F3 program diagnostics,
-F5 save, F9 load, Esc pause. J journal; in Creative, F6 flight, F7 advance settlement time, Shift+F7 advance six turns. In the Grimoire, Ctrl+C copies and Ctrl+V pastes.
-Ctrl+A selects all, arrow keys move the caret, and Home/End jump to line boundaries. Ctrl+Q casts; the on-screen buttons are usable by
-mouse.
+Living world and creative exploration use the original Lisp keymap:
+WASD move, Shift run, Space jump, arrows/right mouse orbit; F or left
+click claw, C (or Ctrl) dodge, V (or U) drum. E opens the spell editor,
+Enter interacts, digits 1–5 cast bound spells, F1–F5 recall a bound page,
+Q (or X) eats rice, Z drinks ink, G/R/T invoke travel glyphs. K opens
+the grimoire, J journal, I inventory, M atlas, B map range, F9 Help,
+Esc pause. Ctrl+F5 saves and Ctrl+F9 restores; F8 opens civilization
+ledger. Creative reserves F3 debug, F6 flight and F7 tools.
+Training and arena retain their existing dedicated controls.
 
-The native deterministic gameplay fixtures also run through the SDL entry
-point, for example:
+In the C text editor, Ctrl+C copies, Ctrl+V pastes, Ctrl+A selects all,
+arrows move the caret, Home/End jump to line boundaries, Tab switches
+school and Ctrl+Q casts. Shift+F1–F5 binds the page to a quick slot.
+The clickable HUD and workbench buttons use the same live actions.
+
+The native deterministic gameplay fixtures also run through SDL, for example:
 
 ```sh
-SDL_VIDEODRIVER=offscreen ./build/tanuki --hidden --playtest --scenario motion --frames 185
+SDL_VIDEODRIVER=offscreen ./build/tanuki --hidden --playtest --scenario source-hud --frames 190
 SDL_VIDEODRIVER=offscreen ./build/tanuki --hidden --playtest --scenario slope-motion --frames 185
 SDL_VIDEODRIVER=offscreen ./build/tanuki --hidden --playtest --scenario heritage --frames 240
 SDL_VIDEODRIVER=offscreen ./build/tanuki --hidden --playtest --scenario spell-art --frames 240
 ```
 
-New World accepts 1–8 decimal digits. Same C build and seed reproduce initial
-terrain and settlements. The seed system is based on R9's algorithms, but new
-C-generation details mean C seeds do not reproduce every R9 mesh/placement
-exactly. Old Lisp saves are not migrated; the C preview uses its own v6 save format. Native v5 saves can be imported with wildlife memory initialized empty.
+New World accepts 1–8 decimal digits. Seed zero recreates the original
+canonical terrain and natural flora anchors; nonzero seeds vary the
+native world. Original Lisp saves are not migrated.
 
 ## The two disciplines
 

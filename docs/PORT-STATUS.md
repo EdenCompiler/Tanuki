@@ -1189,3 +1189,31 @@ while native mutable lanterns retain programmable radiance. Low tier
 retains the two-light and bounded shadow budget without artificial fog.
 The source post shader and decorative entity geometry still differ in
 places; numerical atmosphere parity does not imply pixel-identical art.
+
+## 0.100 — source living-world interface and quick casting
+
+The real living adventure and creative laboratory now show the source's
+five prepared spell cells even when the character is healthy, including
+the named starter pages and locked rank labels. The stock unbalanced
+classic reference hides the empty strip. The map displays the source
+world-time day and HH:MM, range, and "No goal"; a goal is present only
+when an optional pilgrimage is active. Cho's living-world help offers
+unstructured exploration. The health card displays source life units
+(8 initially, +1 per rank), while the existing native normalized HP
+combat representation is preserved; this is presentation parity, not
+a new damage rebalance.
+
+Native playable world controls now match the source: E opens the spell
+editor, Enter interacts, F1–F5 recall pages, digits 1–5 cast bound pages
+directly, Q eats rice, Z drinks ink, C dodges, V drums, B changes the
+map range, F9 opens help, and G/R/T prepare the travel spells. Ctrl+Q
+continues to cast a written draft (also from its editor), X is a rice
+alias, Ctrl dodge and U drum still work, and Ctrl+F5/F9 save/load.
+Creative's own F3 debug is retained. Recorded diagnostic scripts using
+old key bindings are explicitly marked; the source-hud route uses
+actual default player inputs. The direct text editor and both native
+spell DSLs are retained, so Space remains text while typing.
+
+The optional pilgrimage's Bloom/Mend prepared-slot lessons are now
+taught at rank two, rather than the living world's rank three.
+The source-state helpers are renderer-independent in hud_state.c.

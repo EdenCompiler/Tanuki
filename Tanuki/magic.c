@@ -2591,7 +2591,9 @@ void magic_teach_slots(Game *g) {
         return;
     for (size_t k = 0; k < sizeof lessons / sizeof *lessons; ++k) {
         int slot = lessons[k].slot;
-        if (spell_rank(g) >= lessons[k].rank && !g->hero.spell_slots[slot][0]) {
+        int needed=lessons[k].rank;
+        if(g->pilgrimage.enabled&&!g->pilgrimage.accord&&!g->pilgrimage.witness&&(slot==1||slot==4))needed=2;
+        if (spell_rank(g) >= needed && !g->hero.spell_slots[slot][0]) {
             SpellError e;
             spell_slot_put(&g->hero, slot, lessons[k].school, lessons[k].source, &e);
         }

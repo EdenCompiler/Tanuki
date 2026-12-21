@@ -1,3 +1,4 @@
+#include "hud_state.h"
 #include "patterns.h"
 #include "elemental.h"
 #include "chronicle.h"
@@ -147,7 +148,7 @@ void app_destroy(App *a) {
 }
 void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
     reset_cache(a);
-    a->classic_visual_reference=false;
+    a->classic_visual_reference=false;a->legacy_test_controls=false;
     game_init(&a->game, &a->terrain, seed, species, mode);
     railway_generate(&a->railway, &a->terrain);
     if (mode == STORY || mode == SANDBOX)
@@ -404,21 +405,22 @@ static void cast_execute(App *a, School school, const char *source) {
     a->cast_recovery = magic_cooldown_remaining(&a->game);
     game_notice(&a->game, a->status);
 }
-static void cast(App *a) {
+static void cast_program(App *a,School school,const char *source) {
     if (a->cast_pending || magic_cooldown_remaining(&a->game)>0)
         return;
     float windup = magic_cast_windup(&a->game);
     if (windup <= 0) {
-        cast_execute(a, a->editor_school, a->source);
+        cast_execute(a,school,source);
         return;
     }
-    a->queued_school = a->editor_school;
-    snprintf(a->queued_source, sizeof a->queued_source, "%s", a->source);
+    a->queued_school=school;
+    snprintf(a->queued_source,sizeof a->queued_source,"%s",source);
     a->cast_pending = true;
     a->cast_wait=a->cast_wait_total=windup;
     a->cast_motion = 1;
     game_notice(&a->game, "Preparing the spell...");
 }
+static void cast(App *a){cast_program(a,a->editor_school,a->source);}
 static void switch_school(App *a) {
     snprintf(a->game.hero.drafts[a->editor_school], GAME_SPELL_SOURCE, "%s", a->source);
     a->editor_school = a->editor_school == LOOM ? MANDALA : LOOM;
@@ -524,6 +526,22 @@ static const HudLink hud_links[]={
     {356,119,"","Help"},{479,111,"Esc","Pause"},{610,108,"X","Rice"},{722,104,"Z","Ink"},
     {836,128,"I","Satchel"},{974,145,"K","Grimoire"}
 };
+static bool source_world_controls(const App *a){
+    return !a->legacy_test_controls&&!a->mobile&&!trial_active(&a->game)&&
+           (a->game.mode==STORY||a->game.mode==SANDBOX);
+}
+static bool hud_show_slots(const App *a,int layout){
+    return layout!=1||(a->game.mode==STORY&&!a->classic_visual_reference)||a->game.mode==SANDBOX||
+           a->game.hero.hp<99.9f||trial_active(&a->game);
+}
+static const char *hud_link_key(const App *a,int link){
+    if(source_world_controls(a)){
+        if(link==0)return "E";
+        if(link==3)return "F9";
+        if(link==5)return "Q";
+    }
+    return hud_links[link].key;
+}
 static const char *hud_slot_source(const App *a, int slot, School *school) {
     const Hero *h = &a->game.hero;
     *school = (School)h->spell_slot_school[slot];
@@ -814,7 +832,8 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         a->quit = true;
         return;
     }
-    if (i->pressed[KEY_F3] && a->screen != GRIMOIRE && a->screen != SPELL_ARCHIVE)
+    if (i->pressed[KEY_F3] && a->screen != GRIMOIRE && a->screen != SPELL_ARCHIVE &&
+        (!source_world_controls(a)||g->mode==SANDBOX||i->down[KEY_CTRL]))
         a->debug = !a->debug;
     a->cast_motion = fmaxf(0, a->cast_motion - dt * 1.6f);
     if(a->screen==GRIMOIRE||a->cast_pending||a->cast_motion>0)a->apparatus_clock+=dt;
@@ -1136,7 +1155,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 gear_use(g, true);
                 return;
             }
-            for (int k = 0; k < 5 && (display!=1||g->hero.hp<99.9f||trial_active(g)); k++) {
+            for (int k=0;k<5&&hud_show_slots(a,display);k++) {
                 float x = display == 1 ? 16 + k * 160 : 232 + k * 165;
                 if (click_at(a, i, x, display==1?630:609, display==1?154:157, display==1?33:66)) {
                     School school;
@@ -1159,6 +1178,19 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             return;
         }
         if(i->pressed[KEY_K]) { a->archive_page=a->compendium_page=0; screen(a,SPELL_ARCHIVE); return; }
+        bool source_keys=source_world_controls(a);
+        if(source_keys){
+            if(i->pressed[KEY_E]){screen(a,GRIMOIRE);return;}
+            if(i->pressed[KEY_F9]&&!i->down[KEY_CTRL]){a->menu_back=PLAY;screen(a,CONTROLS);return;}
+            const Key keys[]={KEY_F1,KEY_F2,KEY_F3,KEY_F4,KEY_F5};
+            for(int slot=0;slot<5;slot++)if(i->pressed[keys[slot]]&&!i->down[KEY_CTRL]&&!i->down[KEY_SHIFT]&&
+                !(g->mode==SANDBOX&&(slot==2))) {
+                School school;const char *program=hud_slot_source(a,slot,&school);
+                if(program&&*program){app_editor_paste(a,school,program);a->book_cast_selected=true;screen(a,GRIMOIRE);}
+                else game_notice(g,"Unwritten spell slot. Shift+F1-F5 binds a page in the workbench.");
+                return;
+            }
+        }
         if ((i->pressed[KEY_F1] && !i->down[KEY_SHIFT])||(trial_active(g)&&i->pressed[KEY_E])) {
             screen(a, GRIMOIRE);
             return;
@@ -1202,7 +1234,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 return;
             }
         }
-        if (i->pressed[KEY_F10])
+        if (i->pressed[KEY_B]||i->pressed[KEY_F10])
             a->settings.minimap_range = (a->settings.minimap_range + 1) % 3;
         if (i->pressed[KEY_BACKSPACE] && rewind_apply(&a->rewind, g))
             a->training_events |= TRAIN_REWIND;
@@ -1210,19 +1242,23 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             a->training_events |= TRAIN_HINT;
             game_notice(g, g->pilgrimage.enabled ? pilgrimage_hint(&g->pilgrimage)
                            : g->mode == SANDBOX  ? "Cho: F3 debug, F6 fly, F7 tools."
-                                                 : training_cho_hint(g, a->cho_asks));
+                                                 : hud_living_world(g,a->classic_visual_reference)?"Cho: This is your life. Explore, trade, study glyphs, visit a temple or choose how to face the border wars.":training_cho_hint(g,a->cho_asks));
         }
         if (i->pressed[KEY_Z])
             gear_use(g, true);
-        if (i->pressed[KEY_X])
+        if (i->pressed[KEY_X]||(source_keys&&i->pressed[KEY_Q]&&!i->down[KEY_CTRL]))
             gear_use(g, false);
         if (i->pressed[KEY_TAB])
             switch_school(a);
-        if (i->pressed[KEY_Q] || i->cast)
+        if ((i->pressed[KEY_Q]&&(!source_keys||i->down[KEY_CTRL]))||i->cast)
             cast(a);
-        if (i->pressed[KEY_F5] && g->mode == STORY && !a->side)
+        if(source_keys&&(i->pressed[KEY_G]||i->pressed[KEY_R]||i->pressed[KEY_T])){
+            a->book_cast_selected=false;
+            cast_program(a,MANDALA,i->pressed[KEY_G]?"inscribe Tidewalk\nwalk tidewalk":i->pressed[KEY_R]?"inscribe Windstep\nwalk windstep":"inscribe Seekpath\nwalk seekpath");
+        }
+        if (i->pressed[KEY_F5] && g->mode == STORY && !a->side&&(!source_keys||i->down[KEY_CTRL]))
             game_notice(g, game_save(g, a->save_path) ? "World saved." : "Save failed.");
-        if (i->pressed[KEY_F9] && g->mode == STORY && !a->side)
+        if (i->pressed[KEY_F9] && g->mode == STORY && !a->side&&(!source_keys||i->down[KEY_CTRL]))
             load_slot(a, 0);
         for (int n = 0; n < 6; n++)
             if (i->pressed[KEY_1 + n]) {
@@ -1233,12 +1269,12 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                     a->caret = strlen(a->source);
                     a->book_cast_selected = true;
                     a->training_events |= TRAIN_SLOT;
-                    if(trial_active(g)){cast(a);continue;}
-                } else
-                    set_recipe(a, n);
-                game_notice(g, "Prepared recipe selected.");
+                    if(trial_active(g)||source_keys){cast(a);continue;}
+                } else if(source_keys&&n<5&&!i->down[KEY_SHIFT]){game_notice(g,"Unwritten spell slot.");continue;}
+                else set_recipe(a,n);
+                game_notice(g,"Prepared recipe selected.");
             }
-        if (i->pressed[KEY_E] || accept || i->interact) {
+        if ((!source_keys&&i->pressed[KEY_E]) || accept || i->interact) {
             if (room_door_interact(g)||game_room_stairs(g))
                 return;
             BuildingKind service_role;
@@ -1377,11 +1413,11 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                        .turn = camera_look(&a->camera,g->hero.yaw,look_turn,look_tilt,dt),
                        .vertical = (i->down[KEY_SPACE] ? 1.f : 0) - (i->down[KEY_CTRL] ? 1.f : 0),
                        .sprint = i->down[KEY_SHIFT],
-                       .dodge = i->pressed[KEY_CTRL] || i->dodge,
+                       .dodge = i->pressed[KEY_CTRL] || i->pressed[KEY_C] || i->dodge,
                        .jump = i->pressed[KEY_SPACE],
                        .attack = i->attack || i->pressed[KEY_F],
-                       .drum = i->pressed[KEY_G] || i->pressed[KEY_U],
-                       .interact = i->pressed[KEY_E] || accept || i->interact};
+                       .drum = (!source_keys&&i->pressed[KEY_G]) || i->pressed[KEY_U] || i->pressed[KEY_V],
+                       .interact = (!source_keys&&i->pressed[KEY_E]) || accept || i->interact};
         /* A temporary avoidance orbit changes the screen's forward vector,
            not the player's spell aim. Walking still follows the visible view. */
         if(!m.attack&&!a->cast_pending&&fabsf(a->camera.shoulder)>.001f){
@@ -4689,7 +4725,7 @@ static void hud_context_panel(App *a,bool compact,bool allow) {
     } else if(g->pilgrimage.enabled&&!g->pilgrimage.finished) {
         title="CHO'S GUIDE   H / J";hint=pilgrimage_hint(&g->pilgrimage);
     } else if(g->mode==STORY) {
-        float range=34;
+        float range=32;
         for(int k=0;k<SHRINE_COUNT;++k) if(!(g->shrine_solved&(1u<<k))) {
             float d=xzdist(g->hero.body.pos,V3(shrine_defs[k].x,0,shrine_defs[k].z));
             if(d<range) {
@@ -4702,10 +4738,11 @@ static void hud_context_panel(App *a,bool compact,bool allow) {
     if(title&&hint) {
         char line[2][160];
         int n=hud_lines(a,hint,16,270,line,2);
-        const float h=34+n*18+(c&&c->attack>0?8:0);
-        folio(a,16,y,294,h,cream,7);
+        bool local_shrine=compact&&!c&&!g->pilgrimage.enabled;
+        const float h=local_shrine?42:34+n*18+(c&&c->attack>0?8:0);
+        folio(a,16,y,local_shrine?252:294,h,cream,7);
         txt(a,27,y+5,18,title,brush_ink);
-        for(int k=0;k<n;++k) txt(a,27,y+28+18*k,16,line[k],brush_ink);
+        for(int k=0;k<n;++k) txt(a,27,y+(local_shrine?22:28)+18*k,local_shrine?14:16,line[k],brush_ink);
         if(c&&c->attack>0) {
             rounded(a,27,y+h-9,270,4,2,RGB(.56f,.38f,.36f));
             rounded(a,27,y+h-9,270*progress,4,2,RGB(.85f,.37f,.27f));
@@ -4743,8 +4780,19 @@ static void hud_controls_screen(App *a) {
         txt(a,x,y,21,groups[j].title,gold);
         book_line(a,x,y+25,x+426,y+25,1,RGBA(.86f,.65f,.36f,.44f));
         for(int k=0;k<6;++k) if(groups[j].entry[k][0]) {
-            txt(a,x,y+31+k*17,15,groups[j].entry[k][0],paper);
-            txt(a,x+166,y+31+k*17,15,groups[j].entry[k][1],RGB(.78f,.72f,.76f));
+            const char *key=groups[j].entry[k][0],*action=groups[j].entry[k][1];
+            if(source_world_controls(a)){
+                if(j==0&&k==4)key="ENTER";
+                if(j==1&&k==1)key="V / U";
+                if(j==1&&k==2)key="C / CTRL";
+                if(j==1&&k==3)key="Q / X";
+                if(j==1&&k==5)key="1-5 / CTRL+Q";
+                if(j==2&&k==0)key="K / E";
+                if(j==5&&k==1){key="M / B";action="Map / range";}
+                if(j==5&&k==3){key="H / F9";action="Ask Cho / controls";}
+            }
+            txt(a,x,y+31+k*17,15,key,paper);
+            txt(a,x+166,y+31+k*17,15,action,RGB(.78f,.72f,.76f));
         }
     }
     book_button(a,506,618,268,37,"ENTER / ESC","Back",false);
@@ -4993,7 +5041,8 @@ static void hud(App *a) {
              h->rank);
     story_text(a,70,20,compact?16:19,b,brush_ink,false);
     if (compact) {
-        snprintf(b, sizeof b, "%.0f/%.0f", h->hp,max_hp);
+        if(hud_living_world(g,a->classic_visual_reference)||g->mode==SANDBOX||a->classic_visual_reference){int hp,cap;hud_health(g,&hp,&cap);snprintf(b,sizeof b,"%d/%d",hp,cap);}
+        else snprintf(b, sizeof b, "%.0f/%.0f", h->hp,max_hp);
         story_fit(a,183,24,76,14,b,brush_ink,false);
         rounded(a,92,43,158,9,4.5f,brush_ink);
         rounded(a,92,43,158*clampf(h->hp/max_hp,0,1),9,4.5f,hp_color);
@@ -5004,7 +5053,7 @@ static void hud(App *a) {
         skin_dot(a,77,71,4.3f,ink_color);
         ui_solid_triangle(&a->renderer,sx(a,77),sy(a,61.6f),sx(a,81.3f),sy(a,70),sx(a,72.7f),sy(a,70),ink_color);
         snprintf(b, sizeof b, g->mode == SANDBOX && g->creative.infinite_ink ? "INF" : "%.0f/%.0f",
-                 h->ink, h->max_ink);
+                 floorf(h->ink), h->max_ink);
         story_fit(a,202,61,54,13,b,brush_ink,false);
         if (full) {
             snprintf(b,sizeof b,"%d mon   Praise %u",h->coins,g->deeds.praise);
@@ -5031,18 +5080,20 @@ static void hud(App *a) {
         bool map_on=a->settings.minimap;
         painted_sheet(a,COMPACT_MAP_X,COMPACT_MAP_Y,COMPACT_MAP_W,map_on?COMPACT_MAP_H:53,card,9,skin,false);
         story_fit(a,1048,22,170,15,valley_regions[g->exploration.current].name,brush_ink,false);
-        snprintf(b,sizeof b,"%s D%d | %s",tanuki_localize(season_name(season_at(g->time)),a->ptbr),
-                 season_day(g->time),tanuki_localize(moon_name(g->time),a->ptbr));
+        if(hud_living_world(g,a->classic_visual_reference)||g->mode==SANDBOX){
+            int day,hour,min;hud_life_clock(g->time,&day,&hour,&min);
+            snprintf(b,sizeof b,"%s D%d | %02d:%02d",tanuki_localize(season_name(season_at(g->time)),a->ptbr),day,hour,min);
+        }else snprintf(b,sizeof b,"%s D%d | %s",tanuki_localize(season_name(season_at(g->time)),a->ptbr),season_day(g->time),tanuki_localize(moon_name(g->time),a->ptbr));
         story_fit(a,1048,40,175,12,b,brush_ink,false);
         if(map_on) {
             map(a,1080,55,140,140,false);
-            snprintf(b,sizeof b,"F10  %dm",(int[]){36,60,96}[a->settings.minimap_range]);
+            snprintf(b,sizeof b,"B  %dm",(int[]){36,60,96}[a->settings.minimap_range]);
             txt(a,1048,204,14,b,brush_ink);
             txt(a,1130,204,14,"M Map",brush_ink);
-            if(g->pilgrimage.enabled&&!g->pilgrimage.finished) {
-                snprintf(b,sizeof b,"%.0fm",xzdist(h->body.pos,pilgrimage_target(g,&g->pilgrimage)));
-                txt(a,1197,204,14,b,brush_ink);
-            }
+            Vec3 target;
+            if(hud_has_goal(g,&target))snprintf(b,sizeof b,"Goal %.0fm",xzdist(h->body.pos,target));
+            else snprintf(b,sizeof b,"No goal");
+            story_fit(a,1180,204,72,12,b,brush_ink,false);
         }
         int town=g->mode==STORY||g->mode==SANDBOX?game_nearest_town(h->body.pos,30):-1;
         if(town>=0) {
@@ -5069,7 +5120,7 @@ static void hud(App *a) {
         interaction = "Talk to traveler";
     if (interaction) {
         folio(a, 455, 550, 370, 42, cream, 8);
-        snprintf(b, sizeof b, "E / %s", interaction);
+        snprintf(b,sizeof b,"%s / %s",source_world_controls(a)?"Enter":"E",interaction);
         center_text(a, 455, 557, 370, 21, b, brush_ink);
     }
     hud_toast(a,false);
@@ -5204,19 +5255,12 @@ static void hud(App *a) {
         txt(a,240,586,15,"PREPARED GLYPHS",brush_ink);
     }
     const Color washes[] = {petal, frost, moss, ochre, petal};
-    for (int k = 0; k < 5 && (!compact||h->hp<99.9f||trial_active(g)); k++) {
+    for(int k=0;k<5&&hud_show_slots(a,layout);k++) {
         float xx=compact?16+k*160:232+k*165,w=compact?154:157;
         School school;
         const char *src = hud_slot_source(a, k, &school);
         bool has = src && *src;
-        char label[32]="Unwritten";
-        if(has) {
-            if(school==LOOM) {
-                snprintf(label,sizeof label,"Weave");
-                for(int j=0;j<SPELL_PAGE_COUNT;++j) if(h->spell_page_names[j][0]&&!strcmp(src,h->spell_pages[j])) {snprintf(label,sizeof label,"%s",h->spell_page_names[j]);break;}
-            }
-            else if(sscanf(src,"inscribe %31s",label)!=1&&sscanf(src,"seal %31s",label)!=1) snprintf(label,sizeof label,"Mandala");
-        }
+        char label[32];hud_spell_label(g,k,label);
         snprintf(b,sizeof b,"%d",k+1);
         if(compact) {
             book_button(a,xx,630,w,33,b,label,has&&!a->cast_pending&&a->cast_recovery<=0);
@@ -5268,8 +5312,8 @@ static void hud(App *a) {
                 label=b;
             }
             if((k!=0&&k<5)||k==6) rect(a,link->x-2,677,1,20,RGBA(.43f,.30f,.22f,.4f));
-            float kw=story_width(link->key,13);
-            story_text(a,link->x+6,681,13,link->key,vermilion,false);
+            const char *key=hud_link_key(a,k);float kw=story_width(key,13);
+            story_text(a,link->x+6,681,13,key,vermilion,false);
             story_fit(a,link->x+9+kw,681,link->w-15-kw,13,label,brush_ink,false);
         }
         return;

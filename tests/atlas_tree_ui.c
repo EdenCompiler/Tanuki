@@ -26,7 +26,7 @@ int main(int argc,char **argv) {
     click(a,371,346);assert(a->screen==PLAY&&a->game.hero.body.pos.z>130);
     key(a,KEY_M);assert(a->screen==MAP);
     key(a,KEY_ESC);assert(a->screen==PLAY);
-    key(a,KEY_F1);assert(a->screen==GRIMOIRE);
+    key(a,KEY_E);assert(a->screen==GRIMOIRE);
     click(a,1070,660);assert(a->screen==SKILLS);
     image(a,argc>3?argv[3]:NULL);
     School initial=a->game.hero.school; key(a,KEY_TAB);

@@ -280,11 +280,12 @@ int main(int argc, char **argv) {
                   (arena_parity||arena_reference)?WAVES:(source_strikes||punctuation_fight||boss||combat_parity||adaptive||rival_scene||weave_scene||vortex_fight) ? ARENA
                   : (training||!strcmp(scenario,"shot-lane")) ? TRAINING
                   : (village || ruin || story || shop || (!strcmp(scenario,"elemental-mastery") || pattern_scene || aura_scene || defence_scene || glyph_scene) || !strcmp(scenario,"resource-grove") || !strcmp(scenario,"rail-trip") || !strcmp(scenario,"refugee-journey") || !strcmp(scenario,"market-supply") || bell || !strcmp(scenario,"interior") || upstairs ||
-                     (!strcmp(scenario, "folk")||!strcmp(scenario,"ui-secondary")||!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")||!strcmp(scenario,"ritual-art")))
+                     (!strcmp(scenario, "folk")||!strcmp(scenario,"ui-secondary")||!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")||!strcmp(scenario,"source-hud")||!strcmp(scenario,"ritual-art")))
                       ? STORY
                       : SANDBOX,
                   (boss||!strcmp(scenario,"combat-serpent")) ? SERPENT : TANUKI, seed);
         a->classic_visual_reference=!strcmp(scenario,"illustrated-valley");
+        a->legacy_test_controls=strcmp(scenario,"source-hud")!=0;
         a->low_end = !normal_quality;
         a->settings.graphics = normal_quality ? 2 : 0;
         if(source_strikes){
@@ -1411,6 +1412,13 @@ int main(int argc, char **argv) {
                     in.pressed[KEY_ENTER] = true;
                 if (n >= 270 && a->screen == PLAY)
                     in.down[KEY_W] = true;
+            } else if(!strcmp(scenario,"source-hud")){
+                if(n<60)in.down[KEY_W]=true;
+                if(n==64)in.pressed[KEY_3]=true;
+                if(n==105)in.pressed[KEY_B]=true;
+                if(n>=115&&n<145)in.down[KEY_A]=true;
+                if(n==152)in.pressed[KEY_E]=true;
+                if(n==170&&a->screen==GRIMOIRE)in.pressed[KEY_ESC]=true;
             } else if(!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")){
                 in.down[KEY_W]=n<90;
                 if(n>=170){
@@ -2221,6 +2229,12 @@ int main(int argc, char **argv) {
             (!a->game.pilgrimage.witness || a->game.pilgrimage.stage != 1)) {
             fprintf(stderr, "Bell was not discovered or dialogue did not advance\n");
             return 2;
+        }
+        if(!strcmp(scenario,"source-hud")){
+            if(!a->game.deeds.casts||a->screen!=PLAY||a->legacy_test_controls||a->game.pilgrimage.enabled){
+                fprintf(stderr,"Source-keymap gameplay failed: casts %u screen %d\n",a->game.deeds.casts,a->screen);return 2;
+            }
+            printf("Source-keymap route: %u casts, range %d, no mandatory goal.\n",a->game.deeds.casts,a->settings.minimap_range);
         }
         if((!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening"))&&(!saw_projectile||a->game.deeds.casts<1||a->renderer.blighted!=a->classic_visual_reference||a->screen!=PLAY)){
             fprintf(stderr,"Illustrated valley route did not render a player projectile or the blighted world\n");return 2;

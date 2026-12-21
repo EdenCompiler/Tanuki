@@ -36,7 +36,7 @@ int main(int argc,char **argv) {
     assert(a&&app_init(a,SDL_GL_GetProcAddress,"/tmp/tanuki-grimoire-ui-save",false));
     app_start(a,SANDBOX,TANUKI,12345678);
     a->low_end=true;
-    press(a,KEY_F1,false);
+    press(a,KEY_E,false);
     assert(a->screen==GRIMOIRE);
     draw(a,argc>1?argv[1]:NULL);
     /* Clear, search the real catalogue, write a glyph, undo, restore. */
