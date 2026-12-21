@@ -173,7 +173,7 @@
 
 #+ecl
 (defun r17-pipeline-marker ()
-  (merge-pathnames "r17-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
+  (merge-pathnames "r21-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
 #+ecl
 (defun r17-clear-marker ()
   (ignore-errors (delete-file (r17-pipeline-marker))))
@@ -215,7 +215,7 @@
 (in-package :leaf-mobile)
 #+ecl
 (defstruct r17-owner
-  start sync pipeline (sequence 0) (disabled nil))
+  start sync pipeline (sequence 0) (received -1) (last-ready 0) (stall-reported nil) (disabled nil))
 #+ecl
 (defun r17-owner-stop (owner shell)
   (let ((p (r17-owner-pipeline owner)))
@@ -246,7 +246,9 @@
         (let ((pipeline (funcall (r17-owner-start owner) shell)))
           (if pipeline
               (setf (r17-owner-pipeline owner) pipeline
-                    (r17-owner-sequence owner) 0 *phone-parallel-active* t)
+                    (r17-owner-sequence owner) 0 (r17-owner-received owner) -1
+                    (r17-owner-last-ready owner) (get-internal-real-time)
+                    (r17-owner-stall-reported owner) nil *phone-parallel-active* t)
               (setf (r17-owner-disabled owner) t *phone-parallel-active* nil)))
       (error (e)
         (setf (r17-owner-disabled owner) t)
@@ -256,7 +258,11 @@
 #+ecl
 (defun r17-owner-submit (owner input)
   (let ((p (r17-owner-pipeline owner)))
-    (when (and p (tanuki::r17-mailbox-try-send (tanuki::r17-pipeline-commands p)
+    ;; Keep the simulation at most three commands ahead of scene delivery.
+    ;; A cold chunk or expensive scene cannot make the player run off-screen
+    ;; while the render worker repeatedly throws old snapshots away.
+    (when (and p (<= (- (r17-owner-sequence owner) (r17-owner-received owner)) 3)
+               (tanuki::r17-mailbox-try-send (tanuki::r17-pipeline-commands p)
                          (list (r17-owner-sequence owner) input)))
       (incf (r17-owner-sequence owner))
       t)))
@@ -267,9 +273,25 @@
       (multiple-value-bind (entry present) (tanuki::r17-mailbox-receive (tanuki::r17-pipeline-frames p) :poll t)
         (when present
           (destructuring-bind (sequence state frame step-ticks view-ticks sim-costs view-costs) entry
-            (declare (ignore sequence state))
+            (declare (ignore state))
+            (setf (r17-owner-received owner) sequence
+                  (r17-owner-last-ready owner) (get-internal-real-time)
+                  (r17-owner-stall-reported owner) nil)
             (setf *phone-step-ms* (phone-smooth *phone-step-ms* (/ (* 1000f0 step-ticks) internal-time-units-per-second))
                   *phone-view-ms* (phone-smooth *phone-view-ms* (/ (* 1000f0 view-ticks) internal-time-units-per-second)))
             (tanuki::r17-restore-stage-costs tanuki::*r15-sim-costs* sim-costs)
             (tanuki::r17-restore-stage-costs tanuki::*r14-view-costs* view-costs)
             frame))))))
+
+#+ecl
+(defun r20-report-stalled-scene (owner now)
+  "Keep the looper responsive and expose which lane stopped delivering."
+  (when (and (r17-owner-pipeline owner) (not (r17-owner-stall-reported owner))
+             (> (- now (r17-owner-last-ready owner)) (* 2 internal-time-units-per-second)))
+    (setf (r17-owner-stall-reported owner) t)
+    (multiple-value-bind (state sequence) (tanuki::r17-pipeline-state (r17-owner-pipeline owner))
+      (declare (ignore state))
+      (let ((detail (format nil "Scene ~D / sim ~D / input ~D"
+                          (r17-owner-received owner) sequence (r17-owner-sequence owner))))
+        (ignore-errors (startup-log (concatenate 'string "R20 slow scene: " detail)))
+        (when *surface* (ignore-errors (show-boot-progress 1f0 "Streaming the world" detail)))))))

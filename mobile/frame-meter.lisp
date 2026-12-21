@@ -65,7 +65,7 @@
           (when (>= span 1000f0)
             (setf *phone-frame-rate* (/ (* 1000f0 *phone-meter-count*) span)
                   *phone-meter-label* (format nil "~,0F FPS | CPU ~,0F | DRAW ~,0F | ~A"
-                                             *phone-frame-rate* (+ *phone-step-ms* *phone-view-ms*) *phone-present-ms* (cond (*phone-parallel-active* "R19-PAR") (*r12-native-active* "R19-AOT") (*native-hot-active* "AOT") (t "BC")))
+                                             *phone-frame-rate* (+ *phone-step-ms* *phone-view-ms*) *phone-present-ms* (cond (*phone-parallel-active* "R21-PAR") (*r12-native-active* "R21-AOT") (*native-hot-active* "AOT") (t "BC")))
                   *phone-meter-start* (get-internal-real-time)
                   *phone-meter-count* 0)
             (ignore-errors (android-log *phone-meter-label*))
@@ -78,7 +78,7 @@
                               (tanuki::r14-view-ms :hud) (getf stats :cpu-submit-ms 0) (phone-p90-interval)
                               (if leaf-gl::*r15-direct-active* "DIRECT" "FBO")
                               (if (and (boundp 'leaf-gl::*r19-dispatch-pointers*) leaf-gl::*r19-dispatch-pointers*) " PACK" "")))
-                (ignore-errors (android-log (format nil "R19 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D p90=~,1F parallel=~S" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0)
+                (ignore-errors (android-log (format nil "R21 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D p90=~,1F parallel=~S" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0)
                                             (phone-p90-interval) *phone-parallel-active*)))))))))))
 (in-package :tanuki)
 (defvar *r11-game-frame-before-meter* (symbol-function 'game-frame))

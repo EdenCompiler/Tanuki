@@ -133,11 +133,14 @@ mandala is open, and with :talk when the tanuki is talking to it."
                (rz (+ (* (abs (aref mat 2)) (max (abs (v3-x lo)) (abs (v3-x hi))))
                       (* (abs (aref mat 6)) (max (abs (v3-y lo)) (abs (v3-y hi))))
                       (* (abs (aref mat 10)) (max (abs (v3-z lo)) (abs (v3-z hi))))))
-               (h0 (terrain-height terrain cx cz))
-               (h1 (terrain-height terrain (- cx rx) (- cz rz)))
-               (h2 (terrain-height terrain (+ cx rx) (- cz rz)))
-               (h3 (terrain-height terrain (- cx rx) (+ cz rz)))
-               (h4 (terrain-height terrain (+ cx rx) (+ cz rz)))
+               (sampler (if (and *mobile-support-registry* (fboundp 'r14-contact-height))
+                            (r14-contact-height terrain cx cz rx rz)
+                            (terrain-height-fn terrain)))
+               (h0 (funcall sampler cx cz))
+               (h1 (funcall sampler (- cx rx) (- cz rz)))
+               (h2 (funcall sampler (+ cx rx) (- cz rz)))
+               (h3 (funcall sampler (- cx rx) (+ cz rz)))
+               (h4 (funcall sampler (+ cx rx) (+ cz rz)))
                (near (max h0 h1 h2 h3 h4))
                (flat (and *mobile-support-registry* (< (- near (min h0 h1 h2 h3 h4)) .005f0)))
                (deep 0f0))
@@ -146,9 +149,8 @@ mandala is open, and with :talk when the tanuki is talking to it."
               (declare (type (simple-array single-float (*)) verts))
               (if (and *mobile-support-registry* (fboundp 'r14-support-vertex-depth))
                   (setf deep (if (fboundp 'r15-fast-support-depth)
-                                 (r15-fast-support-depth terrain verts mat near flat cx cz rx rz)
-                                 (r14-support-vertex-depth verts mat near flat
-                                    (r14-contact-height terrain cx cz rx rz))))
+                                 (r15-fast-support-depth terrain verts mat near flat cx cz rx rz sampler)
+                                 (r14-support-vertex-depth verts mat near flat sampler)))
                   (progn
                     (loop for i fixnum from 0 below (length verts) by +vertex-floats+
                           for x = (aref verts i) for y = (aref verts (+ i 1)) for z = (aref verts (+ i 2))
@@ -172,10 +174,20 @@ mandala is open, and with :talk when the tanuki is talking to it."
                       (support-part-depth terrain (game-meshes g) part ground) into depth
                       finally (return (or depth 0f0)))))
     (if (<= raise .003f0) parts
-        (let ((shift (mat4-translation (v3 0 (+ raise .003f0) 0))))
+        (let ((lift (+ raise .003f0)))
           (mapcar (lambda (part)
-                    (let ((inst (model-part-inst part)))
-                      (model-part-with part :inst (draw-inst-with inst :matrix (mat4-mul shift (draw-inst-matrix inst))))))
+                    (let* ((inst (model-part-inst part))
+                           (mat (draw-inst-matrix inst))
+                           ;; Left-multiply a pure Y translation. This also
+                           ;; handles a non-affine mod matrix without assuming
+                           ;; a particular homogeneous last row.
+                           (out (copy-seq mat)))
+                      (declare (type (simple-array single-float (*)) mat out))
+                      (incf (aref out 1) (* lift (aref mat 3)))
+                      (incf (aref out 5) (* lift (aref mat 7)))
+                      (incf (aref out 9) (* lift (aref mat 11)))
+                      (incf (aref out 13) (* lift (aref mat 15)))
+                      (model-part-with part :inst (draw-inst-with inst :matrix out))))
                   parts)))))
 
 (defun life-window-lighting (g building parts)

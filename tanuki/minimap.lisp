@@ -39,9 +39,10 @@
    washes feather between discovered cells; pins still use exact discovery."
   (let* ((size (terrain-size terrain)) (cs (chart-cell-size size))
          (fx (- (/ (+ x (* 0.5 size)) cs) 0.5)) (fz (- (/ (+ z (* 0.5 size)) cs) 0.5))
-         (i (floor fx)) (j (floor fz)) (u (- fx i)) (v (- fz j)))
+         (i (floor fx)) (j (floor fz)) (u (- fx i)) (v (- fz j))
+         (fog (world-flag world :fog 0)))
     (flet ((value (c r) (if (and (<= 0 c (1- +chart-cells+)) (<= 0 r (1- +chart-cells+))
-                                (charted-p world c r)) 1.0 0.0)))
+                                (logbitp (chart-index c r) fog)) 1.0 0.0)))
       (smoothstep 0.0 1.0
         (+ (* (- 1.0 u) (- 1.0 v) (value i j))
            (* u (- 1.0 v) (value (1+ i) j))
@@ -62,7 +63,10 @@
          (u (- fx i)) (v (- fz j))
          (a (* +vertex-floats+ (+ i (* j width)))) (b (+ a +vertex-floats+))
          (c (+ a (* width +vertex-floats+))) (d (+ c +vertex-floats+)))
+    (declare (type (simple-array single-float (*)) verts)
+             (type fixnum width cells i j a b c d))
     (flet ((sample (offset)
+             (declare (type fixnum offset))
              (if (<= (+ u v) 1.0)
                  (+ (* (- 1.0 u v) (aref verts (+ a offset)))
                     (* u (aref verts (+ b offset))) (* v (aref verts (+ c offset))))
@@ -72,22 +76,26 @@
       (values (sample 1) (sample 6) (sample 7) (sample 3) (sample 5)))))
 
 (defun atlas-land-color (height u v nx nz region explored)
-  "Hand-painted elevation and biome wash; the surface's real ground UV and
-   normals drive the colors. Unexplored ground is only a faint silhouette."
-  (let* ((meadow (v4 0.59 0.72 0.44 1))
-         (sand (v4 0.84 0.66 0.41 1))
-         (fen (v4 0.49 0.68 0.52 1))
-         (snow (v4 0.79 0.86 0.89 1))
-         (base (brush-mix (brush-mix meadow sand u) (brush-mix fen snow u) v))
-         (base (if (eq region :moonpetal-orchard) (brush-mix base (v4 0.75 0.55 0.63 1) 0.25) base))
-         (shade (clampf (+ (* 0.022 height) (* 0.14 nx) (* -0.10 nz)) -0.16 0.42))
-         (land (if (minusp shade) (brush-mix base +atlas-parchment+ (- shade))
-                   (brush-mix base (v4 0.29 0.38 0.29 1) shade)))
-         (water (brush-mix +atlas-sea+ (v4 0.19 0.38 0.54 1)
-                           (clampf (* 0.13 (- *water-level* height)) 0.0 0.6)))
-         ;; Gentle shoreline transition as the mesh meets the water plane.
-         (color (brush-mix water land (smoothstep (- *water-level* 0.45) (+ *water-level* 0.7) height))))
-    (brush-mix +atlas-parchment+ color (+ 0.60 (* 0.40 explored)))))
+  "The same hand-painted wash, fused channel by channel. Avoid allocating a
+   dozen temporary V4 records per sample when the minimap scrolls."
+  (let* ((shade (clampf (+ (* 0.022 height) (* 0.14 nx) (* -0.10 nz)) -0.16 0.42))
+         (depth (clampf (* 0.13 (- *water-level* height)) 0.0 0.6))
+         (coast (smoothstep (- *water-level* 0.45) (+ *water-level* 0.7) height))
+         (fog (+ 0.60 (* 0.40 explored)))
+         (orchard (eq region :moonpetal-orchard)))
+    (flet ((tone (meadow sand fen snow blossom shadow sea deep paper)
+             ;; Same sequence of LERP operations as the vector wash.
+             (let* ((base (lerpf (lerpf meadow sand u) (lerpf fen snow u) v))
+                    (base (if orchard (lerpf base blossom .25f0) base))
+                    (land (if (minusp shade) (lerpf base paper (- shade))
+                              (lerpf base shadow shade)))
+                    (water (lerpf sea deep depth))
+                    (color (lerpf water land coast)))
+               (lerpf paper color fog))))
+      (v4 (tone .59f0 .84f0 .49f0 .79f0 .75f0 .29f0 .37f0 .19f0 (v4-x +atlas-parchment+))
+          (tone .72f0 .66f0 .68f0 .86f0 .55f0 .38f0 .62f0 .38f0 (v4-y +atlas-parchment+))
+          (tone .44f0 .41f0 .52f0 .89f0 .63f0 .29f0 .69f0 .54f0 (v4-z +atlas-parchment+))
+          1f0))))
 
 (define-record atlas-point
   (point nil) (height 0.0) (color +atlas-parchment+) (seen 0.0))

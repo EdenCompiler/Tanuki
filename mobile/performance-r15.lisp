@@ -239,10 +239,10 @@
             for wy single-float = (+ cy (* x mx) (* y my) (* z mz))
             when (< wy limit) do (setf deep (max deep (+ bias (* x a) (* y b) (* z c)))))
       deep)))
-(defun r15-fast-support-depth (terrain verts mat near flat cx cz rx rz)
+(defun r15-fast-support-depth (terrain verts mat near flat cx cz rx rz &optional sampler)
   (let ((plane (and (not flat) (r15-contact-plane terrain cx cz rx rz))))
     (if plane (r15-plane-depth verts mat near plane)
-        (r14-support-vertex-depth verts mat near flat (r14-contact-height terrain cx cz rx rz)))))
+        (r14-support-vertex-depth verts mat near flat (or sampler (r14-contact-height terrain cx cz rx rz))))))
 
 (in-package :leaf-gl)
 ;;;; Direct native-resolution tile framebuffer path. On devices with a 24-bit

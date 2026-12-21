@@ -78,6 +78,36 @@
                   *r12-hud-value* (funcall *r12-game-ui-original* game))))))
 
 (in-package :leaf-mobile)
+(defvar *r20-surface-retry-at* 0)
+(defun r20-retry-surface (window)
+  "Context creation failure is recoverable; do not abandon the Android looper."
+  (when (and (presentp window) (not *surface*)
+             (>= (get-internal-real-time) *r20-surface-retry-at*))
+    (handler-case (create-surface window)
+      (error (e)
+        (startup-log (format nil "R20 surface retry: ~A" e))
+        (setf *r20-surface-retry-at* (+ (get-internal-real-time) internal-time-units-per-second))))))
+
+(defun sync-native-window (app)
+  ;; Preserve the NDK lifecycle, but never let an automatic context retry
+  ;; bypass its backoff or throw out of the event pump.
+  (let* ((window (app-slot app 'window)) (state (app-slot app 'activity-state))
+         (stopped (or (plusp (app-slot app 'destroy)) (member state '(13 14 15)))))
+    (unless (eql state *last-activity-state*)
+      (setf *last-activity-state* state)
+      (startup-log (format nil "Activity state ~D" state))
+      (when stopped
+        (when *touch* (touch-clear *touch*))
+        (when (and *resumed* *save-game*) (funcall *save-game*)))
+      (setf *resumed* (not stopped)))
+    (when (and *surface*
+               (or (not (presentp window))
+                   (/= (cffi:pointer-address window)
+                       (cffi:pointer-address (mobile-surface-window *surface*)))))
+      (destroy-surface) (when *touch* (touch-clear *touch*)))
+    (when (and (not stopped) (or *booting* *world-ready*) (presentp window) (not *surface*))
+      (r20-retry-surface window))))
+
 (defun run-android (app-pointer &key init step view keymap playing-p done-p save parallel-start parallel-sync)
   "INIT/STEP/VIEW are the same game adapters as Leaf's desktop shell."
   #+ecl (ext:trap-fpe t nil)
@@ -86,7 +116,7 @@
          (leaf-gl::*gles* t) (app (cffi:make-pointer app-pointer))
          (state nil) (previous (initial-input keymap)) (last (get-internal-real-time))
          (accumulator 0f0) (pending nil)
-         (next-frame 0) (last-presentation nil) (title-presented nil) (native-confirmed nil) (frame-period (max 1 (round internal-time-units-per-second 30)))
+         (next-frame 0) (last-presentation nil) (*r20-surface-retry-at* 0) (title-presented nil) (native-confirmed nil) (frame-period (max 1 (round internal-time-units-per-second 30)))
          (parallel (when (and parallel-start parallel-sync (fboundp 'make-r17-owner))
                      (make-r17-owner :start parallel-start :sync parallel-sync)))
          (*save-game* (lambda ()
@@ -120,7 +150,8 @@
            (let* ((now (get-internal-real-time)) (elapsed (min .1f0 (/ (float (- now last) 1f0) internal-time-units-per-second))))
              (setf last now)
              (unless (and state *surface* *resumed*)
-               (when parallel (setf state (r17-owner-stop parallel state)))
+               (when (and parallel (or (not state) (not *resumed*) (not (presentp (app-slot app 'window)))))
+                 (setf state (r17-owner-stop parallel state)))
                (setf accumulator 0f0 pending nil next-frame now last-presentation nil))
              (when (and state *surface* *resumed*)
                (when parallel
@@ -149,7 +180,8 @@
                (let* ((in-pipeline (and parallel (r17-owner-pipeline parallel)))
                       (ready (when in-pipeline (r17-owner-frame parallel))))
                  (if (and in-pipeline (null ready))
-                     (setf next-frame (+ now (max 1 (round internal-time-units-per-second 500))))
+                     (progn (r20-report-stalled-scene parallel now)
+                            (setf next-frame (+ now (max 1 (round internal-time-units-per-second 500)))))
                      (progn
                        (setf next-frame (+ now frame-period))
                (let* ((w (window-width (mobile-surface-window *surface*)))
@@ -177,10 +209,16 @@
                          (let* ((message (princ-to-string e))
                                 (detail (subseq message 0 (min (length message) 92))))
                            (startup-log message)
-                           ;; Stay on a readable diagnostic, never silently black.
+                           ;; A lost context, driver error or memory pressure used
+                           ;; to park the entire game here until Android killed it.
+                           ;; Release GL resources, retain the world, and retry after
+                           ;; a bounded delay while the looper still handles input.
                            (when *surface*
-                             (ignore-errors (show-boot-progress 1f0 "Graphics error" detail)))
-                           (loop until (plusp (app-slot app 'destroy)) do (pump 100)))))))))))))))
+                             (ignore-errors (show-boot-progress 1f0 "Recovering graphics" detail)))
+                           (ignore-errors (destroy-surface))
+                           (setf last-presentation nil
+                                 *r20-surface-retry-at* (+ (get-internal-real-time) internal-time-units-per-second)
+                                 next-frame *r20-surface-retry-at*))))))))))))))
       (when parallel (setf state (r17-owner-stop parallel state)))
       (clear-native-hot-marker)
       (when (fboundp 'clear-r12-native-marker) (clear-r12-native-marker))

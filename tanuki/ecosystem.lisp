@@ -357,10 +357,34 @@
              (setf w (world-note w "A hungry wolf lunged at you.")))))
     w))
 
+(defun eco-candidate-grid (candidates)
+  "Index the frozen candidate positions once per ecology tick. Ordinals
+   preserve the original candidate order, including equal-distance ties."
+  (let ((grid (make-hash-table :test #'equal)))
+    (loop for q in candidates for ordinal fixnum from 0
+          for p = (entity-pos q)
+          do (push (cons ordinal q)
+                   (gethash (cons (floor (v3-x p) 38f0) (floor (v3-z p) 38f0)) grid)))
+    grid))
+
+(defun eco-near-candidates (grid w e)
+  (let* ((p (entity-pos e)) (x (v3-x p)) (z (v3-z p)) (matches nil))
+    (loop for i from (floor (- x 38f0) 38f0) to (floor (+ x 38f0) 38f0) do
+      (loop for j from (floor (- z 38f0) 38f0) to (floor (+ z 38f0) 38f0) do
+        (dolist (entry (gethash (cons i j) grid))
+          ;; Original predicate used the snapshot location, then fetched the
+          ;; latest entity value. Keep precisely that distinction.
+          (when (< (xz-distance (entity-pos (cdr entry)) p) 38f0)
+            (push entry matches)))))
+    (loop for entry in (sort matches #'< :key #'car)
+          for current = (world-entity w (entity-id (cdr entry)))
+          when current collect current)))
+
 (defun eco-motion (w pp now dt terrain colliders &optional accelerated)
   (let* ((animals (eco-animals w))
          (candidates (append animals (remove-if-not #'eco-citizen-p (world-of-kind w :frontier-folk))
-                             (remove-if-not (lambda (e) (military-soldier-active-p w e)) (world-of-kind w :civic-soldier)))))
+                             (remove-if-not (lambda (e) (military-soldier-active-p w e)) (world-of-kind w :civic-soldier))))
+         (grid nil))
     (dolist (snapshot animals w)
       (let* ((e (world-entity w (entity-id snapshot)))
              (distance (if e (xz-distance pp (entity-pos e)) 1e6))
@@ -371,8 +395,8 @@
         (when (and e (or accelerated (and near (or (= cadence dt) (>= elapsed cadence)))
                          (> elapsed (+ .9f0 (* .17f0 (mod (entity-id e) 5))))))
           (setf w (eco-move w e pp now (if (or accelerated (and near (= cadence dt))) dt (min elapsed 1.8f0)) terrain colliders near
-                            (loop for q in candidates for current = (and (< (xz-distance (entity-pos q) (entity-pos e)) 38f0) (world-entity w (entity-id q)))
-                                  when current collect current))))))))
+                            (when (>= now (entity-prop e :eco-decision-at -1f0))
+                              (eco-near-candidates (or grid (setf grid (eco-candidate-grid candidates))) w e)))))))))
 (defun eco-time-skip (g seconds)
   (let* ((g (eco-game-init g)) (w (game-world g)) (now (world-clock w))
          (terrain (game-terrain g)) (colliders (destructible-colliders g)))

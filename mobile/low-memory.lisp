@@ -55,7 +55,12 @@ scene work at larger windows, never stretches the scene's aspect ratio."
           (dolist (key (pmap-keys meshes))
             (unless (gethash key live)
               (free-gpu-mesh (pmap-get meshes key))
-              (setf meshes (pmap-remove meshes key)))))))
+              (setf meshes (pmap-remove meshes key)))))
+        ;; Drop CPU merge results whose GPU residency expired. Their keys
+        ;; contain mesh objects; retaining them indefinitely defeats chunk eviction.
+        (maphash (lambda (key entry) (declare (ignore entry))
+                   (unless (pmap-get map key) (remhash key (renderer-tile-merge-cache r))))
+                 (renderer-tile-merge-cache r))))
     (renderer-with r :batches map :meshes meshes :frame-index now)))
 
 (in-package :leaf-gl)
