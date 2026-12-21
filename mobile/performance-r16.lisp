@@ -33,7 +33,12 @@
    index. No old snapshot is mutated; an untracked map rebuilds canonically."
   (let ((deltas (r16-delta-table)) (changes (make-hash-table :test #'eql))
         (cursor map) (base nil) (found nil))
-    (loop
+    (loop for hops fixnum from 0 do
+      ;; A very long or cyclic lineage is never allowed to stall the tick.
+      ;; The immutable map is authoritative; rebuild from it directly.
+      (when (>= hops 512)
+        (setf base (sort (pmap-values map) #'< :key #'entity-id))
+        (clrhash changes) (return))
       (multiple-value-setq (base found) (gethash cursor cache))
       (unless found (multiple-value-setq (base found) (gethash cursor *r16-snapshot-index*)))
       (when found (return))
@@ -75,7 +80,11 @@
          (cursor map) (base nil) (found nil))
     (multiple-value-setq (base found) (gethash kind table))
     (when (or found (gethash :r16-complete table)) (return-from r16-kind-query base))
-    (loop
+    (loop for hops fixnum from 0 do
+      (when (>= hops 512)
+        (setf base (remove-if-not (lambda (e) (eq (entity-kind e) kind))
+                                 (sort (pmap-values map) #'< :key #'entity-id)))
+        (clrhash changes) (return))
       (let ((prior (gethash cursor *r16-snapshot-kinds*)))
         (when prior
           (multiple-value-setq (base found) (gethash kind prior))

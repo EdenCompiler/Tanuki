@@ -222,7 +222,9 @@
       (when parallel (setf state (r17-owner-stop parallel state)))
       (clear-native-hot-marker)
       (when (fboundp 'clear-r12-native-marker) (clear-r12-native-marker))
-      (destroy-surface))))
+      (destroy-surface)
+      (when (fboundp 'tanuki::r22-shutdown-save-service)
+        (tanuki::r22-shutdown-save-service)))))
 
 (in-package :leaf-mobile)
 (defvar *r12-gl-check-count* 0)

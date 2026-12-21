@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reuse the stock, verified R9 native runtime and compiled game data.
 
-Rebuilds a standalone unsigned APK with the R21 Lisp policy. Sign and verify
+Rebuilds a standalone unsigned APK with the R22 Lisp policy. Sign and verify
 the result with Android apksigner before installing. The game remains Lisp.
 """
 from pathlib import Path
@@ -12,11 +12,11 @@ import zipfile
 root = Path(__file__).resolve().parent.parent
 src, dst = map(Path, sys.argv[1:3])
 
-def manifest_r21(data):
+def manifest_r22(data):
     for old, new in [
         ("org.leaf.tanuki.compat", "org.leaf.tanuki.r13app"),
         ("Tanuki - Compatibility", "Tanuki - Mobile Engine"),
-        ("0.9-mobile-alpha", "2.1-mobile-alpha"),
+        ("0.9-mobile-alpha", "2.2-mobile-alpha"),
     ]:
         old, new = old.encode("utf-16le"), new.encode("utf-16le")
         assert len(old) == len(new) and data.count(old) == 1
@@ -36,7 +36,7 @@ def manifest_r21(data):
                 _, name, _, _, _, form, old = struct.unpack_from("<IIIHBBI", data, at)
                 if name < len(resource_ids) and resource_ids[name] == 0x0101021B:
                     assert form == 0x10 and old == 9
-                    struct.pack_into("<I", data, at + 16, 21)
+                    struct.pack_into("<I", data, at + 16, 22)
                     replaced = True
         pos += size
     assert replaced
@@ -62,7 +62,7 @@ with zipfile.ZipFile(src) as old, zipfile.ZipFile(dst, "w") as new:
                 extra += struct.pack("<II", len(name), len(patch)) + name + patch
             data = struct.pack("<II", magic, count + len(names)) + data[8:] + extra
         elif item.filename == "AndroidManifest.xml":
-            data = manifest_r21(data)
+            data = manifest_r22(data)
         new.writestr(item, data)
     library = root / "dist/android/lib/arm64-v8a/libleaf_r12.so"
     assert library.is_file(), "Build the R12 ARM64 AOT library first"

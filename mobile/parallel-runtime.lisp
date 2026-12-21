@@ -56,7 +56,7 @@
   (snapshots (make-r17-mailbox))
   (frames (make-r17-mailbox))
   (error-lock (mp:make-lock :name "Leaf stage errors"))
-  error sim-worker view-worker latest-state (latest-sequence -1))
+  error sim-worker view-worker latest-state (latest-sequence -1) (stage :idle))
 
 #+ecl
 (defun r17-private-caches (fn)
@@ -78,10 +78,28 @@
                                      *r12-hud-time* *r16-serpent-hits* *r16-serpent-misses*
                                      *r19-resource-cache* *r19-witness-cache*
                                      leaf-mobile::*phone-step-ms* leaf-mobile::*phone-view-ms*)))
-         (vals (append (mapcar (lambda (s) (make-hash-table :test (hash-table-test (symbol-value s)) :weakness :key)) weak)
+         (vals (append (mapcar (lambda (s) (make-hash-table :test (hash-table-test (symbol-value s)))) weak)
                        (mapcar (lambda (s) (make-hash-table :test (hash-table-test (symbol-value s)))) strong)
                        (list nil nil nil nil nil nil nil nil nil nil -1f0 0 0 nil nil 0f0 0f0))))
     (progv vars vals (funcall fn))))
+
+#+ecl
+(defun r22-trim-lane-caches ()
+  "Bound worker-local strong caches explicitly. Weak-key probing and collector
+   locks are unnecessary for immutable snapshots in a bounded frame pipeline."
+  (dolist (spec '((*r16-snapshot-index* . 32) (*r16-snapshot-kinds* . 48)
+                  (*r16-combat-cache* . 32) (*r16-foe-kinds* . 16)
+                  (leaf::*circle-spatial-cache* . 96) (*r14-road-data* . 2048)
+                  (*civic-collision-cache* . 96) (*scar-index-cache* . 96)
+                  (*civic-vegetation-cache* . 96) (*ruin-gate-collider-cache* . 96)
+                  (*room-interior-collider-cache* . 96) (*built-road-batch-cache* . 96)
+                  (*railway-cache* . 96) (*scenery-partition-cache* . 32)
+                  (*lite-batch-cache* . 512) (*terrain-lite-cache* . 128)
+                  (*phone-render-meshes* . 384) (*phone-render-batches* . 512)
+                  (*static-entity-parts* . 256) (*support-mesh-bounds* . 512)))
+    (let ((table (symbol-value (car spec))))
+      (when (> (hash-table-count table) (cdr spec))
+        (clrhash table)))))
 
 #+ecl
 (defun r17-stage-error (pipeline stage condition)
@@ -95,7 +113,7 @@
 #+ecl
 (defun r17-pipeline-state (p)
   (mp:with-lock ((r17-pipeline-error-lock p))
-    (values (r17-pipeline-latest-state p) (r17-pipeline-latest-sequence p))))
+    (values (r17-pipeline-latest-state p) (r17-pipeline-latest-sequence p) (r17-pipeline-stage p))))
 #+ecl
 (defun r17-pipeline-failure (p)
   (mp:with-lock ((r17-pipeline-error-lock p))
@@ -128,7 +146,14 @@
                             (unless present (return))
                             (destructuring-bind (sequence command) entry
                               (let ((start (get-internal-real-time)))
-                                (setf g (funcall step g command))
+                                (r22-trim-lane-caches)
+                                (let ((*r22-progress-hook*
+                                        (lambda (phase)
+                                          (mp:with-lock ((r17-pipeline-error-lock p))
+                                            (setf (r17-pipeline-stage p) phase)))))
+                                  (r22-mark-stage :simulation)
+                                  (setf g (funcall step g command))
+                                  (r22-mark-stage :publish))
                                 (r17-pipeline-publish-state p sequence g)
                                 (unless (r17-mailbox-send (r17-pipeline-snapshots p)
                                      (list sequence g (- (get-internal-real-time) start)
@@ -152,6 +177,7 @@
                         (multiple-value-bind (entry present) (r17-mailbox-receive (r17-pipeline-snapshots p))
                           (unless present (return))
                           (destructuring-bind (sequence state step-ticks sim-costs) entry
+                            (r22-trim-lane-caches)
                             (let* ((start (get-internal-real-time)) (frame (funcall view state)))
                               (unless (r17-mailbox-send (r17-pipeline-frames p)
                                       (list sequence state frame step-ticks (- (get-internal-real-time) start)
@@ -173,7 +199,7 @@
 
 #+ecl
 (defun r17-pipeline-marker ()
-  (merge-pathnames "r21-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
+  (merge-pathnames "r22-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
 #+ecl
 (defun r17-clear-marker ()
   (ignore-errors (delete-file (r17-pipeline-marker))))
@@ -196,9 +222,12 @@
     (return-from r17-mobile-start nil))
   (with-open-file (out (r17-pipeline-marker) :direction :output :if-exists :supersede :if-does-not-exist :create)
     (write-line "Leaf parallel session" out))
+  (r22-ensure-save-service directory)
   (r17-start-pipeline (mobile-shell-game shell)
       (lambda (game input)
-        (perform-requests (game-step game input (/ 1f0 30)) directory :mods-directory mods-directory))
+        (let ((next (game-step game input (/ 1f0 30))))
+          (r22-mark-stage :requests)
+          (perform-requests next directory :mods-directory mods-directory)))
       #'game-frame :latest t :stop-p (lambda (game) (not (eq (game-mode game) :explore)))))
 
 #+ecl
@@ -215,7 +244,7 @@
 (in-package :leaf-mobile)
 #+ecl
 (defstruct r17-owner
-  start sync pipeline (sequence 0) (received -1) (last-ready 0) (stall-reported nil) (disabled nil))
+  start sync pipeline (sequence 0) (received -1) (last-ready 0) last-frame (stall-reported nil) (disabled nil))
 #+ecl
 (defun r17-owner-stop (owner shell)
   (let ((p (r17-owner-pipeline owner)))
@@ -248,6 +277,7 @@
               (setf (r17-owner-pipeline owner) pipeline
                     (r17-owner-sequence owner) 0 (r17-owner-received owner) -1
                     (r17-owner-last-ready owner) (get-internal-real-time)
+                    (r17-owner-last-frame owner) nil
                     (r17-owner-stall-reported owner) nil *phone-parallel-active* t)
               (setf (r17-owner-disabled owner) t *phone-parallel-active* nil)))
       (error (e)
@@ -276,6 +306,7 @@
             (declare (ignore state))
             (setf (r17-owner-received owner) sequence
                   (r17-owner-last-ready owner) (get-internal-real-time)
+                  (r17-owner-last-frame owner) frame
                   (r17-owner-stall-reported owner) nil)
             (setf *phone-step-ms* (phone-smooth *phone-step-ms* (/ (* 1000f0 step-ticks) internal-time-units-per-second))
                   *phone-view-ms* (phone-smooth *phone-view-ms* (/ (* 1000f0 view-ticks) internal-time-units-per-second)))
@@ -289,9 +320,130 @@
   (when (and (r17-owner-pipeline owner) (not (r17-owner-stall-reported owner))
              (> (- now (r17-owner-last-ready owner)) (* 2 internal-time-units-per-second)))
     (setf (r17-owner-stall-reported owner) t)
-    (multiple-value-bind (state sequence) (tanuki::r17-pipeline-state (r17-owner-pipeline owner))
+    (multiple-value-bind (state sequence phase) (tanuki::r17-pipeline-state (r17-owner-pipeline owner))
       (declare (ignore state))
-      (let ((detail (format nil "Scene ~D / sim ~D / input ~D"
-                          (r17-owner-received owner) sequence (r17-owner-sequence owner))))
-        (ignore-errors (startup-log (concatenate 'string "R20 slow scene: " detail)))
-        (when *surface* (ignore-errors (show-boot-progress 1f0 "Streaming the world" detail)))))))
+      (let ((detail (format nil "Scene ~D / sim ~D / ~A / input ~D"
+                          (r17-owner-received owner) sequence phase (r17-owner-sequence owner))))
+        (ignore-errors (startup-log (concatenate 'string "R22 stalled lane: " detail)))
+        (when *surface*
+          (ignore-errors
+            (let ((last (r17-owner-last-frame owner)))
+              (if last
+                  (present-mobile-frame
+                   (frame-with last :ui (append (frame-ui last)
+                       (list (ui-round 320 48 640 70 8 (v4 .12 .09 .16 .92))
+                             (ui-text 340 62 1.5 "Simulation paused" (v4 1 .90 .72 1))
+                             (ui-text 340 89 1.15 detail (v4 1 .90 .72 1))))))
+                  (show-boot-progress 1f0 "Waiting for simulation" detail)))))))))
+
+(in-package :tanuki)
+;;;; R22: disk serialization is not part of an exploration tick.
+#+ecl
+(defstruct r22-save-service
+  directory
+  (lock (mp:make-lock :name "Leaf autosave"))
+  (changed (mp:make-condition-variable))
+  pending busy result worker closing finished (phase :idle))
+#+ecl
+(defvar *r22-save-service* nil)
+
+#+ecl
+(defun r22-save-worker (service)
+  ;; Immutable game snapshots are safe to share. Writer-owned query indexes
+  ;; must never share mutable weak hash tables with simulation/scene workers.
+  (let ((*r16-snapshot-index* (make-hash-table :test #'eq))
+        (*r16-snapshot-kinds* (make-hash-table :test #'eq))
+        (*world-query-cache* nil))
+    (loop
+      (let ((job (mp:with-lock ((r22-save-service-lock service))
+                   (loop until (or (r22-save-service-pending service) (r22-save-service-closing service))
+                         do (mp:condition-variable-wait (r22-save-service-changed service)
+                                                        (r22-save-service-lock service)))
+                   (when (and (r22-save-service-closing service) (null (r22-save-service-pending service)))
+                     (setf (r22-save-service-finished service) t)
+                     (return-from r22-save-worker nil))
+                   (prog1 (r22-save-service-pending service)
+                     (setf (r22-save-service-pending service) nil
+                           (r22-save-service-busy service) t
+                           (r22-save-service-phase service) :snapshot)))))
+        (destructuring-bind (game stamp) job
+          (clrhash *r16-snapshot-index*)
+          (clrhash *r16-snapshot-kinds*)
+          (let ((result
+                  (handler-case
+                      (let* ((data (snapshot-game game :stamp stamp))
+                             (header (getf (cddr data) :header)))
+                        (mp:with-lock ((r22-save-service-lock service))
+                          (setf (r22-save-service-phase service) :encode-text))
+                        (let ((text (write-text data)))
+                          (mp:with-lock ((r22-save-service-lock service))
+                            (setf (r22-save-service-phase service) :write-file))
+                          (write-text-file (slot-path (r22-save-service-directory service) :auto) text))
+                        (list :ok header))
+                    (error (e) (list :error (princ-to-string e))))))
+            (mp:with-lock ((r22-save-service-lock service))
+              (setf (r22-save-service-result service) result
+                    (r22-save-service-busy service) nil
+                    (r22-save-service-phase service) :idle))))))))
+
+#+ecl
+(defun r22-ensure-save-service (directory)
+  (or *r22-save-service*
+      (let ((service (make-r22-save-service :directory directory)))
+        (setf (r22-save-service-worker service)
+              (mp:process-run-function "Leaf autosave writer" (lambda () (r22-save-worker service))))
+        (setf *r22-save-service* service))))
+
+#+ecl
+(defun r22-queue-autosave (service game stamp)
+  (mp:with-lock ((r22-save-service-lock service))
+    ;; Pending work is replaceable, but an in-progress atomic write is not.
+    (setf (r22-save-service-pending service) (list game stamp))
+    (mp:condition-variable-broadcast (r22-save-service-changed service)))
+  game)
+
+#+ecl
+(defun r22-save-busy-p (service)
+  (mp:with-lock ((r22-save-service-lock service))
+    (or (r22-save-service-busy service) (r22-save-service-pending service))))
+
+#+ecl
+(defun r22-save-result (game service)
+  (let ((result (mp:with-lock ((r22-save-service-lock service))
+                  (prog1 (r22-save-service-result service)
+                    (setf (r22-save-service-result service) nil)))))
+    (case (car result)
+      (:ok (game-say (game-with game :slots
+                       (acons :auto (second result) (remove :auto (game-slots game) :key #'car)))
+                     "Autosaved." 2f0))
+      (:error (game-say game (format nil "Autosave failed: ~A" (second result)) 6f0))
+      (otherwise game))))
+
+#+ecl
+(defun r22-shutdown-save-service ()
+  ;; Only the application shutdown path waits for a save; ordinary frames do
+  ;; not. Preserve the last atomically completed file even if disk is stuck.
+  (let ((service *r22-save-service*))
+    (when service
+      (mp:with-lock ((r22-save-service-lock service))
+        (setf (r22-save-service-closing service) t)
+        (mp:condition-variable-broadcast (r22-save-service-changed service)))
+      (loop repeat 200
+            until (mp:with-lock ((r22-save-service-lock service)) (r22-save-service-finished service))
+            do (sleep .01))
+      (when (mp:with-lock ((r22-save-service-lock service)) (r22-save-service-finished service))
+        (mp:process-join (r22-save-service-worker service))
+        (setf *r22-save-service* nil)))))
+
+#+ecl
+(defun perform-requests (g directory &key (stamp (get-universal-time)) mods-directory)
+  (let ((g (if *r22-save-service* (r22-save-result g *r22-save-service*) g)))
+    (if (null (game-outbox g)) g
+        (fold (lambda (game request)
+                (cond ((and (equal request '(:save :auto)) (not (side-trip-p game)))
+                       (r22-queue-autosave (r22-ensure-save-service directory) game stamp))
+                      ((and (equal request '(:load :auto)) *r22-save-service*
+                            (r22-save-busy-p *r22-save-service*))
+                       (game-say game "Autosave still writing. Try again in a moment." 3f0))
+                      (t (perform-request game request directory stamp mods-directory))))
+              (game-with g :outbox nil) (reverse (game-outbox g))))))
