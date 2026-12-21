@@ -289,3 +289,46 @@ const Mesh *leaf_unit_mesh_cached(const char *key) {
 void leaf_unit_mesh_cache_destroy(void) {
     for(unsigned i=0;i<LEAF_UNIT_COUNT;i++)mesh_free(&unit_mesh_cache[i]);
 }
+
+bool leaf_limb_placement(Vec3 from,Vec3 to,float radius,float radius_end,bool muscle,LeafLimbPlacement *out){
+    if(!out||!isfinite(radius)||!isfinite(radius_end)||radius<=0||radius_end<=0)return false;
+    Vec3 a=from,b=to;
+    if(radius<radius_end){a=to;b=from;}
+    float hi=fmaxf(radius,radius_end),lo=fminf(radius,radius_end);
+    Vec3 d=vsub(b,a);
+    float length=vlen(d);
+    if(!isfinite(length)||length<.0001f)return false;
+    LeafLimbChoice choice;
+    if(!leaf_limb_choice(lo/hi,1,muscle,&choice))return false;
+    float family=choice.end_radius,r=(hi+lo)/(1+family);
+    if(!leaf_limb_choice(lo/hi,1+family+length/r,muscle,&choice))return false;
+    float span=choice.aspect-1-family;
+    float s=span<.05f?r:length/span;
+    Vec3 y=vmul(d,1/length);
+    Vec3 x=vunit(vcross(fabsf(y.z)>.9f?V3(1,0,0):V3(0,0,1),y));
+    Vec3 z=vcross(x,y);
+    *out=(LeafLimbPlacement){choice,vsub(a,vmul(y,s)),x,y,z,V3(r,s,r)};
+    return true;
+}
+bool leaf_append_joint_limb(Mesh *mesh,ModelRoot root,Vec3 from,Vec3 to,
+                            float radius,float radius_end,bool muscle,Color color){
+    LeafLimbPlacement p;
+    if(!mesh||!leaf_limb_placement(from,to,radius,radius_end,muscle,&p))return false;
+    char key[64];
+    const Mesh *src=leaf_unit_mesh_cached(leaf_unit_name(p.choice.index,key));
+    if(!src)return false;
+    size_t first=mesh->count;
+    if(!mesh_append_vertices(mesh,src->v,src->count))return false;
+    for(size_t i=first;i<mesh->count;i++){
+        Vertex *v=&mesh->v[i];
+        Vec3 q=v->position,n=v->normal;
+        q=vadd(p.origin,vadd(vmul(p.x,q.x*p.scale.x),
+                   vadd(vmul(p.y,q.y*p.scale.y),vmul(p.z,q.z*p.scale.z))));
+        n=vadd(vmul(p.x,n.x/p.scale.x),vadd(vmul(p.y,n.y/p.scale.y),
+                   vmul(p.z,n.z/p.scale.z)));
+        v->position=model_point(root,q);
+        v->normal=vunit(rotate_y(n,root.yaw));
+        v->color=color;
+    }
+    return true;
+}

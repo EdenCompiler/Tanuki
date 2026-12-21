@@ -29,4 +29,13 @@ void leaf_unit_mesh_cache_destroy(void);
    aspect is full end-to-end length in thick-base radii. */
 typedef struct { unsigned index;float aspect,end_radius; } LeafLimbChoice;
 bool leaf_limb_choice(float ratio,float aspect,bool muscle,LeafLimbChoice *out);
+/* Rounded end centres match the original articulated model DSL.
+   The same cached primitive may be scaled in the longitudinal direction. */
+typedef struct {
+    LeafLimbChoice choice;
+    Vec3 origin, x, y, z, scale;
+} LeafLimbPlacement;
+bool leaf_limb_placement(Vec3 from,Vec3 to,float radius,float radius_end,bool muscle,LeafLimbPlacement *out);
+bool leaf_append_joint_limb(Mesh *mesh,ModelRoot root,Vec3 from,Vec3 to,
+                            float radius,float radius_end,bool muscle,Color color);
 #endif

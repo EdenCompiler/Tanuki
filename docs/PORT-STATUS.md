@@ -1217,3 +1217,18 @@ spell DSLs are retained, so Space remains text while typing.
 The optional pilgrimage's Bloom/Mend prepared-slot lessons are now
 taught at rank two, rather than the living world's rank three.
 The source-state helpers are renderer-independent in hud_state.c.
+
+
+## v0.101 — Named folk and source geometry
+- Leaf exposes rounded joint-centre limb placement using the original
+  nearest catalogue family and aspect, inverse-scale normals and cached
+  meshes. Seven matrices from the unchanged Lisp implementation verify
+  spout, tail, trunk and reversed radius order.
+- Bunbuku uses the source's kettle, cream belly, flat torus handle, domed
+  lid, drop knob, connected spout, dark paw and face anatomy. An open lid
+  reveals the source tapered closing-parenthesis glyph shape.
+- Ume's parent-child trunk, face, independent asymmetrical branches, pink
+  crown and drifting almond petals are now derived from the actual
+  source recipe. Both named opening NPCs have their source scale and yaw.
+- Art remains procedural native C; exact renderer, minor shader sway, all
+  other creature appearances and Windows runtime remain open.

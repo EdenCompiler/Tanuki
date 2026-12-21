@@ -1134,117 +1134,106 @@ static void folk_dome(Mesh *m, ModelRoot r, Vec3 origin, Vec3 size, float pitch,
         memcpy(prev,ring,sizeof prev);
     }
 }
-void model_bunbuku(Mesh *m, ModelRoot r, float time, float talk, float ajar) {
-    if (!ready && !hero_models_init()) return;
-    size_t first=m->count;
-    Color iron = RGB(.28f,.27f,.32f), lid = RGB(.34f,.33f,.38f);
-    Color soot = RGB(.15f,.11f,.11f), chest = RGB(.92f,.84f,.70f);
-    float breath = .02f*sinf(time*1.8f), nod = .1f + .12f*talk*sinf(time*9);
-    float blink = fmaxf(.008f,.070f - 1.8f*fmaxf(0,sinf(time*.9f)-.96f));
-    size_t metal_start=m->count;
-    model_ellipsoid(m,r,V3(0,.82f+breath,0),V3(1,.84f,1),28,iron);
-    LeafSurface kettle=*leaf_surface_preset("fur");
-    kettle.roughness=.96f;kettle.metalness=.04f;kettle.smooth=.25f;
-    mesh_surface_range(m,metal_start,&kettle,false);
-    instance(m,&rig_egg,r,V3(0,.74f,.45f),V3(.60f,.56f,.55f),0,0,0,chest);
-    size_t band_start=m->count;
-    folk_loop(m,r,V3(0,.92f,0),V3(1,0,1),0,.027f,gold);
-    LeafSurface gilding=*leaf_surface_preset("gold");gilding.emission=.25f;
-    mesh_surface_range(m,band_start,&gilding,false);
-    mesh_retain_color(m,band_start,1.f);
-    folk_dome(m,r,V3(0,1.50f+.5f*ajar,0),V3(.64f,.26f,.64f),-.35f*ajar,lid);
-    folk_loop(m,r,V3(0,1.51f+.5f*ajar,0),V3(.64f,0,.64f),0,.028f,iron);
-    instance(m,&rig_egg,r,V3(0,1.74f+.5f*ajar,0),V3(.09f,.09f,.09f),0,0,0,gold);
-    if (ajar>.05f) {
-        ModelRoot glyph = {model_point(r,V3(0,1.9f+1.2f*ajar,0)),r.yaw+.4f*time,r.scale};
-        size_t glyph_start=m->count;
-        Vec3 a = V3(0,-.28f,0);
-        for (int i=1;i<=12;++i) {
-            float t = (float)i/12;
-            Vec3 b = V3(.19f*sinf(LEAF_PI*t),-.28f+.56f*t,0);
-            model_bone(m,glyph,a,b,.025f,.025f,RGB(1,.95f,.60f)); a=b;
-        }
-        LeafSurface gleam=*leaf_surface_preset("glow");gleam.emission=.9f;
-        mesh_surface_range(m,glyph_start,&gleam,false);
-    }
-    Vec3 head = V3(0,1.18f,.62f);
-    instance(m,&rig_egg,r,head,V3(.46f,.40f,.42f),nod,0,0,RGB(.52f,.40f,.30f));
-    instance(m,&rig_egg,r,pivot(V3(0,-.08f,.33f),head,nod),V3(.21f,.28f,.17f),
-             nod+LEAF_PI*.5f,0,0,RGB(.93f,.88f,.80f));
-    instance(m,&rig_egg,r,pivot(V3(0,0,.58f),head,nod),V3(.065f,.055f,.055f),nod,0,0,soot);
-    for (int s=-1;s<=1;s+=2) {
-        instance(m,&rig_egg,r,pivot(V3(s*.19f,.08f,.30f),head,nod),
-                 V3(.13f,.09f,.10f),nod,0,s*.5f,soot);
-        size_t eye_start=m->count;
-        instance(m,&rig_egg,r,pivot(V3(s*.19f,.09f,.38f),head,nod),
-                 V3(.045f,blink,.030f),nod,0,0,chest);
-        LeafSurface eye_mat=*leaf_surface_preset("glow");eye_mat.emission=.30f;
-        mesh_surface_range(m,eye_start,&eye_mat,false);
-        instance(m,&rig_egg,r,pivot(V3(s*.19f,.22f,.34f),head,nod),
-                 V3(.10f,.022f,.03f),nod,0,-s*.3f,RGB(.85f,.85f,.85f));
-        instance(m,&poko_ear,r,pivot(V3(s*.29f,.33f,-.06f),head,nod),
-                 V3(.12f,.13f,.14f),nod,0,-s*.25f,RGB(1,1,1));
-        instance(m,&poko_paw,r,V3(s*.45f,.14f,.50f),V3(.18f,.22f,.14f),1.3f,0,0,RGB(.83f,.82f,.86f));
-        instance(m,&poko_paw,r,V3(s*.45f,.14f,-.45f),V3(.18f,.22f,.14f),1.3f,0,0,RGB(.83f,.82f,.86f));
-    }
-    Vec3 base = V3(.80f,.86f,.05f), curve = V3(1.05f,1.00f,.05f), tip = V3(1.20f,1.26f,.05f);
-    bone(m,r,base,curve,.17f,.12f,iron); bone(m,r,curve,tip,.12f,.09f,iron);
-    Vec3 lips = vadd(tip,V3(.008f,.007f,0));
-    instance(m,&rig_egg,r,lips,V3(.08f,.029f,.075f),0,0,-.40f,lid);
-    instance(m,&rig_egg,r,vadd(lips,V3(.004f,.016f,0)),V3(.061f,.021f,.060f),
-             0,0,-.40f,RGB(.10f,.09f,.12f));
-    folk_loop(m,r,V3(-.96f,1,0),V3(.44f,.44f,0),2,.070f,RGB(.22f,.21f,.26f));
-    float wag = .10f*sinf(time*1.7f);
-    Vec3 joint = V3(wag,.62f,-1.2f);
-    bone(m,r,V3(0,.55f,-.86f),joint,.20f,.19f,RGB(.52f,.40f,.30f));
-    bone(m,r,joint,V3(wag*2,.78f,-1.50f),.19f,.07f,soot);
-    /* Original folk remain mostly colored during the pilgrimage. */
-    for(size_t i=first;i<m->count;i++)if(m->v[i].art[0]<179)m->v[i].art[0]=179;
+/* Original creatures.lisp parts: transform the node, never its scale,
+ * before attaching a child. Retention = 1 - source corruptible. */
+typedef struct { Vec3 at; Quat rotation; } FolkJoint;
+static Vec3 folk_rotate(Quat q,Vec3 p){
+    Vec3 u=V3(q.x,q.y,q.z),t=vmul(vcross(u,p),2);
+    return vadd(p,vadd(vmul(t,q.w),vcross(u,t)));
 }
-void model_ume(Mesh *m, ModelRoot r, float time, float talk) {
-    if (!ready && !hero_models_init()) return;
-    size_t first=m->count;
-    const Color bark = RGB(.38f,.26f,.22f);
-    float sway = .04f*sinf(time*1.1f), nod = .1f*talk*sinf(time*8);
-    Vec3 base = V3(0,0,0);
-#define STEM(P) attached((P),base,sway,sway*.5f)
-    bone(m,r,STEM(V3(0,.05f,0)),STEM(V3(0,1.05f,0)),.42f,.39f,bark);
-    bone(m,r,STEM(V3(0,1.05f,0)),STEM(V3(0,2.1f,0)),.39f,.30f,bark);
-    Vec3 face = STEM(V3(0,1.55f,.34f));
-    for (int s=-1;s<=1;s+=2) {
-        size_t eye_start=m->count;
-        instance(m,&rig_egg,r,pivot(V3(s*.14f,.10f,.05f),face,nod),
-                 V3(.07f,.05f,.04f),nod,0,0,cream);
-        LeafSurface eye_mat=*leaf_surface_preset("glow");eye_mat.emission=.58f;
-        mesh_surface_range(m,eye_start,&eye_mat,false);
-        Vec3 shoulder = STEM(V3(s*.34f,1.5f,0)), elbow = STEM(V3(s*.77f,1.79f,.03f));
-        Vec3 finger = STEM(V3(s*.96f,2.11f,.02f));
-        bone(m,r,shoulder,elbow,.10f,.075f,bark);
-        bone(m,r,elbow,finger,.075f,.035f,bark);
-    }
-    instance(m,&rig_egg,r,pivot(V3(0,-.04f,.08f),face,nod),
-             V3(.055f,.10f,.06f),nod,0,0,RGB(.30f,.20f,.17f));
-    instance(m,&rig_egg,r,pivot(V3(0,-.20f,.04f),face,nod),
-             V3(.14f,.025f,.03f),nod,0,0,RGB(.20f,.12f,.10f));
-    size_t bloom_start=m->count;
-    model_ellipsoid(m,r,STEM(V3(0,2.55f,0)),V3(.62f,.46f,.62f),20,RGB(.914f,.545f,.694f));
-    model_ellipsoid(m,r,STEM(V3(.55f,2.20f,.10f)),V3(.40f,.32f,.40f),18,RGB(.949f,.655f,.765f));
-    model_ellipsoid(m,r,STEM(V3(-.55f,2.25f,-.10f)),V3(.42f,.34f,.43f),18,RGB(.972f,.757f,.839f));
-    LeafSurface blossom=*leaf_surface_preset("cloth");blossom.emission=.16f;
-    mesh_surface_range(m,bloom_start,&blossom,false);
-    size_t petal_start=m->count;
-    for (int i=0;i<3;++i) {
-        float phase = time*(.8f+i*.1f)+i*2.1f;
-        instance(m,&rig_egg,r,V3((1.4f+.1f*i)*cosf(phase),1.6f+.6f*sinf(time*1.3f+i),
-                                (1.4f+.1f*i)*sinf(phase)),
-                 V3(.036f,.018f,.059f),time*1.7f,time*2.3f,0,RGB(1,.839f,.894f));
-    }
-    LeafSurface petal=*leaf_surface_preset("glow");petal.emission=.5f;
-    mesh_surface_range(m,petal_start,&petal,false);
-    mesh_retain_color(m,petal_start,1.f);
-    for(size_t i=first;i<m->count;i++)if(m->v[i].art[0]<179)m->v[i].art[0]=179;
-#undef STEM
+static FolkJoint folk_joint(FolkJoint parent,Vec3 at,Vec3 turn){
+    Quat q=qmul(quat_axis(V3(0,1,0),turn.y),qmul(quat_axis(V3(1,0,0),turn.x),quat_axis(V3(0,0,1),turn.z)));
+    return (FolkJoint){vadd(parent.at,folk_rotate(parent.rotation,at)),qmul(parent.rotation,q)};
 }
+static void folk_part(Mesh *m,ModelRoot r,FolkJoint parent,const Mesh *src,
+                      Vec3 at,Vec3 turn,Vec3 size,Color color,const char *surface,float emit,float retain){
+    if(!src)return;
+    FolkJoint j=folk_joint(parent,at,turn);
+    size_t first=m->count;
+    mesh_append_pose(m,src,(Transform){model_point(r,j.at),vmul(size,r.scale),
+                     qmul(quat_axis(V3(0,1,0),r.yaw),j.rotation)},color);
+    LeafSurface mat=*leaf_surface_preset(surface);mat.emission=clampf(emit,0,1);
+    mesh_surface_range(m,first,&mat,false);mesh_retain_color(m,first,retain);
+}
+static void folk_limb(Mesh *m,ModelRoot r,Vec3 a,Vec3 b,float ra,float rb,bool muscle,Color color,const char *surface,float retain){
+    size_t first=m->count;
+    if(!leaf_append_joint_limb(m,r,a,b,ra,rb,muscle,color))bone(m,r,a,b,ra,rb,color);
+    LeafSurface mat=*leaf_surface_preset(surface);
+    mesh_surface_range(m,first,&mat,false);mesh_retain_color(m,first,retain);
+}
+static Vec3 folk_point(FolkJoint j,Vec3 p){return vadd(j.at,folk_rotate(j.rotation,p));}
+static const FolkJoint folk_identity={{0,0,0},{0,0,0,1}};
+#define PART(NAME,J,AT,TURN,SIZE,COLOR,SURFACE,EMIT,RETAIN) \
+    folk_part(m,r,J,leaf_unit_mesh_cached(NAME),AT,TURN,SIZE,COLOR,SURFACE,EMIT,RETAIN)
+#define ZERO V3(0,0,0)
+void model_bunbuku(Mesh *m,ModelRoot r,float time,float talk,float ajar){
+    const Color iron=RGB(.28f,.27f,.32f),lid=RGB(.34f,.33f,.38f),
+        fur=RGB(.52f,.40f,.30f),dark=RGB(.15f,.11f,.11f),cream=RGB(.92f,.84f,.70f);
+    float breath=.02f*sinf(time*1.8f),nod=.1f+.12f*talk*sinf(time*9);
+    float eye_h=fmaxf(.008f,.07f-18*fmaxf(0,sinf(time*.9f)-.96f));
+    FolkJoint base=folk_identity;
+    PART("sphere",base,V3(0,.82f+breath,0),ZERO,V3(1,.84f,1),iron,"fur",0,.7f);
+    PART("egg",base,V3(0,.74f,.45f),ZERO,V3(.60f,.56f,.55f),cream,"fur",0,.7f);
+    PART("ring",base,V3(0,.92f,0),ZERO,V3(1,1,1),gold,"gold",.3f,1);
+    PART("dome",base,V3(0,1.50f+.5f*ajar,0),V3(-.35f*ajar,0,0),V3(.64f,.26f,.64f),lid,"fur",0,.7f);
+    PART("drop",base,V3(0,1.74f+.5f*ajar,0),ZERO,V3(.09f,.09f,.09f),gold,"fur",0,.7f);
+    if(ajar>.05f){
+        ModelRoot mark={model_point(r,V3(0,1.9f+1.2f*ajar,0)),r.yaw+.4f*time,.4f*r.scale};
+        Vec3 pts[33];float radii[33];
+        for(int i=0;i<=32;i++){float u=i/32.f,y=2*u-1;pts[i]=model_point(mark,V3(.60f*(1-y*y)-.30f,y,0));radii[i]=(.035f+.105f*sinf(LEAF_PI*u))*mark.scale;}
+        size_t first=m->count;
+        mesh_sweep(m,pts,radii,33,12,RGB(1,.95f,.6f));
+        LeafSurface glow=*leaf_surface_preset("glow");glow.emission=1;mesh_surface_range(m,first,&glow,false);mesh_retain_color(m,first,1);
+    }
+    FolkJoint head=folk_joint(base,V3(0,1.18f,.62f),V3(nod,0,0));
+    PART("sphere",head,ZERO,ZERO,V3(.46f,.40f,.42f),fur,"fur",0,.75f);
+    PART("egg",head,V3(0,-.08f,.33f),V3(LEAF_PI/2,0,0),V3(.21f,.28f,.17f),RGB(.93f,.88f,.80f),"fur",0,.75f);
+    PART("egg",head,V3(0,0,.58f),ZERO,V3(.065f,.055f,.055f),dark,"fur",0,.75f);
+    for(int side=-1;side<=1;side+=2){
+        PART("sphere",head,V3(side*.19f,.08f,.30f),V3(0,0,side*.5f),V3(.13f,.09f,.10f),dark,"fur",0,.75f);
+        PART("sphere",head,V3(side*.19f,.09f,.38f),ZERO,V3(.045f,eye_h,.03f),cream,"fur",.6f,1);
+        PART("sphere",head,V3(side*.19f,.22f,.34f),V3(0,0,-side*.3f),V3(.10f,.022f,.03f),RGB(.85f,.85f,.85f),"fur",0,.75f);
+        PART("ear",head,V3(side*.29f,.33f,-.06f),V3(0,0,-side*.25f),V3(.12f,.13f,.07f),dark,"fur",0,.75f);
+        const Mesh *paw=game_sculpt_mesh(SC_PAW,true);
+        for(int i=0;i<2;i++)folk_part(m,r,base,paw,V3(side*.45f,.14f,i?-.45f:.5f),ZERO,V3(.18f,.26f,.14f),RGB(.12f,.095f,.095f),"fur",0,.75f);
+    }
+    folk_limb(m,r,V3(.80f,.86f,.05f),V3(1.05f,1,.05f),.17f,.12f,true,iron,"fur",.7f);
+    folk_limb(m,r,V3(1.05f,1,.05f),V3(1.20f,1.26f,.05f),.12f,.09f,true,iron,"fur",.7f);
+    PART("torus",base,V3(-.96f,1,0),V3(0,0,LEAF_PI/2),V3(.44f,.14f,.44f),RGB(.22f,.21f,.26f),"fur",0,.7f);
+    folk_limb(m,r,V3(0,.55f,-.86f),V3(0,.62f,-1.2f),.20f,.19f,false,fur,"fur",.75f);
+    folk_limb(m,r,V3(0,.62f,-1.2f),V3(0,.78f,-1.5f),.19f,.07f,false,dark,"fur",.75f);
+}
+void model_ume(Mesh *m,ModelRoot r,float time,float talk){
+    Color bark=RGB(.38f,.26f,.22f),cream=RGB(.92f,.84f,.70f);
+    float sway=.04f*sinf(time*1.1f),nod=.1f*talk*sinf(time*8);
+    FolkJoint trunk=folk_joint(folk_identity,ZERO,V3(sway,0,.5f*sway));
+    Vec3 a=folk_point(trunk,V3(0,.05f,0)),b=folk_point(trunk,V3(0,1.05f,0)),c=folk_point(trunk,V3(0,2.1f,0));
+    folk_limb(m,r,a,b,.42f,.39f,true,bark,"cloth",.7f);
+    folk_limb(m,r,b,c,.39f,.30f,true,bark,"cloth",.7f);
+    FolkJoint face=folk_joint(trunk,V3(0,1.55f,.34f),V3(nod,0,0));
+    for(int side=-1;side<=1;side+=2){
+        PART("sphere",face,V3(side*.14f,.1f,.05f),ZERO,V3(.07f,.05f,.04f),cream,"cloth",1,1);
+        FolkJoint shoulder=folk_joint(trunk,V3(side*.34f,side>0?1.5f:1.45f,0),V3(0,0,-side));
+        FolkJoint elbow=folk_joint(shoulder,V3(0,side>0?.55f:.5f,0),V3(0,0,side*.5f));
+        FolkJoint hand=folk_joint(elbow,V3(0,side>0?.38f:.36f,0),ZERO);
+        folk_limb(m,r,shoulder.at,elbow.at,.10f,.075f,true,bark,"cloth",.7f);
+        folk_limb(m,r,elbow.at,hand.at,.075f,.035f,true,bark,"cloth",.7f);
+    }
+    PART("egg",face,V3(0,-.04f,.08f),ZERO,V3(.055f,.10f,.06f),RGB(.30f,.20f,.17f),"cloth",0,.7f);
+    PART("sphere",face,V3(0,-.20f,.04f),ZERO,V3(.14f,.025f,.03f),RGB(.2f,.12f,.1f),"cloth",0,.7f);
+    PART("sphere",trunk,V3(0,2.55f,0),ZERO,V3(.62f,.46f,.62f),RGB(233/255.f,139/255.f,177/255.f),"cloth",.25f,1);
+    PART("sphere",trunk,V3(.55f,2.2f,.1f),ZERO,V3(.4f,.32f,.4f),RGB(242/255.f,167/255.f,195/255.f),"cloth",.25f,1);
+    PART("sphere",trunk,V3(-.55f,2.25f,-.1f),ZERO,V3(.42f,.34f,.42f),RGB(248/255.f,193/255.f,214/255.f),"cloth",.25f,1);
+    const float radius[]={1.4f,1.2f,1.6f},speed[]={.8f,.7f,.9f},height[]={1.6f,1.9f,1.2f},
+                amp[]={.6f,.5f,.7f},yspeed[]={1.3f,1.1f,1.2f},pitch[]={1.7f,1.3f,2.1f},yaw[]={2.3f,1.9f,1.1f};
+    for(int i=0;i<3;i++){
+        float phase=i*2.1f+time*speed[i];
+        PART("leaf",folk_identity,V3(radius[i]*cosf(phase),height[i]+amp[i]*sinf(time*yspeed[i]),radius[i]*sinf(phase)),
+                V3(time*pitch[i],time*yaw[i],0),V3(.07f,.05f,.10f),RGB(1,214/255.f,228/255.f),"glow",1,1);
+    }
+}
+#undef ZERO
+#undef PART
 
 /* The original margin-creatures.lisp uses the SAME named rig for story NPCs
    and the Moon Dojo. Animation moves a whole joint, including its features. */

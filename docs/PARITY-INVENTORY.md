@@ -182,3 +182,17 @@ village and resident geometry consumes the new sculpts. Native Atelier
 evaluates pose expressions against a structural recipe and uses tangent
 limbs generated with the ported shape catalogue. Full original model
 art/pose variants, material atlas and GPU instanced batching remain open.
+
+
+## 0.101 named folk and articulated source limbs
+
+Ported the actual Bunbuku and Ume creature DSL recipes: cached sphere, egg,
+dome, torus, drop, leaf and sculpted paw meshes, source colors, joint
+hierarchy, full-scale opening roots and authored yaw. Source rounded limb
+placement now exists in Leaf/shapes as a reusable engine operation rather
+than approximating curved joints as independent tapered tubes. Seven
+original Lisp matrices (spout, tail, trunk and a flipped taper) match
+native matrix components within 0.000002. Blink height is clamped positive
+to avoid degenerate/inverted geometry; source shader sway and glow material
+are still approximated by the native renderer. Other character models
+and the complete visual catalogue remain to be matched.

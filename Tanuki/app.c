@@ -2945,10 +2945,10 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             elder.y = terrain_height(g->terrain, elder.x, elder.z);
         }
         if (xzdist(focus, elder) < render_range * .75f)
-            model_bunbuku(m, (ModelRoot){elder, talking ? actor_bearing(elder,g->hero.body.pos,-.65f) : -.65f, .79f}, g->time,
+            model_bunbuku(m, (ModelRoot){elder, atan2f(-elder.x,8.f-elder.z), 1.f}, g->time,
                           talking && xzdist(g->hero.body.pos, elder) < 5 ? 1 : 0, 0);
         if (xzdist(focus, ume) < render_range * .75f)
-            model_ume(m, (ModelRoot){ume, talking ? actor_bearing(ume,g->hero.body.pos,.72f) : .72f, .86f}, g->time,
+            model_ume(m, (ModelRoot){ume, atan2f(-ume.x,8.f-ume.z), 1.f}, g->time,
                       talking && xzdist(g->hero.body.pos, ume) < 5 ? 1 : 0);
         static const Vec3 margins[] = {{-142, 0, -30}, {146, 0, 28}, {-30, 0, 150}, {-100, 0, 100}};
         for (int i = 0; i < 4; ++i) {
