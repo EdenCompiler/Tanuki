@@ -29,9 +29,10 @@
          (mods (uiop:ensure-directory-pathname (under "mods/" root)))
          (files (append (mapcar (lambda (p) (cons (file-namestring p) p)) code)
                         (append (mapcar (lambda (name) (cons name (merge-pathnames (concatenate 'string "mobile/" name) root)))
-                                      '("low-memory.lisp" "performance-r14.lisp" "performance-r15.lisp" "performance-r16.lisp" "streaming.lisp" "fast-shaders.lisp" "geometry-budget.lisp" "simulation-budget.lisp" "frame-meter.lisp" "parallel-runtime.lisp" "responsive-loop.lisp" "ui-cache.lisp" "packed-submit.lisp" "passive-render.lisp" "renderer-budget.lisp" "performance-r13.lisp" "load-native-r12.lisp" "native-r12-symbols.sexp" "mod-import.lisp" "mods-ui.lisp"))
+                                      '("low-memory.lisp" "performance-r14.lisp" "performance-r15.lisp" "performance-r16.lisp" "streaming.lisp" "fast-shaders.lisp" "geometry-budget.lisp" "simulation-budget.lisp" "frame-meter.lisp" "parallel-runtime.lisp" "responsive-loop.lisp" "ui-cache.lisp" "packed-submit.lisp" "passive-render.lisp" "renderer-budget.lisp" "performance-r13.lisp" "load-native-r12.lisp" "native-r12-symbols.sexp" "mod-import.lisp" "mods-ui.lisp" "title-preview.lisp"))
                                  (list
                               (cons "portable-mods.lisp" (merge-pathnames "tanuki/modding/portable.lisp" root))
+                              (cons "title-preview.rgba" (merge-pathnames "assets/title-preview.rgba" root))
                               (cons "manifest.sexp" (merge-pathnames "manifest.sexp" (uiop:ensure-directory-pathname precompiled)))
                               (cons "valley.bin" (merge-pathnames "valley.bin" (uiop:ensure-directory-pathname precompiled)))
                               (cons "albedo.bin" (merge-pathnames "albedo.bin" (uiop:ensure-directory-pathname precompiled)))))

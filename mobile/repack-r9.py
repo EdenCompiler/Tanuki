@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reuse the stock, verified R9 native runtime and compiled game data.
 
-Rebuilds a standalone unsigned APK with the R25 Lisp policy. Sign and verify
+Rebuilds a standalone unsigned APK with the R26 Lisp policy. Sign and verify
 the result with Android apksigner before installing. The game remains Lisp.
 """
 from pathlib import Path
@@ -20,11 +20,11 @@ src, dst = args.base_apk, args.output_apk
 if args.resource_apk is None and 'android:icon' in (root / "mobile/AndroidManifest.xml").read_text():
     parser.error("The manifest declares an icon. Compile/link mobile/res with AAPT2 and pass --resource-apk.")
 
-def manifest_r25(data):
+def manifest_r26(data):
     for old, new in [
         ("org.leaf.tanuki.compat", "org.leaf.tanuki.r13app"),
         ("Tanuki - Compatibility", "Tanuki - Mobile Engine"),
-        ("0.9-mobile-alpha", "2.5-mobile-alpha"),
+        ("0.9-mobile-alpha", "2.6-mobile-alpha"),
     ]:
         old, new = old.encode("utf-16le"), new.encode("utf-16le")
         assert len(old) == len(new) and data.count(old) == 1
@@ -44,7 +44,7 @@ def manifest_r25(data):
                 _, name, _, _, _, form, old = struct.unpack_from("<IIIHBBI", data, at)
                 if name < len(resource_ids) and resource_ids[name] == 0x0101021B:
                     assert form == 0x10 and old == 9
-                    struct.pack_into("<I", data, at + 16, 25)
+                    struct.pack_into("<I", data, at + 16, 26)
                     replaced = True
         pos += size
     assert replaced
@@ -66,14 +66,14 @@ with zipfile.ZipFile(src) as old, zipfile.ZipFile(dst, "w") as new:
             magic, count = struct.unpack_from("<II", data)
             assert magic == 0x3142464C
             extra = bytearray()
-            names += ("portable-mods.lisp", "mod-import.lisp", "mods-ui.lisp")
+            names += ("portable-mods.lisp", "mod-import.lisp", "mods-ui.lisp", "title-preview.lisp", "title-preview.rgba")
             for filename in names:
-                patch = (root / ("tanuki/modding/portable.lisp" if filename == "portable-mods.lisp" else "mobile/" + filename)).read_bytes()
+                patch = (root / ("tanuki/modding/portable.lisp" if filename == "portable-mods.lisp" else "assets/title-preview.rgba" if filename == "title-preview.rgba" else "mobile/" + filename)).read_bytes()
                 name = filename.encode("ascii")
                 extra += struct.pack("<II", len(name), len(patch)) + name + patch
             data = struct.pack("<II", magic, count + len(names)) + data[8:] + extra
         elif item.filename == "AndroidManifest.xml":
-            data = manifest_r25(data)
+            data = manifest_r26(data)
         new.writestr(item, data)
     if args.resource_apk:
         with zipfile.ZipFile(args.resource_apk) as resources:
