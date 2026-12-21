@@ -8,6 +8,7 @@
 #include "sculpts.h"
 #include "quad_anatomy.h"
 #include "woodland.h"
+#include "scenery_layout.h"
 #include "land_use.h"
 #include "water_magic.h"
 #include "../Leaf/shapes.h"
@@ -2795,13 +2796,11 @@ void model_spell_particles(Mesh *m,const Game *g,Vec3 eye,Vec3 aim,Vec3 focus,co
     }
 }
 
-static void grass_tuft(Mesh *m,Vec3 p,uint32_t seed,Color pigment,float tall) {
+static void grass_tuft_form(Mesh *m,Vec3 p,Color c,float scale,float yaw,float tall) {
     /* shapes.lisp's three bent, unequal blades, with a low-poly pillow section. */
     static const float height[]={1.f,.72f,.86f}, lean[]={.55f,.80f,.35f};
-    float scale=.70f+.9f*flora_roll(seed,3), yaw=LEAF_TAU*flora_roll(seed,9);
     float width=.42f*scale;
     float growth=.75f*scale*tall;
-    Color c=flora_tint(pigment,.30f,seed);
     p.y+=.10f;
     for(int k=0;k<3;k++) {
         float angle=yaw+2.1f*k;
@@ -2818,6 +2817,9 @@ static void grass_tuft(Mesh *m,Vec3 p,uint32_t seed,Color pigment,float tall) {
         mesh_flat(m,mid0,ridge,tip,c);
         mesh_flat(m,ridge,mid1,tip,shade(c,.96f));
     }
+}
+static void grass_tuft(Mesh *m,Vec3 p,uint32_t seed,Color pigment,float tall) {
+    grass_tuft_form(m,p,flora_tint(pigment,.30f,seed),.7f+.9f*flora_roll(seed,3),LEAF_TAU*flora_roll(seed,9),tall);
 }
 static void flower(Mesh *m,Vec3 p,uint32_t seed,float tall) {
     float scale=.70f+.9f*flora_roll(seed,3),h=.48f*scale*tall,r=.115f*scale;
@@ -2892,6 +2894,46 @@ void opening_pigments(float x, float z, float *wear, float *court) {
                    1 - smooth01(7.5f, 10.6f, hypotf(x - 23, z - 43)));
 }
 
+/* The original opening's pre-existing footpaths are real shallow roadbeds.
+   Settlement roads are still built by residents, not by this authored mesh. */
+float opening_road_rise(float x,float z){
+    if(x<-34||x>34||z<-24||z>50)return 0;
+    if(x*x+z*z<49||(x+30)*(x+30)+(z-18)*(z-18)<25||
+       (x-23)*(x-23)+(z-43)*(z-43)<49)return 0;
+    float f=opening_walk_distance(x,z)/1.75f;
+    return f>=1?0:.12f*(1-.30f*f*f)*(1-smooth01(.78f,1,f));
+}
+void model_opening_road(Mesh *m,const Terrain *t,Vec3 focus,float range){
+    if(t->seed||hypotf(focus.x,focus.z-12)>range+55)return;
+    static const int counts[]={14,5,4,5};
+    unsigned segment=0;
+    for(int i=0;i<4;i++)for(int j=1;j<counts[i];j++,segment++){
+        WalkPoint a=opening_walks[i][j-1],b=opening_walks[i][j];
+        float dx=b.x-a.x,dz=b.z-a.z,len=hypotf(dx,dz);
+        if(len<.001f)continue;
+        if(hypotf(focus.x-(a.x+b.x)*.5f,focus.z-(a.z+b.z)*.5f)>range+len)continue;
+        int steps=(int)fmaxf(2,ceilf(len/.85f));size_t first=m->count;
+        for(int k=0;k<steps;k++)for(int col=0;col<12;col++){
+            Vertex v[4];
+            for(int h=0;h<4;h++){
+                float u=(col+(h&1))/12.f,w=(k+(h>>1))/(float)steps;
+                float across=2*u-1,side=across*1.75f;
+                float x=a.x+dx*w+dz/len*side,z=a.z+dz*w-dx/len*side;
+                float rise=opening_road_rise(x,z);
+                float y=terrain_visual_height(t,x,z)+rise+
+                    ((rise>.001f&&fabsf(across)<.95f)? .014f+.00004f*segment:-.035f);
+                float shade=1-.53f*smooth01(.72f,.99f,fabsf(across));
+                v[h]=(Vertex){V3(x,y,z),V3(0,1,0),RGB(.78f*shade,.49f*shade,.21f*shade)};
+            }
+            Vec3 n=vunit(vcross(vsub(v[2].position,v[0].position),vsub(v[1].position,v[0].position)));
+            for(int h=0;h<4;h++)v[h].normal=n;
+            mesh_triangle(m,v[0],v[2],v[1]);mesh_triangle(m,v[1],v[2],v[3]);
+        }
+        LeafSurface clay={"opening earth",.85f,0,0,.08f,SURFACE_NOISE,1.5f,.14f,RGB(.48f,.32f,.17f)};
+        mesh_surface_range(m,first,&clay,false);mesh_retain_color(m,first,1);
+        mesh_architecture_pigment(m,first,LEAF_PAINT_EARTH);
+    }
+}
 static bool opening_area(float x, float z) {
     return -35 < x && x < 37 && -24 < z && z < 54;
 }
@@ -3153,6 +3195,19 @@ void model_opening_shadows(Mesh *m,const Terrain *t,Vec3 focus,float range,uint3
             ground_shadow(m,t,vadd(tea,V3(i*2.1f+.91f,0,j*1.7f+1.13f)),.19f,1.55f,azimuth,.35f,.65f);
     }
 }
+/* Authored plant placements are permitted in the original opening's
+   reserved landmark footprints. Actual world destruction still clears them. */
+static bool opening_plant_alive(const Terrain *t,float x,float z,float radius){
+    for(int i=0;i<t->scar_count;i++){
+        const LandScar *scar=&t->scars[i];
+        if(hypotf(x-scar->x,z-scar->z)<radius+scar->radius)return false;
+    }
+    return true;
+}
+static bool opening_reference_plant(const Terrain *t,WalkPoint p,float radius,float lo,float hi){
+    float y=terrain_height(t,p.x,p.z);
+    return y>=lo&&y<=hi&&opening_walk_distance(p.x,p.z)>(radius>0?3.5f:2.f);
+}
 static bool prop_circle(const Terrain *t, Vec3 p, float actor_radius, float x, float z,
                         float radius, float tall, float min_y) {
     float y = terrain_height(t, x, z);
@@ -3179,6 +3234,14 @@ bool opening_prop_blocks(const Terrain *t, Vec3 p, float radius) {
     }
     const WalkPoint *groves[] = {opening_round, opening_pine, opening_rocks};
     const int counts[] = {11, 10, 9};
+    if(!t->seed){
+        for(int group=0;group<3;group++)for(int i=0;i<counts[group];i++){
+            WalkPoint q=groves[group][i];float r=group==2?1.1f:.7f;
+            if(opening_reference_plant(t,q,r,-.8f,13)&&opening_plant_alive(t,q.x,q.z,r)&&
+               prop_circle(t,p,radius,q.x,q.z,r,group==2?1.8f:3.1f,-1.0f))return true;
+        }
+        return false;
+    }
     for (int group = 0; group < 3; ++group)
         for (int i = 0; i < counts[group]; ++i) {
             WalkPoint q = groves[group][i];
@@ -3219,11 +3282,57 @@ static void record_occluder(SceneryOccluders *o,Mesh *m,size_t first,float above
         o->boxes[o->count++]=proxy;
     }
 }
+static void reference_tree(Mesh *,ModelRoot,FloraKind,uint32_t,int);
+static void reference_boulder(Mesh *,ModelRoot,FloraKind,uint32_t,int);
+static void reference_grass(Mesh *,Vec3,FloraKind,uint32_t);
+static void opening_reference_groves(Mesh *m,const Terrain *t,Vec3 focus,float range,SceneryOccluders *o){
+    const WalkPoint *groves[]={opening_round,opening_pine,opening_rocks};
+    const int counts[]={11,10,9};
+    const FloraKind kinds[]={FLORA_ROUND,FLORA_PINE,FLORA_ROCK};
+    for(int group=0;group<3;group++){
+        uint32_t key=713+55*group;
+        for(int i=0;i<counts[group];i++){
+            WalkPoint p=groves[group][i];float radius=group==2?1.1f:.7f;
+            if(!opening_reference_plant(t,p,radius,-.8f,13))continue;
+            uint32_t salt=key++,yaw_key=group==2?salt+100:salt;
+            Vec3 origin=V3(p.x,terrain_height(t,p.x,p.z),p.z);
+            if(xzdist(focus,origin)>range||!opening_plant_alive(t,p.x,p.z,radius))continue;
+            ModelRoot root={origin,6.28f*leaf_unit(leaf_hash2(yaw_key,9)),flora_reference_scale(kinds[group],salt)};
+            size_t first=m->count;
+            if(group==2)reference_boulder(m,root,kinds[group],salt,14);
+            else reference_tree(m,root,kinds[group],salt,14);
+            mesh_retain_color(m,first,.45f);
+            record_occluder(o,m,first,group==2?origin.y-.1f:origin.y+1.1f*root.scale,group!=2);
+        }
+    }
+    for(int i=0;i<9;i++){
+        uint32_t salt=1100+29*i,mushroom=1500+i;
+        for(int k=0;k<26;k++){
+            uint32_t h=29*i+k;
+            float a=6.283f*leaf_unit(leaf_hash2(h,219)),r=opening_beds[i].r*sqrtf(leaf_unit(leaf_hash2(h,28)));
+            WalkPoint p={opening_beds[i].x+r*cosf(a),opening_beds[i].z+r*sinf(a)};
+            Vec3 origin=V3(p.x,terrain_height(t,p.x,p.z),p.z);
+            if(opening_reference_plant(t,p,0,-.8f,9)){
+                uint32_t key=salt++;
+                if(xzdist(focus,origin)<range&&opening_plant_alive(t,p.x,p.z,.15f)){
+                    size_t first=m->count;reference_grass(m,origin,FLORA_GRASS,key);mesh_retain_color(m,first,.45f);
+                }
+            }
+            if(k<3&&!(i&1)&&opening_reference_plant(t,p,0,-1.2f,13)){
+                uint32_t key=mushroom++;
+                if(xzdist(focus,origin)<range&&opening_plant_alive(t,p.x,p.z,.15f)){
+                    size_t first=m->count;opening_mushrooms(m,(ModelRoot){origin,0,1},key);mesh_retain_color(m,first,.45f);
+                }
+            }
+        }
+    }
+}
 static void opening_scenery(Mesh *m, const Terrain *t, Vec3 focus, float range, uint32_t seed,SceneryOccluders *o) {
     (void)seed;
     const WalkPoint *groves[] = {opening_round, opening_pine, opening_rocks};
     const int counts[] = {11, 10, 9};
-    for (int group = 0; group < 3; ++group)
+    if(!t->seed)opening_reference_groves(m,t,focus,range,o);
+    if(t->seed)for (int group = 0; group < 3; ++group)
         for (int i = 0; i < counts[group]; ++i) {
             WalkPoint p = groves[group][i];
             float y = terrain_height(t, p.x, p.z);
@@ -3263,7 +3372,7 @@ static void opening_scenery(Mesh *m, const Terrain *t, Vec3 focus, float range, 
     if (xzdist(focus, tea)<range+5){size_t first=m->count;
         opening_teahouse(m,(ModelRoot){tea,0,1});mesh_retain_color(m,first,.65f);
         record_occluder(o,m,first,tea.y+2.8f,false);}
-    for (int i = 0; i < 9; ++i)
+    if(t->seed)for (int i = 0; i < 9; ++i)
         for (int k = 0; k < 26; ++k) {
             uint32_t h = 29u*i+k;
             float a = leaf_unit(leaf_hash2(h,219))*6.283f,
@@ -3390,10 +3499,110 @@ static void quotation_wood(Mesh *m,const Terrain *t,Vec3 focus,float range,uint3
         if(p->radius>0)record_occluder(o,m,first,p->position.y+(p->kind==WOOD_ROCK?-.1f:1.05f*root.scale),p->kind!=WOOD_ROCK);
     }
 }
+static float source_flora_roll(uint32_t key,int channel){
+    return leaf_unit(leaf_hash2((int32_t)key,channel));
+}
+static Color source_flora_tint(Color c,float amount,uint32_t key){
+    float k=amount*(leaf_unit(leaf_hash2((int32_t)floorf((float)key*977.f),7))-.5f);
+    return RGB(c.r+k,c.g+1.3f*k,c.b+k);
+}
+/* Canopies use the original model dimensions and source accepted-index salt.
+   Retain the native continuous trunk/crown sculpt and compact distance LOD. */
+static void reference_tree(Mesh *m,ModelRoot root,FloraKind kind,uint32_t key,int detail){
+    Color trunk=source_flora_tint(RGB(.50f,.32f,.23f),.10f,key);
+    if(kind==FLORA_QUOTE){
+        quote_tree(m,root,key,detail);return;
+    }
+    if(kind==FLORA_WILLOW){
+        flora_trunk(m,root,V3(.38f,2.6f,.38f),-.3f,source_flora_tint(RGB(.5f,.4f,.32f),.1f,key),detail);
+        size_t first=m->count;
+        flora_dome(m,root,V3(0,1.5f,0),V3(3.3f,1.6f,3.3f),source_flora_tint(RGB(.16f,.38f,.32f),.15f,key),detail);
+        flora_dome(m,root,V3(0,2.3f,0),V3(2.6f,1.5f,2.6f),source_flora_tint(RGB(.38f,.60f,.42f),.20f,key),detail);
+        mesh_plant_pigment(m,first,0,1);mesh_vertex_weight(m,first,.35f);return;
+    }
+    flora_trunk(m,root,V3(.30f,2.6f,.30f),-.2f,trunk,detail);
+    if(kind==FLORA_ROUND){
+        size_t first=m->count;
+        flora_sculpt(m,root,SCULPT_CROWN,V3(0,3.6f,0),V3(2.1f,1.7f,2.1f),
+                    source_flora_tint(RGB(.46f,.68f,.31f),.25f,key),detail,false);
+        mesh_surface_range(m,first,leaf_surface_preset("leaf"),false);
+        mesh_plant_pigment(m,first,0,1);mesh_vertex_weight(m,first,.35f);return;
+    }
+    static const FloraProfile simple[]={{0,.12f},{.70f,.04f},{1,0},{.78f,.20f},
+        {.47f,.49f},{.16f,.83f},{0,1}};
+    static const FloraProfile curved[]={{0,.12f},{.36f,.072f},{.70f,.04f},{1,0},
+        {.89f,.078f},{.78f,.20f},{.63f,.33f},{.47f,.49f},{.30f,.66f},{.16f,.83f},{.068f,.93f},{0,1}};
+    bool snow=kind==FLORA_SNOW_PINE;
+    for(int i=0;i<(snow?4:3);i++){
+        float width=2*(1-.27f*i);size_t first=m->count;
+        flora_lathe(m,root,V3(0,1.4f+1.25f*i,0),V3(width,2.3f,width),0,0,
+                    detail>10?curved:simple,detail>10?12:7,detail>10?20:10,
+                    source_flora_tint(snow?RGB(.82f,.9f,.94f):RGB(.23f,.50f,.34f),.22f,key+i),true);
+        if(!snow)mesh_surface_range(m,first,leaf_surface_preset("leaf"),false);
+        mesh_plant_pigment(m,first,0,snow?.15f:1.f);mesh_vertex_weight(m,first,.15f+.1f*i);
+    }
+}
+static void reference_boulder(Mesh *m,ModelRoot root,FloraKind kind,uint32_t key,int detail){
+    if(kind!=FLORA_SANDSTONE)key+=100;
+    FloraSculpt sculpt=(FloraSculpt)(SCULPT_ROCK_A+(int)(3*source_flora_roll(key,11)));
+    if(kind==FLORA_SANDSTONE)
+        flora_sculpt(m,root,sculpt,V3(0,.8f,0),V3(.9f,1.5f,.85f),source_flora_tint(RGB(.95f,.7f,.5f),.12f,key),detail,false);
+    else if(kind==FLORA_ICE_ROCK)
+        flora_sculpt(m,root,sculpt,V3(0,.5f,0),V3(1.1f,.95f,.95f),source_flora_tint(RGB(.8f,.9f,1),.1f,key),detail,false);
+    else flora_sculpt(m,root,sculpt,V3(0,.5f,0),V3(1.15f,.95f,1),source_flora_tint(RGB(.74f,.72f,.8f),.12f,key),detail,true);
+}
+static void reference_grass(Mesh *m,Vec3 p,FloraKind kind,uint32_t key){
+    key+=500;
+    Color c=RGB(.45f,.7f,.3f);float tall=1;
+    if(kind==FLORA_DRY_GRASS){c=RGB(.8f,.7f,.36f);tall=.9f;}
+    else if(kind==FLORA_FEN_GRASS){c=RGB(.3f,.54f,.4f);tall=1.5f;}
+    else if(kind==FLORA_FROST_GRASS){c=RGB(.8f,.9f,.94f);tall=.8f;}
+    float scale=.7f+.9f*source_flora_roll(key,3);
+    size_t first=m->count;
+    grass_tuft_form(m,p,source_flora_tint(c,.3f,key),scale,6.28f*source_flora_roll(key,9),tall);
+    mesh_plant_pigment(m,first,0,1);mesh_vertex_weight(m,first,.6f);
+    if(source_flora_roll(key,27)<.095f){
+        float y=.48f*scale*tall,r=.115f*scale;Color petals=source_flora_roll(key,28)<.55f?RGB(.95f,.57f,.47f):RGB(.93f,.86f,.65f);
+        ModelRoot root={p,0,1};
+        for(int k=0;k<4;k++){
+            float a=1.5708f*k+6.28f*source_flora_roll(key,12);
+            flora_dome(m,root,V3(r*cosf(a),y,r*sinf(a)),V3(r,.75f*r,r),petals,7);
+        }
+        flora_dome(m,root,V3(0,y+.035f,0),V3(.68f*r,.45f*r,.68f*r),RGB(.91f,.59f,.19f),7);
+    }
+}
+static void reference_scenery(Mesh *m,const Terrain *t,Vec3 focus,float range,SceneryOccluders *o,SceneryExclusion exclusion,void *user){
+    const FloraLayout *layout=flora_reference_layout(t);
+    for(size_t i=0;i<layout->count;i++){
+        const FloraPlacement *p=&layout->plants[i];FloraKind kind=(FloraKind)p->kind;
+        float d=xzdist(focus,p->position),radius=p->radius;
+        /* Extend distant tree silhouettes without extending expensive grass,
+           bark relief or occlusion boxes beyond the old near budget. */
+        float limit=radius>0?range+28.f:kind>=FLORA_GRASS?fminf(range,30.f):fminf(range,42.f);
+        if(d>limit||land_use_clearance(t,p->position.x,p->position.z,radius>0?radius*1.45f:.2f)||
+           (exclusion&&exclusion(user,p->position.x,p->position.z,radius)))continue;
+        uint32_t key=p->key,yaw_key=(kind==FLORA_ROCK||kind==FLORA_ICE_ROCK)?key+100:key;
+        ModelRoot root={p->position,6.28f*source_flora_roll(yaw_key,9),flora_reference_scale(kind,key)};
+        size_t first=m->count;int detail=d<23?14:d<range?8:6;
+        switch(kind){
+        case FLORA_PINE:case FLORA_SNOW_PINE:case FLORA_ROUND:case FLORA_QUOTE:case FLORA_WILLOW:
+            reference_tree(m,root,kind,key,detail);break;
+        case FLORA_REED:fen_reeds(m,root,key);break;
+        case FLORA_CACTUS:model_tree(m,root,STEPPE,key,detail);break;
+        case FLORA_SPIRE:quartz_spires(m,root,key,RGB(.62f,.86f,.96f));break;
+        case FLORA_MUSHROOM:root.scale=1;opening_mushrooms(m,root,key);break;
+        case FLORA_ROCK:case FLORA_SANDSTONE:case FLORA_ICE_ROCK:reference_boulder(m,root,kind,key,detail);break;
+        default:reference_grass(m,p->position,kind,key);break;
+        }
+        if(radius>0&&d<range)
+            record_occluder(o,m,first,p->position.y+(kind>=FLORA_ROCK?-.1f:1.05f*root.scale),kind<FLORA_ROCK);
+    }
+}
 void model_terrain_detail_filtered(Mesh *m,const Terrain *t,Vec3 p,float range,uint32_t seed,SceneryOccluders *o,SceneryExclusion exclusion,void *user) {
     if(o)o->count=0;
     int gx = (int)floorf(p.x / 8), gz = (int)floorf(p.z / 8), n = (int)(range / 8) + 1;
-    for (int z = gz - n; z <= gz + n; z++)
+    if(!t->seed)reference_scenery(m,t,p,range,o,exclusion,user);
+    if(t->seed)for (int z = gz - n; z <= gz + n; z++)
         for (int x = gx - n; x <= gx + n; x++) {
             uint32_t h = leaf_hash2(x, z) ^ seed;
             float wx = x * 8 + leaf_unit(h) * 7, wz = z * 8 + leaf_unit(leaf_hash(h)) * 7;
@@ -3436,7 +3645,7 @@ void model_terrain_detail_filtered(Mesh *m,const Terrain *t,Vec3 p,float range,u
         }
     if (xzdist(p, V3(0, 0, 18)) < range + 55)
         opening_scenery(m, t, p, range, seed,o);
-    quotation_wood(m,t,p,range,seed,o,exclusion,user);
+    if(t->seed)quotation_wood(m,t,p,range,seed,o,exclusion,user);
     hollow_shrine_courts(m, t, p, range);
 }
 void model_terrain_detail_occluders(Mesh *m,const Terrain *t,Vec3 p,float range,uint32_t seed,SceneryOccluders *o){

@@ -83,6 +83,33 @@ static float continental(float x, float z) {
 #include "terrain_reference.h"
 /* The original world uses an ordered list of influence pads and authored
  * trail segments. All source data remain parameters of a pure generator. */
+/* Habitat predicates share the stock terrain's authored input tables. */
+int terrain_reference_region(float x,float z){
+    int best=-1;float depth=1;
+    for(unsigned i=0;i<sizeof reference_regions/sizeof *reference_regions;i++){
+        Region r=reference_regions[i];float d=hypotf(x-r.x,z-r.z)/r.r;
+        if(d<depth){depth=d;best=i;}
+    }
+    return best;
+}
+bool terrain_reference_near_site(float x,float z,float margin){
+    for(unsigned i=0;i<sizeof reference_sites/sizeof *reference_sites;i++){
+        Site s=reference_sites[i];float r=s.r+margin*s.ramp,dx=x-s.x,dz=z-s.z;
+        if(dx*dx+dz*dz<r*r)return true;
+    }
+    return false;
+}
+bool terrain_reference_near_trail(float x,float z,float radius){
+    for(unsigned i=1;i<sizeof reference_trail/sizeof *reference_trail;i++){
+        const float *a=reference_trail[i-1],*b=reference_trail[i];
+        if(x<fminf(a[0],b[0])-radius||x>fmaxf(a[0],b[0])+radius||
+           z<fminf(a[1],b[1])-radius||z>fmaxf(a[1],b[1])+radius)continue;
+        float dx=b[0]-a[0],dz=b[1]-a[1];
+        float f=clampf(((x-a[0])*dx+(z-a[1])*dz)/fmaxf(.0001f,dx*dx+dz*dz),0,1);
+        if(hypotf(x-a[0]-f*dx,z-a[1]-f*dz)<=radius)return true;
+    }
+    return false;
+}
 static float reference_base(float x,float z){
     float radius=hypotf(x,z),h;
     if(radius>780)h=continental(x,z);
@@ -256,7 +283,7 @@ float terrain_height(const void *ctx,float x,float z) {
     const Terrain *t=ctx;
     float h=terrain_visual_height(t,x,z),paved;
     if(dungeon_floor_at(x,z,&paved))return t->seed?paved:fmaxf(h,paved);
-    return h+(t->seed&&quote_refinement(x,z)?0:civic_road_rise(t,x,z));
+    return h+(t->seed&&quote_refinement(x,z)?0:fmaxf(civic_road_rise(t,x,z),t->seed?0:opening_road_rise(x,z)));
 }
 Biome terrain_biome(float x, float z, float h) {
     if (h < WATER_LEVEL)
@@ -306,6 +333,41 @@ static void reference_biome_weights(float x,float z,float *u,float *v){
     }
     *u=clampf(*u,0,1);*v=clampf(*v,0,1);
 }
+/* Native copy of paint-opening-terrain: the pilgrimage is a continuous
+   terrain pigment, never a raised decal. The narrow segment bounds prevent
+   the route from imposing a cost over the rest of the continent. */
+static void reference_pigment_node(float x,float z,float out[4]){
+    reference_biome_weights(x,z,&out[0],&out[1]);
+    opening_pigments(x,z,&out[2],&out[3]);
+    if(x*x+z*z>=500000.f)return;
+    float nearest=4.3f;
+    for(unsigned i=1;i<sizeof reference_trail/sizeof *reference_trail;i++){
+        const float *a=reference_trail[i-1],*b=reference_trail[i];
+        if(x<fminf(a[0],b[0])-nearest||x>fmaxf(a[0],b[0])+nearest||
+           z<fminf(a[1],b[1])-nearest||z>fmaxf(a[1],b[1])+nearest)continue;
+        float dx=b[0]-a[0],dz=b[1]-a[1];
+        float t=clampf(((x-a[0])*dx+(z-a[1])*dz)/fmaxf(.0001f,dx*dx+dz*dz),0,1);
+        nearest=fminf(nearest,hypotf(x-a[0]-t*dx,z-a[1]-t*dz));
+    }
+    out[2]=fmaxf(out[2],1-smoothstep(1.25f,4.3f,nearest));
+}
+void terrain_reference_paint(float x,float z,float out[4]){
+    /* All source terrain attributes are linearly interpolated on the same
+       5 m triangular grid. Subdividing the mesh must not change its paint. */
+    float gx=floorf(x/5)*5,gz=floorf(z/5)*5,u=(x-gx)/5,v=(z-gz)/5;
+    float a[4],b[4],c[4];
+    if(u+v<=1){
+        reference_pigment_node(gx,gz,a);
+        reference_pigment_node(gx+5,gz,b);
+        reference_pigment_node(gx,gz+5,c);
+        for(int k=0;k<4;k++)out[k]=(1-u-v)*a[k]+u*b[k]+v*c[k];
+    }else{
+        reference_pigment_node(gx+5,gz+5,a);
+        reference_pigment_node(gx+5,gz,b);
+        reference_pigment_node(gx,gz+5,c);
+        for(int k=0;k<4;k++)out[k]=(u+v-1)*a[k]+(1-v)*b[k]+(1-u)*c[k];
+    }
+}
 static uint8_t paint_byte(float v) {return (uint8_t)lroundf(255*clampf(v,0,1));}
 /* Terrain has no object material. Its packed channels carry the original
    biome blend coordinates and independent worn-path/courtyard masks. */
@@ -335,8 +397,8 @@ static Vertex vertex(const Terrain *t, int x, int z) {
     Color paint=terrain_color(MEADOW,wx,wz,h);
     paint=pigment_mix(paint,RGB(.45f,.39f,.37f),.8f*smoothstep(.30f,.65f,1-n.y));
     float u,v,path,court;
-    if(t->seed)terrain_biome_weights(wx,wz,&u,&v);else reference_biome_weights(wx,wz,&u,&v);
-    opening_pigments(wx,wz,&path,&court);
+    if(t->seed){terrain_biome_weights(wx,wz,&u,&v);opening_pigments(wx,wz,&path,&court);}
+    else {float masks[4];reference_pigment_node(wx,wz,masks);u=masks[0];v=masks[1];path=masks[2];court=masks[3];}
     return terrain_paint_coords((Vertex){V3(wx,h,wz),n,paint},u,v,path,court);
 }
 static Vertex painted_vertex(Vertex a,Vertex b,Vertex c,Vertex d,float u,float v,bool opening) {
@@ -405,9 +467,8 @@ void terrain_tile_detail(const Terrain *t, Mesh *m, int gx, int gz, int cells,bo
                                 q.normal=vunit(V3(reference_sample(t,px-5,pz)-reference_sample(t,px+5,pz),10,
                                                   reference_sample(t,px,pz-5)-reference_sample(t,px,pz+5)));
                                 if(!opening)q.color=terrain_color(MEADOW,px,pz,q.position.y);
-                                float bu,bv;reference_biome_weights(px,pz,&bu,&bv);
-                                q.optics[0]=paint_byte(bu);q.optics[1]=paint_byte(bv);
-                                if(quote){float wear,court;woodland_pigment(px,pz,&wear,&court);q.optics[2]=paint_byte(wear);q.optics[3]=paint_byte(court);}
+                                float masks[4];terrain_reference_paint(px,pz,masks);
+                                for(int k=0;k<4;k++)q.optics[k]=paint_byte(masks[k]);
                             }else if(quote) {
                                 float px=q.position.x,pz=q.position.z;
                                 q.position.y=terrain_height(t,px,pz);

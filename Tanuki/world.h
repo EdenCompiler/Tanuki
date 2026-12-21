@@ -479,6 +479,11 @@ typedef struct {
 bool terrain_generate(Terrain *t, uint32_t seed);
 float terrain_height(const void *t, float x, float z);
 float terrain_visual_height(const Terrain *t,float x,float z);
+/* Canonical source U/V, wear, court channels, sampled on the 5m mesh. */
+void terrain_reference_paint(float x,float z,float out[4]);
+int terrain_reference_region(float x,float z);
+bool terrain_reference_near_site(float x,float z,float margin);
+bool terrain_reference_near_trail(float x,float z,float radius);
 Biome terrain_biome(float x, float z, float h);
 Color terrain_color(Biome biome, float x, float z, float h);
 void terrain_tile(const Terrain *t, Mesh *m, int gx, int gz, int cells);

@@ -193,7 +193,10 @@ static void check_spell_materials(Mesh *m) {
     free(g);
 }
 
+#include "../Tanuki/scenery_layout.h"
+#include "fixtures/scenery_reference_v98.h"
 #include "fixtures/terrain_reference_v96.h"
+#include "fixtures/terrain_paint_v97.h"
 static void canonical_terrain_test(void){
     Terrain *t=calloc(1,sizeof *t);assert(t&&terrain_generate(t,0));
     float error=0;double sum=0;
@@ -203,6 +206,40 @@ static void canonical_terrain_test(void){
         float d=fabsf(actual-terrain_reference_samples[i].y);error=fmaxf(error,d);sum+=d;
     }
     assert(error<.001f);
+    FloraLayout *flora=calloc(1,sizeof *flora);assert(flora);
+    flora_reference_generate(flora,t);
+    size_t expected=sizeof ref_flora/sizeof *ref_flora;
+    assert(flora->count==expected);float xy_error=0,y_error=0;int solid=0;
+    for(size_t k=0;k<expected;k++){
+        FloraPlacement p=flora->plants[k];
+        assert(p.area==ref_flora[k].area&&p.kind==ref_flora[k].kind&&p.key==ref_flora[k].key);
+        xy_error=fmaxf(xy_error,fmaxf(fabsf(p.position.x-ref_flora[k].x),fabsf(p.position.z-ref_flora[k].z)));
+        y_error=fmaxf(y_error,fabsf(p.position.y-ref_flora[k].y));
+        if(p.radius>0){solid++;assert(flora_reference_blocks(t,p.position,.1f));}
+    }
+    assert(xy_error<.0002f&&y_error<.001f);
+    printf("Original flora: %zu exact ordered anchors (%d solid), max horizontal %.7f m, vertical %.7f m.\n",expected,solid,xy_error,y_error);
+    free(flora);
+    for(size_t k=0;k<sizeof ref_opening_grove/sizeof *ref_opening_grove;k++){
+        float x=ref_opening_grove[k][0],z=ref_opening_grove[k][1];
+        assert(opening_prop_blocks(t,V3(x,terrain_height(t,x,z),z),.1f));
+    }
+
+
+    float paint_error=0;
+    for(size_t k=0;k<sizeof source_paint/sizeof *source_paint;k++){
+        float masks[4];terrain_reference_paint(source_paint[k].x,source_paint[k].z,masks);
+        for(int i=0;i<4;i++)paint_error=fmaxf(paint_error,fabsf(masks[i]-source_paint[k].masks[i]));
+    }
+    printf("Canonical terrain paint: %zu source samples, max channel error %.7f\n",sizeof source_paint/sizeof *source_paint,paint_error);
+    assert(paint_error<.0001f);
+    assert(fabsf(opening_road_rise(8,13)-.12f)<.0001f);
+    assert(opening_road_rise(0,0)==0&&opening_road_rise(8,18)==0);
+    assert(fabsf(terrain_height(t,8,13)-terrain_visual_height(t,8,13)-.12f)<.0001f);
+    Mesh road={0};model_opening_road(&road,t,V3(0,0,8),90);
+    assert(road.count>1000);for(size_t k=0;k<road.count;k++)assert(isfinite(road.v[k].position.y));
+    mesh_free(&road);
+
     Mesh m={0};terrain_tile_detail(t,&m,188,170,1,true);assert(m.count==24);
     for(size_t k=0;k<m.count;k+=3){
         Vec3 a=m.v[k].position,b=m.v[k+1].position,c=m.v[k+2].position;

@@ -1,4 +1,5 @@
 #include "woodland.h"
+#include "scenery_layout.h"
 #include "land_use.h"
 #include "climate.h"
 #include <string.h>
@@ -69,10 +70,11 @@ const WoodlandLayout *woodland_layout(const Terrain *t){
     return &cached;
 }
 bool woodland_blocks(const Terrain *t,Vec3 p,float r){
+    if(!t->seed&&flora_reference_blocks(t,p,r))return true;
     if(hypotf(p.x+110,p.z-112)>57)return false;
     if(p.y>terrain_height(t,p.x,p.z)+2.2f)return false;
-    const WoodlandLayout *w=woodland_layout(t);
-    if(!leaf_scatter_clear(&w->occupancy,p.x,p.z,r,0)){
+    const WoodlandLayout *w=t->seed?woodland_layout(t):NULL;
+    if(w&&!leaf_scatter_clear(&w->occupancy,p.x,p.z,r,0)){
         for(size_t i=0;i<w->count;i++){
             const WoodlandPlant *plant=&w->plants[i];
             if(plant->radius>0&&xzdist(p,plant->position)<r+plant->radius&&

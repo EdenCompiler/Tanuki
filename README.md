@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.96 PC migration)
+# Tanuki and the Quoted Moon — Leaf native C port (0.98 PC migration)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), which is now the authoritative PC reference. It remains intact.

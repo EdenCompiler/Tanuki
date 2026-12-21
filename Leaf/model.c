@@ -18,7 +18,7 @@ void mesh_plant_pigment(Mesh *m,size_t first,float bark,float foliage) {
     }
 }
 void mesh_architecture_pigment(Mesh *m,size_t first,LeafPaintPattern pattern){
-    if(!m||pattern<LEAF_PAINT_PLASTER||pattern>LEAF_PAINT_THATCH)return;
+    if(!m||pattern<LEAF_PAINT_PLASTER||pattern>LEAF_PAINT_EARTH)return;
     for(size_t i=first;i<m->count;i++){m->v[i].art[2]=(uint8_t)(24*pattern);m->v[i].art[3]=0;}
 }
 void mesh_storybook_pigment(Mesh *m,size_t first,float retention) {

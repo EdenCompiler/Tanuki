@@ -58,6 +58,8 @@ void model_mandala_source(Mesh *m, ModelRoot root, float time, float activity,
                           const char *source, size_t caret);
 void model_mandala(Mesh *m, ModelRoot root, float time, float activity);
 float opening_walk_distance(float x, float z);
+float opening_road_rise(float x,float z);
+void model_opening_road(Mesh *m,const Terrain *t,Vec3 focus,float range);
 void opening_pigments(float x, float z, float *wear, float *court);
 void model_ground_shadow(Mesh *m,const Terrain *t,Vec3 p,float rx,float rz,float yaw,float alpha);
 void model_opening_shadows(Mesh *m,const Terrain *t,Vec3 focus,float range,uint32_t seed);

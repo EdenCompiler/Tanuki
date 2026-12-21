@@ -1119,3 +1119,49 @@ Nonzero seeds keep the earlier native terrain generator and distinct
 seed sharing. Distant LOD silhouettes, exact road layouts, custom
 mod-region generators, detailed vegetation/architecture, and the full
 rendered appearance still differ from the original in some places.
+
+## 0.97 — original illustrated landscape and opening road geometry
+
+The PC authored-terrain pass now evaluates the source terrain shader in
+linear light: four seasonal pigments, fine normal relief, irregular ink
+marks, blight, restoration edge, worn clay/courtyard masks, and fog.
+The low tier uses its cheaper analytic gradient and two noise octaves.
+The existing generic material path remains for non-terrain geometry.
+
+The canonical seed's four paint channels use the original five-metre
+triangle interpolation. 1,575 samples extracted from the unmodified
+Lisp mesh match within 0.0000015 per channel before vertex quantization.
+The historic pilgrimage trail is included in the worn-earth mask. The
+opening's original 24 shallow crowned walk strips now have their own
+procedural earth material and physical support up to 12 cm, protected
+courts and damped shoulders. These are existing paths of the authored
+Hollow, not new roads in the growing villages. Noncanonical seeds keep
+their previous world geometry.
+
+The original Lisp runtime was run with its own EGL renderer and compared
+against the native opening camera in a real PC frame. The matching path
+silhouette is now actual geometry rather than bright terrain paint.
+Distant flora, exact lighting/postprocessing, creature assets and the
+complete HUD still have differences. This is not full visual parity.
+
+## 0.98 — original procedural vegetation anchors and shared ecology collision
+
+The canonical seed now uses a native habitat generator rather than the
+previous random 8m scenery grid. The 71 source regional/wild passes keep
+their exact RNG state, attempted counts, biome ownership, height and
+slope limits, noise density, site/road/rail clearance and shared 5m
+occupancy. The procedural input table is only the original roster and
+authored path samples. The world does not load a baked plant list.
+
+All 4,488 ordered accepted original source anchors match, with 991 solid
+anchors and every accepted-index key/species preserved. Horizontal error
+is below 0.2 mm and height error below 0.68 mm. Native tree, rock, grass,
+reed, crystal, cactus and mushroom meshes are generated in C. Tree roots,
+sizes and yaw follow the original keys; near geometry uses the more
+detailed sculpts, distant silhouettes keep a lower tessellation budget,
+and grass density is restricted to the near camera. All 28 original
+authored opening grove colliders are preserved. The same occupancy hash
+is used by collision, wildlife and projectile queries, and land scars
+remove destroyed plants. Nonzero seeds retain the previous generator.
+Settled ground decoration, exact source foliage mesh profiles, light
+and postprocessing still differ in some cases.

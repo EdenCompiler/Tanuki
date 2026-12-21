@@ -224,6 +224,7 @@ static const char *scene_fs =
     "float avg=(source_height(u_eye.y)+4.*source_height((u_eye.y+v_pos.y)*.5)+source_height(v_pos.y))/6.;"
     "float den=mix(.35+.65*low,mix(avg,1.,clamp(u_fog_layer.z,0.,1.)),clamp(u_fog_layer.w,0.,1.));"
     "return 1.-exp(-d*max(0.,u_source_density)*den);}"
+    #include "terrain-ink.glsl.h"
     "void main(){vec3 n=normalize(v_n);vec3 view=u_eye-v_pos;float d=length(view);"
     "float density=u_haze;"
     "if(u_quality>.5){float layer=(fog_height(u_eye.y)+4.*fog_height((u_eye.y+v_pos.y)*.5)"
@@ -324,6 +325,9 @@ static const char *scene_fs =
     "if(u_native_grade>.5)col=(sqrt(vec3(.3249)+1.72*max(vec3(0.),col))-.57)/.86;"
     "else col=pow(clamp((col*(2.51*col+.03))/(col*(2.43*col+.59)+.14),0.,1.),vec3(.4545));"
     "gl_FragColor=vec4(palette(col),v_c.a);return;}"
+    /* Canonical PC terrain stays in source linear-light space, without the
+       legacy material pass applying a second desaturation or gamma lift. */
+    "if(u_authored>.5&&u_terrain>.5&&v_surface.r>.99){gl_FragColor=scene_output(terrain_ink(v_pos,n,v_optics,d,fog),v_c.a,1.);return;}"
     "vec3 pigment=v_c.rgb;vec4 material=v_surface;float ao=1.;"
     "if(u_mapped>1.5){vec3 w=pow(abs(n),vec3(4.));w/=max(.0001,w.x+w.y+w.z);"
     "vec3 p=v_pos*u_map_repeat;vec3 maps=texture2D(u_orm,p.yz).rgb*w.x+"
@@ -372,6 +376,8 @@ static const char *scene_fs =
     "float arc=.11*(1.-pow(abs(f.x-.5)*2.,2.));"
     "float seam=max(1.-smoothstep(.015,.045,abs(f.y-arc)),1.-smoothstep(.016,.050,min(f.x,1.-f.x)));"
     "factor=(.85+.19*hash(cell)+.06*detail)*(1.-.38*seam);}"
+    "else if(id>6.5){float earth=brush_fbm(q*11.9),grit=noise(q*21.7);"
+    "factor=.79+.36*earth+.13*grit;}"
     "else if(id>5.5){float straw=noise(vec2(q.x*21.,q.y*.88));"
     "factor=.80+.32*straw+.13*wash;}"
     "pigment*=mix(1.,factor,fade);}"

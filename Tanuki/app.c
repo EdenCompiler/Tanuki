@@ -2741,6 +2741,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             model_terrain_detail_filtered(&a->scratch, &a->terrain, focus,
                                  a->low_end ? 43 : (float[]){43, 57, 70, 88}[a->settings.graphics],
                                  g->seed,&a->flora_occluders,railway_scenery_exclusion,a);
+        if(!trial_active(g))model_opening_road(&a->scratch,&a->terrain,focus,render_range);
         Mesh foreground={0};
         LeafSceneRange ranges[SCENERY_OCCLUDER_LIMIT];
         for(size_t k=0;k<a->flora_occluders.count;k++){
