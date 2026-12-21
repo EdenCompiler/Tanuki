@@ -1,0 +1,22 @@
+World Script release verification (Common Lisp, Linux)
+
+Leaf:       136/136
+Tanuki:     700/700
+Leaf Audio:   6/6
+Total:      842/842 passing.
+Focused World Script tests: 7/7, including multiple assertions for state
+inspection, inert revisions, stale commit, typed/rank errors, paid budgets,
+bounded health edits, iterative color restoration and preview parity.
+
+Input-only fast-dialogue campaign:
+32,788 live ticks, 18.22 minutes (18m13s).
+All 29 objectives; all three Redactor phases; finale reached with 12 HP.
+Walking 432.3s, combat 552.4s, reading 10.7s.
+No teleport, time skips, or state injection. Automated game-input test.
+The first five quick pages use REWRITE; the rank-3 legacy direct strike
+was also rebound through actual mandala input to verify compatibility.
+Replay source: bin/world-script-playthrough.lisp.
+
+An input-only recorded shrine session independently typed
+(COMMIT (DRAFT NEAREST-LANTERN RADIANCE 1)), ran the preview, cast it,
+and verified the actual world's lantern lit.

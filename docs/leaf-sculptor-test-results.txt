@@ -1,0 +1,6 @@
+LEAF-TESTS: 121/121 tests passed
+TANUKI-TESTS: 541/541 tests passed
+Native OBJ export sample and standalone engine test also passed.
+All seven updated/new fixtures passed closed-edge topology checks:
+moon relief, botanical panel, fluted lantern cap, morph-loft finial,
+deformed stone base, cottage roof and tiled roof.

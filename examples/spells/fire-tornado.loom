@@ -1,7 +1,0 @@
-warp 3 3 3
-thread ink
-form disc
-flow orbit 3
-hold 5
-bind
-dye ink fire

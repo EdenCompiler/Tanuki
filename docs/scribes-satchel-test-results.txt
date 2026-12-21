@@ -1,0 +1,8 @@
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 639/639 tests passed
+LEAF-AUDIO-TESTS: 6/6 tests passed
+HARVESTED: 35 mon, rank 1, XP 2, 3 ink shards, 3 fiber, 0 dust, STARTER-BRUSH / NO-CHARM
+EQUIPPED: 23 mon, rank 1, XP 5, 0 ink shards, 1 fiber, 0 dust, REED-BRUSH / NO-CHARM
+LOOT-COLLECTED: 34 mon, rank 2, XP 11, 4 ink shards, 1 fiber, 2 dust, REED-BRUSH / NO-CHARM
+RANK-TWO-BUILD: 12 mon, rank 2, XP 14, 1 ink shards, 1 fiber, 0 dust, REED-BRUSH / MOON-BELL
+PASS 856 live ticks / 428 native frames

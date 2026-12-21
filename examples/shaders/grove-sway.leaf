@@ -1,5 +1,0 @@
-vertex {
-  // Only authored mesh vertices carrying displacement weight can move.
-  let bend = sin(time*1.8 + x*0.19 + z*0.11);
-  offset = vec3(0.16*bend,0.018*cos(time*1.8+x),0.09*bend);
-}

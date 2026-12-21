@@ -1,0 +1,21 @@
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 629/629 tests passed
+LEAF-AUDIO-TESTS: 6/6 tests passed
+
+Full input-driven dungeon playthrough:
+RELIEVED: DONE position -0.2 -19.8 HP 18 ink 25.0 ticks 1226
+SUNKEN-SCRIPT: DONE position 0.2 -19.8 HP 18 ink 26.0 ticks 2424
+FROST-OBSERVATORY: DONE position 0.3 -19.8 HP 18 ink 27.0 ticks 3560
+PASS: 3560 ticks / 1780 frames
+
+HP-phase showcase:
+The Archive Warden reached phase 2, HP 11
+The Archive Warden reached phase 3, HP 6
+The Archive Warden defeated by actual casts.
+The Red Sentinel reached phase 2, HP 16
+The Red Sentinel reached phase 3, HP 2
+The Red Sentinel defeated by actual casts.
+The Hollow Astronomer reached phase 2, HP 20
+The Hollow Astronomer reached phase 3, HP 5
+The Hollow Astronomer defeated by actual casts.
+PASS 2777 simulation ticks, 945 captured frames

@@ -1,0 +1,10 @@
+HUD layout regression suite
+LEAF-TESTS: 136/136 tests passed
+TANUKI-TESTS: 761/761 tests passed
+LEAF-AUDIO-TESTS: 6/6 tests passed
+
+Focused layout and menu checks:
+TANUKI-TESTS: 10/10 tests passed
+
+Real-input gameplay:
+PASS: actual Options switching, same Creative session, live VM and vortex, persisted Programmer choice; 278 frames.

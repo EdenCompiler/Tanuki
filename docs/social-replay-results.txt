@@ -1,0 +1,17 @@
+Keeper scene: (:NPC :SUNREED-KEEPER :LINES
+               (("Sunreed Keeper"
+                 "Keep your paws where I can see them. Your standing in Sunreed is Wary (-10).")
+                ("Sunreed Keeper"
+                 "The last blighted spell burned a granary. We have no magic of our own. Forgive us for fearing what animals can do.")
+                ("Sunreed Keeper"
+                 "My neighbors will not sell to you while they fear you. Speak to our people and help with the beacon to earn trust."))
+               :LINE 0 :EFFECTS
+               ((:FLAG (:MET "Sunreed Keeper") T) (:GAIN :PRAISE 1)
+                (:REPUTATION :SUNREED 6) (:VILLAGE-GIFT :SUNREED 25)
+                (:VILLAGE-GIFT :SUNREED 50))
+               :SHOP NIL)
+After keeper: -4
+After magic: -8 mode EXPLORE
+After local favors: 12, found (SUNREED-TALE)
+Shop SUNREED, price 13
+Reputation tab verified.
