@@ -56,7 +56,7 @@
   (snapshots (make-r17-mailbox))
   (frames (make-r17-mailbox))
   (error-lock (mp:make-lock :name "Leaf stage errors"))
-  error sim-worker view-worker latest-state (latest-sequence -1) (stage :idle))
+  error sim-worker view-worker latest-state (latest-sequence -1) (stage :idle) player-lane)
 
 #+ecl
 (defun r17-private-caches (fn)
@@ -102,6 +102,107 @@
         (clrhash table)))))
 
 #+ecl
+(defstruct r27-player-lane
+  (requests (make-r17-mailbox)) (results (make-r17-mailbox)) process
+  (enabled t) (calibration :forced) (count 0) (samples nil) (baseline nil))
+#+ecl
+(defun r27-lane-quantile (samples index fraction)
+  (let* ((values (sort (mapcar (lambda (row) (nth index row)) samples) #'<))
+         (n (length values)))
+    (nth (min (1- n) (floor (* fraction n))) values)))
+#+ecl
+(defun r27-lane-score (samples)
+  ;; Each frame records stage wall times, not CPU sums, because the lanes
+  ;; overlap. Preserve the CPU budget of simulation and measure tail latency.
+  (let ((critical (mapcar (lambda (row) (list (apply #'max row))) samples)))
+    (list (r27-lane-quantile critical 0 .50f0)
+          (r27-lane-quantile critical 0 .90f0)
+          (r27-lane-quantile samples 0 .90f0))))
+#+ecl
+(defun r27-lane-calibrate (lane step view draw)
+  "Owner-only calibration: warm up, compare two short windows, keep the
+   additional lane only when its critical path improves on this device."
+  (when (and lane (member (r27-player-lane-calibration lane) '(:baseline :trial)))
+    (incf (r27-player-lane-count lane))
+    (when (> (r27-player-lane-count lane) 30)
+      (push (list step view draw) (r27-player-lane-samples lane)))
+    (when (>= (length (r27-player-lane-samples lane)) 90)
+      (let ((score (r27-lane-score (r27-player-lane-samples lane))))
+        (setf (r27-player-lane-samples lane) nil (r27-player-lane-count lane) 0)
+        (if (eq (r27-player-lane-calibration lane) :baseline)
+            (setf (r27-player-lane-baseline lane) score
+                  (r27-player-lane-enabled lane) t
+                  (r27-player-lane-calibration lane) :trial)
+            (let ((old (r27-player-lane-baseline lane)))
+              (setf (r27-player-lane-enabled lane)
+                    (and (or (<= (first score) (* .95f0 (first old)))
+                             (<= (second score) (* .90f0 (second old))))
+                         (<= (third score) (max 33.33f0 (* 1.15f0 (third old)))))
+                    (r27-player-lane-calibration lane) :selected)
+              (ignore-errors (leaf-mobile::android-log
+                (format nil "R27 player lane ~A, baseline ~S trial ~S"
+                        (r27-player-lane-enabled lane) old score))))))))
+  (and lane (r27-player-lane-enabled lane)))
+(defvar *r27-player-lane* nil)
+#+ecl
+(defun r27-start-player-lane (&optional (policy :forced))
+  (let ((lane (make-r27-player-lane :enabled (not (eq policy :auto))
+                                    :calibration (if (eq policy :auto) :baseline :forced))))
+    (setf (r27-player-lane-process lane)
+          (mp:process-run-function "Leaf player geometry"
+            (lambda ()
+              (unwind-protect
+                   (handler-case
+                       (r17-private-caches
+                        (lambda ()
+                          (loop
+                            (multiple-value-bind (game present) (r17-mailbox-receive (r27-player-lane-requests lane))
+                              (unless present (return))
+                              (let* ((*world-query-cache* (make-hash-table :test #'eq))
+                                     (start (get-internal-real-time))
+                                     (answer (handler-case
+                                               (list :ok (r14-idle-hero-batches game))
+                                               (error (e) (list :failed (princ-to-string e))))))
+                                (unless (r17-mailbox-send (r27-player-lane-results lane)
+                                                         (list answer (- (get-internal-real-time) start)))
+                                  (return)))))))
+                     (error (e) (ignore-errors (leaf-mobile::android-log (format nil "Player lane fallback: ~A" e)))))
+                ;; A worker error must release the waiting view lane.
+                (r17-mailbox-close (r27-player-lane-requests lane))
+                (r17-mailbox-close (r27-player-lane-results lane))))))
+    lane))
+#+ecl
+(defun r27-stop-player-lane (lane)
+  (r17-mailbox-close (r27-player-lane-requests lane))
+  (r17-mailbox-close (r27-player-lane-results lane))
+  (mp:process-join (r27-player-lane-process lane)))
+#+ecl
+(defun r27-player-job (g)
+  (and *r27-player-lane* (r27-player-lane-enabled *r27-player-lane*) (eq (game-mode g) :explore)
+       (r17-mailbox-try-send (r27-player-lane-requests *r27-player-lane*) g)))
+#+ecl
+(defun r27-player-result (g submitted)
+  (if (not submitted) (r14-timed :player (r14-idle-hero-batches g))
+      (multiple-value-bind (entry present) (r17-mailbox-receive (r27-player-lane-results *r27-player-lane*))
+        (if (and present (eq (first (first entry)) :ok))
+            (progn (incf (gethash :player *r14-view-costs* 0) (second entry))
+                   (second (first entry)))
+            (progn (setf (r27-player-lane-enabled *r27-player-lane*) nil
+                         (r27-player-lane-calibration *r27-player-lane*) :failed)
+                   (r14-timed :player (r14-idle-hero-batches g)))))))
+
+#+ecl
+(defun r27-player-lane-allowed-p ()
+  (and (not (uiop:getenv "LEAF_DISABLE_PLAYER_LANE"))
+       (or (uiop:getenv "LEAF_R27_PLAYER_LANE")
+           (and (member :android *features*)
+                (ignore-errors
+                  (cffi:with-foreign-object (mask :unsigned-char 128)
+                    (when (zerop (cffi:foreign-funcall-pointer (cffi:foreign-symbol-pointer "sched_getaffinity") ()
+                                  :int 0 :size 128 :pointer mask :int))
+                      (>= (loop for i below 128 sum (logcount (cffi:mem-aref mask :unsigned-char i))) 4))))))))
+
+#+ecl
 (defun r17-stage-error (pipeline stage condition)
   (mp:with-lock ((r17-pipeline-error-lock pipeline))
     (unless (r17-pipeline-error pipeline)
@@ -130,10 +231,11 @@
   (clrhash table)
   (dolist (entry alist) (setf (gethash (car entry) table) (cdr entry))))
 #+ecl
-(defun r17-start-pipeline (initial step view &key latest stop-p)
+(defun r17-start-pipeline (initial step view &key latest stop-p player-lane)
   "Host fixture and future Android lanes. STEP receives state and command;
    VIEW receives a state. LATEST replaces stale *render* snapshots only."
-  (let ((p (make-r17-pipeline :latest-state initial)))
+  (let ((p (make-r17-pipeline :latest-state initial
+                               :player-lane (when player-lane (ignore-errors (r27-start-player-lane player-lane))))))
     (setf (r17-pipeline-sim-worker p)
           (mp:process-run-function "Leaf simulation"
             (lambda ()
@@ -178,7 +280,8 @@
                           (unless present (return))
                           (destructuring-bind (sequence state step-ticks sim-costs) entry
                             (r22-trim-lane-caches)
-                            (let* ((start (get-internal-real-time)) (frame (funcall view state)))
+                            (let* ((*r27-player-lane* (r17-pipeline-player-lane p))
+                                   (start (get-internal-real-time)) (frame (funcall view state)))
                               (unless (r17-mailbox-send (r17-pipeline-frames p)
                                       (list sequence state frame step-ticks (- (get-internal-real-time) start)
                                             sim-costs (r17-copy-stage-costs *r14-view-costs*)) :replace latest)
@@ -195,11 +298,12 @@
   (r17-mailbox-close (r17-pipeline-frames p))
   (when (r17-pipeline-sim-worker p) (mp:process-join (r17-pipeline-sim-worker p)))
   (when (r17-pipeline-view-worker p) (mp:process-join (r17-pipeline-view-worker p)))
+  (when (r17-pipeline-player-lane p) (r27-stop-player-lane (r17-pipeline-player-lane p)))
   (values (r17-pipeline-error p) (r17-pipeline-latest-state p)))
 
 #+ecl
 (defun r17-pipeline-marker ()
-  (merge-pathnames "r24-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
+  (merge-pathnames "r27-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
 #+ecl
 (defun r17-clear-marker ()
   (ignore-errors (delete-file (r17-pipeline-marker))))
@@ -228,7 +332,8 @@
         (let ((next (game-step game input (/ 1f0 30))))
           (r22-mark-stage :requests)
           (perform-requests next directory :mods-directory mods-directory)))
-      #'game-frame :latest t :stop-p (lambda (game) (not (eq (game-mode game) :explore)))))
+      #'game-frame :latest t :player-lane (when (r27-player-lane-allowed-p) :auto)
+      :stop-p (lambda (game) (not (eq (game-mode game) :explore)))))
 
 #+ecl
 (defun r17-mobile-sync (shell game directory)
@@ -256,7 +361,7 @@
           (setf (r17-owner-disabled owner) t)
           (ignore-errors (android-log (format nil "R17 pipeline fallback: ~S" failure))))
         (setf shell (funcall (r17-owner-sync owner) shell final)
-              (r17-owner-pipeline owner) nil *phone-parallel-active* nil)
+              (r17-owner-pipeline owner) nil *phone-parallel-active* nil *phone-player-lane-active* nil)
         (tanuki::r17-clear-marker))))
   shell)
 #+ecl
@@ -278,8 +383,10 @@
                     (r17-owner-sequence owner) 0 (r17-owner-received owner) -1
                     (r17-owner-last-ready owner) (get-internal-real-time)
                     (r17-owner-last-frame owner) nil
-                    (r17-owner-stall-reported owner) nil *phone-parallel-active* t)
-              (setf (r17-owner-disabled owner) t *phone-parallel-active* nil)))
+                    (r17-owner-stall-reported owner) nil *phone-parallel-active* t
+                    *phone-player-lane-active* (and (tanuki::r17-pipeline-player-lane pipeline)
+                                                   (tanuki::r27-player-lane-enabled (tanuki::r17-pipeline-player-lane pipeline))))
+              (setf (r17-owner-disabled owner) t *phone-parallel-active* nil *phone-player-lane-active* nil)))
       (error (e)
         (setf (r17-owner-disabled owner) t)
         (tanuki::r17-clear-marker)
@@ -312,6 +419,11 @@
                   *phone-view-ms* (phone-smooth *phone-view-ms* (/ (* 1000f0 view-ticks) internal-time-units-per-second)))
             (tanuki::r17-restore-stage-costs tanuki::*r15-sim-costs* sim-costs)
             (tanuki::r17-restore-stage-costs tanuki::*r14-view-costs* view-costs)
+            (setf *phone-player-lane-active*
+                  (tanuki::r27-lane-calibrate (tanuki::r17-pipeline-player-lane p)
+                     (/ (* 1000f0 step-ticks) internal-time-units-per-second)
+                     (/ (* 1000f0 view-ticks) internal-time-units-per-second)
+                     *phone-present-ms*))
             frame))))))
 
 #+ecl

@@ -76,15 +76,16 @@
       (setf (gethash map *r16-snapshot-kinds*) (make-hash-table :test #'eq))))
 (defun r16-kind-query (world kind)
   (let* ((map (world-entities world)) (table (r16-kind-table map))
-         (deltas (r16-delta-table)) (changes (make-hash-table :test #'eql))
+         (deltas nil) (changes nil)
          (cursor map) (base nil) (found nil))
     (multiple-value-setq (base found) (gethash kind table))
     (when (or found (gethash :r16-complete table)) (return-from r16-kind-query base))
+    (setf deltas (r16-delta-table))
     (loop for hops fixnum from 0 do
       (when (>= hops 512)
         (setf base (remove-if-not (lambda (e) (eq (entity-kind e) kind))
                                  (sort (pmap-values map) #'< :key #'entity-id)))
-        (clrhash changes) (return))
+        (when changes (clrhash changes)) (return))
       (let ((prior (gethash cursor *r16-snapshot-kinds*)))
         (when prior
           (multiple-value-setq (base found) (gethash kind prior))
@@ -110,11 +111,12 @@
           ;; changes. Keep the newest value when a single tick writes twice.
           (when (or (and entity (eq (entity-kind entity) kind))
                     (let ((old (pmap-get parent id))) (and old (eq (entity-kind old) kind))))
+            (unless changes (setf changes (make-hash-table :test #'eql)))
             (unless (nth-value 1 (gethash id changes))
               (setf (gethash id changes) (and entity (eq (entity-kind entity) kind) entity))))
           (setf cursor parent))))
     (setf (gethash kind table)
-          (if (zerop (hash-table-count changes)) base
+          (if (or (null changes) (zerop (hash-table-count changes))) base
               (let ((result nil) (insertions nil))
                 (dolist (e base)
                   (multiple-value-bind (value changed) (gethash (entity-id e) changes)
@@ -127,7 +129,21 @@
   (copy-list (r16-kind-query world kind)))
 
 (defun r16-entities-of-kinds (world kinds)
-  (sort (loop for kind in kinds append (world-of-kind world kind)) #'< :key #'entity-id))
+  "Retain exact stable-ID groups for the current immutable world map.
+   Room, collision, settlement and camera queries frequently ask for the
+   same two or three entity kinds in one tick."
+  (let* ((table (r16-kind-table (world-entities world)))
+         (groups (gethash :r27-combined table)))
+    (when groups
+      (multiple-value-bind (cached found) (gethash kinds groups)
+        (when found (return-from r16-entities-of-kinds (copy-list cached)))))
+    (let ((result (sort (loop for kind in kinds append (world-of-kind world kind)) #'< :key #'entity-id)))
+      ;; The first kind query may seed and clear TABLE. Publish after all
+      ;; kind lookups so the combined result is never lost during seeding.
+      (setf groups (or (gethash :r27-combined table)
+                       (setf (gethash :r27-combined table) (make-hash-table :test #'equal))))
+      (setf (gethash (copy-list kinds) groups) result)
+      (copy-list result))))
 ;;;; Combat reads only registered foe kinds and projectile/pickup kinds.
 ;;;; Sorted entity IDs retain the original deterministic effect ordering.
 (defvar *r16-combat-cache* (make-hash-table :test #'eq :weakness :key))
@@ -166,11 +182,38 @@
           (round (* (tpose-head-yaw pose) 6f0)) (round (* (tpose-head-pitch pose) 6f0))
           (round (* (tpose-mouth pose) 3f0)) (round (* (tpose-blink pose) 3f0))
           outfit)))
+(defun r27-y-root-p (m)
+  (declare (type mat4 m))
+  (and (= (aref m 1) 0f0) (= (aref m 3) 0f0) (= (aref m 4) 0f0)
+       (= (aref m 5) 1f0) (= (aref m 6) 0f0) (= (aref m 7) 0f0)
+       (= (aref m 9) 0f0) (= (aref m 11) 0f0) (= (aref m 15) 1f0)))
+(defun r27-y-root-mul (root local)
+  "Specialized affine root with rotation around Y. Preserve all local
+   homogeneous columns, including non-affine mod matrices."
+  (declare (type mat4 root local))
+  (let ((out (make-array 16 :element-type 'single-float))
+        (r00 (aref root 0)) (r20 (aref root 2))
+        (r02 (aref root 8)) (r22 (aref root 10))
+        (tx (aref root 12)) (ty (aref root 13)) (tz (aref root 14)))
+    (declare (type mat4 out) (type single-float r00 r20 r02 r22 tx ty tz))
+    (loop for off fixnum from 0 below 16 by 4
+          for x single-float = (aref local off)
+          for y single-float = (aref local (+ off 1))
+          for z single-float = (aref local (+ off 2))
+          for w single-float = (aref local (+ off 3))
+          do (setf (aref out off) (+ (* r00 x) (* r02 z) (* tx w))
+                   (aref out (+ off 1)) (+ y (* ty w))
+                   (aref out (+ off 2)) (+ (* r20 x) (* r22 z) (* tz w))
+                   (aref out (+ off 3)) w))
+    out))
 (defun r16-root-parts (root parts)
-  (loop for part in parts
-        for inst = (model-part-inst part)
-        collect (model-part-with part :inst (draw-inst-with inst :matrix
-                     (mat4-mul root (draw-inst-matrix inst))))))
+  (declare (type mat4 root))
+  (let ((fast (r27-y-root-p root)))
+    (loop for part in parts
+          for inst = (model-part-inst part)
+          for local = (draw-inst-matrix inst)
+          collect (model-part-with part :inst (draw-inst-with inst :matrix
+                          (if fast (r27-y-root-mul root local) (mat4-mul root local)))))))
 (defun r16-serpent-player-parts (g p root pose outfit)
   (let ((key (r16-local-serpent-key p pose (game-time g) outfit)))
     (let ((local (gethash key *r16-serpent-poses*)))

@@ -24,7 +24,13 @@
 (defun eco-hunger (e) (entity-prop e :eco-hunger 2f0))
 (defun eco-thirst (e) (entity-prop e :eco-thirst 2f0))
 (defun eco-sex (e) (entity-prop e :eco-sex (if (evenp (entity-id e)) :female :male)))
-(defun eco-animals (w) (remove-if-not #'eco-wild-p (world-entity-list w)))
+(defun eco-animals (w)
+  ;; Only the declared wildlife kinds can match. The indexed group retains
+  ;; the original entity-id ordering and still applies the sapience filter.
+  (remove-if-not #'eco-wild-p
+    (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-entities-of-kinds))
+        (r16-entities-of-kinds w (mapcar #'first +eco-species+))
+        (world-entity-list w))))
 (defun eco-habitats (w) (world-flag w :eco-habitats))
 (defun eco-habitat (w id) (cdr (assoc id (eco-habitats w))))
 (defun eco-habitat-center (h) (v3 (getf h :x) 0 (getf h :z)))
@@ -381,10 +387,7 @@
           when current collect current)))
 
 (defun eco-motion (w pp now dt terrain colliders &optional accelerated)
-  (let* ((animals (eco-animals w))
-         (candidates (append animals (remove-if-not #'eco-citizen-p (world-of-kind w :frontier-folk))
-                             (remove-if-not (lambda (e) (military-soldier-active-p w e)) (world-of-kind w :civic-soldier))))
-         (grid nil))
+  (let* ((initial w) (animals (eco-animals w)) (grid nil))
     (dolist (snapshot animals w)
       (let* ((e (world-entity w (entity-id snapshot)))
              (distance (if e (xz-distance pp (entity-pos e)) 1e6))
@@ -396,7 +399,17 @@
                          (> elapsed (+ .9f0 (* .17f0 (mod (entity-id e) 5))))))
           (setf w (eco-move w e pp now (if (or accelerated (and near (= cadence dt))) dt (min elapsed 1.8f0)) terrain colliders near
                             (when (>= now (entity-prop e :eco-decision-at -1f0))
-                              (eco-near-candidates (or grid (setf grid (eco-candidate-grid candidates))) w e)))))))))
+                              (eco-near-candidates
+                               (or grid
+                                   ;; No decision means no candidate list or
+                                   ;; grid allocation. Freeze the exact initial
+                                   ;; world so deferred queries keep old order.
+                                   (setf grid (eco-candidate-grid
+                                     (append animals
+                                      (remove-if-not #'eco-citizen-p (world-of-kind initial :frontier-folk))
+                                      (remove-if-not (lambda (e) (military-soldier-active-p initial e))
+                                                     (world-of-kind initial :civic-soldier))))))
+                               w e)))))))))
 (defun eco-time-skip (g seconds)
   (let* ((g (eco-game-init g)) (w (game-world g)) (now (world-clock w))
          (terrain (game-terrain g)) (colliders (destructible-colliders g)))

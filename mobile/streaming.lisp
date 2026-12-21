@@ -255,7 +255,7 @@
 (defun world-frame (g)
   "PURE: the valley, and everything in it, as one picture description."
   (when (boundp '*r14-view-costs*) (clrhash *r14-view-costs*))
-  (let* ((*world-query-cache* (make-hash-table :test #'eq)) (terrain (game-terrain g)) (mode (game-mode g)) (*r14-camera* (r14-timed :camera (game-camera g))) (items (r14-timed :vfx (game-vfx-items g))))
+  (let* ((*world-query-cache* (make-hash-table :test #'eq)) (terrain (game-terrain g)) (mode (game-mode g)) (player-job (and (fboundp 'r27-player-job) (r27-player-job g))) (*r14-camera* (r14-timed :camera (game-camera g))) (items (r14-timed :vfx (game-vfx-items g))))
     (make-frame :time (game-time g)
                 :camera *r14-camera*
                 :atmosphere (r14-timed :atmosphere (let ((pos (player-pos (game-player g))))
@@ -272,7 +272,7 @@
                                  (r14-timed :caravans (caravan-batches g))
                                  (r14-timed :witness (witness-batches g))
                                  (r14-timed :milestones (pilgrimage-batches g))
-                                 (r14-timed :player (r14-idle-hero-batches g))
+                                 (if player-job (r27-player-result g player-job) (r14-timed :player (r14-idle-hero-batches g)))
                                  (r14-timed :companion (companion-batches g))
                                  (r14-timed :swing (swing-batches g))
                                  (r14-timed :claws (claw-contact-batches g))

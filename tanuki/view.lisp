@@ -162,13 +162,20 @@ mandala is open, and with :talk when the tanuki is talking to it."
                (contact (when (and *mobile-support-registry* (fboundp 'r14-contact-height))
                           (multiple-value-list (r14-contact-height terrain cx cz rx rz))))
                (sampler (if contact (first contact) (terrain-height-fn terrain)))
-               (h0 (funcall sampler cx cz))
-               (h1 (funcall sampler (- cx rx) (- cz rz)))
-               (h2 (funcall sampler (+ cx rx) (- cz rz)))
-               (h3 (funcall sampler (- cx rx) (+ cz rz)))
-               (h4 (funcall sampler (+ cx rx) (+ cz rz)))
-               (near (max h0 h1 h2 h3 h4))
-               (flat (and *mobile-support-registry* (< (- near (min h0 h1 h2 h3 h4)) .005f0)))
+               (plane (second contact))
+               (half-range (when plane (+ (* rx (abs (second plane))) (* rz (abs (third plane))))))
+               ;; For a proven nonflat triangle, the exact maximum over
+               ;; the symmetric footprint is its centre plus slope extent.
+               ;; This replaces five calls through a heap closure. A tiny
+               ;; upper-bound margin only affects rejection, never depth.
+               (fast (and half-range (> half-range .0027f0)))
+               (h0 (unless fast (funcall sampler cx cz)))
+               (h1 (unless fast (funcall sampler (- cx rx) (- cz rz))))
+               (h2 (unless fast (funcall sampler (+ cx rx) (- cz rz))))
+               (h3 (unless fast (funcall sampler (- cx rx) (+ cz rz))))
+               (h4 (unless fast (funcall sampler (+ cx rx) (+ cz rz))))
+               (near (if fast (+ (first plane) half-range .00002f0) (max h0 h1 h2 h3 h4)))
+               (flat (and (not fast) *mobile-support-registry* (< (- near (min h0 h1 h2 h3 h4)) .005f0)))
                (deep 0f0))
           (when (< ly (+ near .04f0))
             (multiple-value-bind (verts stride)
