@@ -6,7 +6,7 @@
 (defvar *r12-native-active* nil)
 (defvar *r12-native-marker-pending* nil)
 (defun r12-native-marker ()
-  (merge-pathnames "r17-native-attempt.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
+  (merge-pathnames "r19-native-attempt.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
 (defun clear-r12-native-marker ()
   (when *r12-native-marker-pending*
     (ignore-errors (delete-file (r12-native-marker)))
@@ -30,11 +30,11 @@
   (let ((marker (r12-native-marker)) (snapshot nil))
     (if (probe-file marker)
         (progn (ignore-errors (delete-file marker))
-               (startup-log "R17 native acceleration skipped after interrupted launch"))
+               (startup-log "R19 native acceleration skipped after interrupted launch"))
         (handler-case
             (progn
               (with-open-file (out marker :direction :output :if-exists :supersede :if-does-not-exist :create)
-                (write-line "R17 AOT startup" out))
+                (write-line "R19 AOT startup" out))
               (setf *r12-native-marker-pending* t)
               (setf snapshot (snapshot-r12-definitions))
               (cffi:load-foreign-library 'r12-lib)
@@ -42,8 +42,8 @@
                 (when (cffi:null-pointer-p init) (error "R12 native initializer is missing"))
                 (cffi:foreign-funcall "ecl_init_module" :pointer (cffi:null-pointer) :pointer init :void))
               (setf *r12-native-active* t)
-              (startup-log "R17: native input, GUI, rendering and FFI active"))
+              (startup-log "R19: native input, GUI, rendering and FFI active"))
           (error (e)
             (when snapshot (restore-r12-definitions snapshot))
             (clear-r12-native-marker)
-            (startup-log (format nil "R17 portable fallback: ~A" e)))))))
+            (startup-log (format nil "R19 portable fallback: ~A" e)))))))

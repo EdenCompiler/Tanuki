@@ -76,10 +76,11 @@
                                      *r13-map-anchor* *r13-map-key* *r13-map-layer*
                                      *r16-map-overlay-key* *r16-map-overlay* *r12-hud-key* *r12-hud-value*
                                      *r12-hud-time* *r16-serpent-hits* *r16-serpent-misses*
+                                     *r19-resource-cache* *r19-witness-cache*
                                      leaf-mobile::*phone-step-ms* leaf-mobile::*phone-view-ms*)))
          (vals (append (mapcar (lambda (s) (make-hash-table :test (hash-table-test (symbol-value s)) :weakness :key)) weak)
                        (mapcar (lambda (s) (make-hash-table :test (hash-table-test (symbol-value s)))) strong)
-                       (list nil nil nil nil nil nil nil nil nil nil -1f0 0 0 0f0 0f0))))
+                       (list nil nil nil nil nil nil nil nil nil nil -1f0 0 0 nil nil 0f0 0f0))))
     (progv vars vals (funcall fn))))
 
 #+ecl

@@ -14,6 +14,7 @@ parser.add_argument("--memory-mib", type=int, default=3072)
 parser.add_argument("--log", default="low-end-benchmark.log")
 parser.add_argument("--disable-direct", action="store_true")
 parser.add_argument("--pipeline", action="store_true", help="Exercise the R17 simulation/view/render lanes")
+parser.add_argument("--packed", action="store_true", help="Exercise the R19 native dispatch and retained scenery")
 parser.add_argument("--cpu-only", action="store_true", help="Isolate frame preparation; not a presentation FPS test")
 parser.add_argument("--require-30", action="store_true", help="Fail the surrogate gate if p90 exceeds 33.3 ms")
 args = parser.parse_args()
@@ -26,12 +27,14 @@ if args.disable_direct:
     env["LEAF_DISABLE_DIRECT"] = "1"
 if args.cpu_only:
     env["LEAF_BENCH_CPU_ONLY"] = "1"
+if args.packed:
+    env["LEAF_BENCH_PASSIVE"] = "1"
 cpus = sorted(os.sched_getaffinity(0))
 def limit():
     os.sched_setaffinity(0, set(cpus[:args.cores]))
     cap = args.memory_mib * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-cmd = [str(Path(args.ecl).resolve()), "-norc", "-shell", "mobile/test-r17-pipeline-ecl.lisp" if args.pipeline else "mobile/test-r16-ecl.lisp"]
+cmd = [str(Path(args.ecl).resolve()), "-norc", "-shell", "mobile/test-r19-submit-ecl.lisp" if args.packed else ("mobile/test-r17-pipeline-ecl.lisp" if args.pipeline else "mobile/test-r16-ecl.lisp")]
 with open(args.log, "w") as log:
     result = subprocess.run(cmd, env=env, preexec_fn=limit, stdout=log, stderr=subprocess.STDOUT)
 text = Path(args.log).read_text(errors="replace")
@@ -44,7 +47,8 @@ p90 = statistics.quantiles(totals, n=10)[-1] if len(totals) >= 10 else max(total
 submits = [float(x) for x in re.findall(r":CPU-SUBMIT-MS ([\d.]+)", text)][5:]
 summary = {
     "measurement": "x86 host ECL preparation only" if args.cpu_only else "x86 host ECL + Mesa software rasterizer; not real-device FPS",
-    "parallel_pipeline": args.pipeline,
+    "parallel_pipeline": args.pipeline or args.packed,
+    "packed_submission": args.packed,
     "cores": args.cores, "address_space_mib": args.memory_mib, "resolution": [1600, 720],
     "frames": len(rows), "median_step_ms": statistics.median(x[0] for x in rows),
     "median_view_ms": statistics.median(x[1] for x in rows),

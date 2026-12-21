@@ -21,7 +21,7 @@
     (setf (symbol-value (find-symbol "*MOBILE-BULK-COPY*" :leaf)) *host-asset-copy*))
   (load (merge-pathnames f *module-dir*) :verbose nil :print nil))
 (dolist (f '("low-memory" "performance-r14" "performance-r15" "performance-r16" "streaming" "fast-shaders" "geometry-budget" "simulation-budget" "frame-meter"
-             "parallel-runtime" "responsive-loop" "ui-cache" "renderer-budget" "performance-r13"))
+             "parallel-runtime" "responsive-loop" "ui-cache" "packed-submit" "passive-render" "renderer-budget" "performance-r13"))
   (load (format nil "mobile/~A.lisp" f) :verbose nil :print nil))
 (ext:install-c-compiler)
 
@@ -157,6 +157,7 @@
      "mobile/tanuki-mobile.lisp" "mobile/parallel-runtime.lisp" "mobile/low-memory.lisp" "mobile/frame-meter.lisp" "mobile/responsive-loop.lisp" "mobile/performance-r13.lisp")
     ("render" "leaf-gl/gpu.lisp" "leaf-gl/font.lisp" "leaf-gl/renderer.lisp" "leaf-gl/visibility.lisp"
      "mobile/low-memory.lisp" "mobile/fast-shaders.lisp" "mobile/ui-cache.lisp" "mobile/renderer-budget.lisp" "mobile/performance-r13.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")
+    ("submit" "mobile/native-submit.lisp" "mobile/packed-submit.lisp")
     ("hud" "leaf/shape2d.lisp" "tanuki/ui-skin.lisp" "tanuki/minimap.lisp" "tanuki/hud-layouts.lisp"
      "tanuki/arena-hud.lisp" "tanuki/gear-ui.lisp" "tanuki/grimoire-ui.lisp" "tanuki/skill-tree-ui.lisp"
      "tanuki/economy-ui.lisp" "tanuki/menu.lisp" "tanuki/ui.lisp")
@@ -172,7 +173,7 @@
      "tanuki/world-physics.lisp" "tanuki/civilization.lisp" "tanuki/building-interiors.lisp"
      "tanuki/ruins.lisp" "tanuki/village-roads.lisp" "tanuki/terrain.lisp" "tanuki/chart.lisp"
      "tanuki/life-simulation.lisp" "tanuki/creature-intelligence.lisp" "tanuki/physics-laws.lisp"
-     "tanuki/registry.lisp" "tanuki/world.lisp" "tanuki/game.lisp" "tanuki/step.lisp" "tanuki/frontier.lisp" "tanuki/ecosystem.lisp" "tanuki/combat.lisp" "leaf/fp.lisp" "mobile/performance-r13.lisp" "mobile/performance-r14.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")))
+     "tanuki/registry.lisp" "tanuki/world.lisp" "tanuki/game.lisp" "tanuki/step.lisp" "tanuki/frontier.lisp" "tanuki/ecosystem.lisp" "tanuki/combat.lisp" "leaf/fp.lisp" "mobile/performance-r13.lisp" "mobile/performance-r14.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp" "mobile/passive-render.lisp")))
 (defparameter *input-names*
   '("MOBILE-MAIN" "R17-MAILBOX-SEND" "R17-MAILBOX-TRY-SEND" "R17-MAILBOX-RECEIVE" "R17-MAILBOX-CLOSE" "R17-PRIVATE-CACHES" "R17-STAGE-ERROR" "R17-PIPELINE-STATE" "R17-PIPELINE-FAILURE" "R17-PIPELINE-PUBLISH-STATE" "R17-COPY-STAGE-COSTS" "R17-RESTORE-STAGE-COSTS" "R17-START-PIPELINE" "R17-STOP-PIPELINE" "R17-PARALLEL-AVAILABLE-P" "R17-PIPELINE-MARKER" "R17-CLEAR-MARKER" "R17-MOBILE-START" "R17-MOBILE-SYNC" "R17-OWNER-STOP" "R17-OWNER-REFRESH" "R17-OWNER-START-IF-READY" "R17-OWNER-SUBMIT" "R17-OWNER-FRAME" "CHOOSE-WINDOW-CONFIG" "R13-STEP-BUDGET-P" "INPUT-STEP" "INPUT-MERGE" "INPUT-CONSUME" "ACTION-MASK" "INPUT-HELD-P" "INPUT-PRESSED-P" "INPUT-RELEASED-P"
     "COMBINE-MOBILE-UI" "PHONE-METER-UI" "PHONE-RECORD-PRESENTATION" "PHONE-P90-INTERVAL" "TOUCH-KEYS" "TOUCH-OVERLAY" "TOUCH-INPUT" "TOUCH-EVENT" "VISIBLE-BUTTONS" "BUTTON-AT"
@@ -192,7 +193,7 @@
     "STREAM-TERRAIN-TILE" "STREAM-PRUNE" "STREAM-BATCH" "STREAM-READ-MESH" "STREAM-READ-INSTANCES"
     "LITE-BATCH" "LITE-MESH" "LITE-TILE-BATCH-P" "LITE-STOCK-MESHES" "TERRAIN-TILE-DIST" "COARSE-TERRAIN-TILE" "GAMEPLAY-DRAW-DISTANCE" "STREAM-TERRAIN-P" "PHONE-LOD-BATCH" "PHONE-LOW-MESH" "LIGHTER-WORLD-FRAME" "WORLDSIM-STEP"))
 (defparameter *simulation-names*
-  '("R16-ENTITIES-OF-KINDS" "BUILDING-CAMERA-CLEAR" "ROOM-SUPPORT-TERRAIN" "ROOM-PLAYER-COLLIDERS" "ROOM-PLAYER-STEP" "R16-COMBAT-ENTITIES" "LIVING-FOES" "NEARBY-WITH" "R16-KIND-TABLE" "R16-KIND-QUERY" "R16-DELTA-TABLE" "R16-REGISTER-DELTA" "R16-RESOLVE-WORLD-INDEX" "WORLD-ENTITY-LIST" "WORLD-REMOVE" "WORLD-ADD" "WORLD-UPDATE" "ENTITY-WITH-PROP" "APPLY-EFFECTS" "APPLY-EFFECT" "RUN-FOES" "FRONTIER-STEP" "ECO-MOTION" "COMBAT-STEP" "R16-LOCAL-SERPENT-KEY" "R16-ROOT-PARTS" "R16-SERPENT-PLAYER-PARTS" "R15-TERRAIN-CELL" "R15-CONTACT-BASE" "R15-CONTACT-PLANE" "R15-PLANE-DEPTH" "R15-FAST-SUPPORT-DEPTH" "R15-VIEW-ENTITIES" "R15-BUDGETED-FRONTIER" "R15-SIM-MS" "STEP-EXPLORE" "GAME-STEP" "SEQUENCE-GROUP-BY" "MESH-BOUNDS" "R14-VISUAL-ENTITY-PARTS" "R14-PACKED-KIND" "R14-IDLE-HERO-BATCHES" "R14-PREPARE-ROAD" "R14-ROAD-RISE" "R14-CONTACT-ROADS" "R14-RUIN-OVERLAP-P" "R14-CONTACT-HEIGHT" "R14-SUPPORT-VERTEX-DEPTH" "R14-VIEW-MS" "WORLD-OF-KIND" "R16-MAP-STATIC-OVERLAY" "R13-MINIMAP-ILLUSTRATION" "WORLD-PUT" "WORLD-SET-FLAG" "MESH-HEIGHT-SAMPLER"
+  '("R19-PASSIVE-CACHE" "R19-ROTATE-Y-PACKED" "GEAR-RESOURCE-BATCHES" "WITNESS-BATCHES" "R16-ENTITIES-OF-KINDS" "BUILDING-CAMERA-CLEAR" "ROOM-SUPPORT-TERRAIN" "ROOM-PLAYER-COLLIDERS" "ROOM-PLAYER-STEP" "R16-COMBAT-ENTITIES" "LIVING-FOES" "NEARBY-WITH" "R16-KIND-TABLE" "R16-KIND-QUERY" "R16-DELTA-TABLE" "R16-REGISTER-DELTA" "R16-RESOLVE-WORLD-INDEX" "WORLD-ENTITY-LIST" "WORLD-REMOVE" "WORLD-ADD" "WORLD-UPDATE" "ENTITY-WITH-PROP" "APPLY-EFFECTS" "APPLY-EFFECT" "RUN-FOES" "FRONTIER-STEP" "ECO-MOTION" "COMBAT-STEP" "R16-LOCAL-SERPENT-KEY" "R16-ROOT-PARTS" "R16-SERPENT-PLAYER-PARTS" "R15-TERRAIN-CELL" "R15-CONTACT-BASE" "R15-CONTACT-PLANE" "R15-PLANE-DEPTH" "R15-FAST-SUPPORT-DEPTH" "R15-VIEW-ENTITIES" "R15-BUDGETED-FRONTIER" "R15-SIM-MS" "STEP-EXPLORE" "GAME-STEP" "SEQUENCE-GROUP-BY" "MESH-BOUNDS" "R14-VISUAL-ENTITY-PARTS" "R14-PACKED-KIND" "R14-IDLE-HERO-BATCHES" "R14-PREPARE-ROAD" "R14-ROAD-RISE" "R14-CONTACT-ROADS" "R14-RUIN-OVERLAP-P" "R14-CONTACT-HEIGHT" "R14-SUPPORT-VERTEX-DEPTH" "R14-VIEW-MS" "WORLD-OF-KIND" "R16-MAP-STATIC-OVERLAY" "R13-MINIMAP-ILLUSTRATION" "WORLD-PUT" "WORLD-SET-FLAG" "MESH-HEIGHT-SAMPLER"
     "ROAD-GAME-SYNC" "ROADBED-HEIGHT-OFFSET" "ROAD-SEGMENT-RISE" "TERRAIN-WITH-ROAD-PLAN"
     "TERRAIN-HEIGHT" "TERRAIN-VISUAL-HEIGHT" "RUIN-FLOOR-CONTAINING" "RUIN-FLOOR-LEVEL-AT" "RUIN-FLOOR-LEVEL"
     "RUIN-COLLIDERS" "RUIN-NEAR" "DESTRUCTIBLE-COLLIDERS" "ROOM-CURRENT" "ROOM-BUILT-P"
@@ -222,7 +223,7 @@
       (cond ((string= name "ffi") (write-ffi-unit src))
             ((string= name "records") (write-record-unit src (rest unit)))
             (t (write-function-unit src (rest unit)
-                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((member name '("hud" "gameplay" "rigs") :test #'string=) nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
+                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((member name '("hud" "gameplay" "rigs" "submit") :test #'string=) nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
                                :aliases *aliases*)))
       (format t "~&R14 compiling ~A~%" name) (finish-output)
       (multiple-value-bind (file warnings fail)

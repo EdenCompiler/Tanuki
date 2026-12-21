@@ -2,15 +2,28 @@
 ;;;; submission. Normal world physics/combat and native resolution are retained.
 (in-package :tanuki)
 (defun r15-budgeted-frontier (g dt)
-  "Background citizens/wildlife at 15 Hz. Preserve elapsed live world time."
+  "Alternate wildlife/events and resident steering. Both retain their
+   original 15 Hz budget and elapsed time, but no longer spike together."
+  ;; The old portable bytecode has the two-argument frontier function.
+  ;; Only the new native runtime owns the optional phased entry point.
+  (unless (and (fboundp 'leaf-gl::r19-native-submit)
+               (or (and (boundp 'leaf-mobile::*r12-native-active*) leaf-mobile::*r12-native-active*)
+                   (uiop:getenv "R12_NATIVE")))
+    (let* ((w (game-world g)) (now (world-clock w))
+           (previous (world-flag w :mobile-frontier-at))
+           (elapsed (if (and previous (<= previous now)) (- now previous) dt)))
+      (return-from r15-budgeted-frontier
+        (if (and previous (< (+ elapsed .0001f0) (/ 1f0 15f0))) g
+            (frontier-step (game-with g :world (world-set-flag w :mobile-frontier-at now))
+                           (min .20f0 elapsed))))))
   (let* ((w (game-world g)) (now (world-clock w))
-         (previous (world-flag w :mobile-frontier-at))
-         (elapsed (if (and previous (<= previous now)) (- now previous) dt)))
-    (if (and previous (< (+ elapsed .0001f0) (/ 1f0 15f0)))
-        g
-        (frontier-step (game-with g :world (world-set-flag w :mobile-frontier-at now))
-                       (min .20f0 elapsed)))))
-
+         (phase (world-flag w :mobile-frontier-phase :wildlife))
+         (key (if (eq phase :wildlife) :mobile-frontier-wildlife-at :mobile-frontier-residents-at))
+         (last (world-flag w key))
+         (elapsed (if (and last (<= last now)) (- now last) dt))
+         (next (if (eq phase :wildlife) :residents :wildlife)))
+    (setf w (world-set-flag (world-set-flag w key now) :mobile-frontier-phase next))
+    (frontier-step (game-with g :world w) (min .20f0 elapsed) phase)))
 (defvar *r15-sim-costs* (make-hash-table :test #'eq))
 (defmacro r15-sim-timed (category form)
   (let ((start (gensym "START")))

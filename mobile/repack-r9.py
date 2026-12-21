@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reuse the stock, verified R9 native runtime and compiled game data.
 
-Rebuilds a standalone unsigned APK with the R17 Lisp policy. Sign and verify
+Rebuilds a standalone unsigned APK with the R19 Lisp policy. Sign and verify
 the result with Android apksigner before installing. The game remains Lisp.
 """
 from pathlib import Path
@@ -12,11 +12,11 @@ import zipfile
 root = Path(__file__).resolve().parent.parent
 src, dst = map(Path, sys.argv[1:3])
 
-def manifest_r17(data):
+def manifest_r19(data):
     for old, new in [
         ("org.leaf.tanuki.compat", "org.leaf.tanuki.r13app"),
         ("Tanuki - Compatibility", "Tanuki - Mobile Engine"),
-        ("0.9-mobile-alpha", "1.7-mobile-alpha"),
+        ("0.9-mobile-alpha", "1.9-mobile-alpha"),
     ]:
         old, new = old.encode("utf-16le"), new.encode("utf-16le")
         assert len(old) == len(new) and data.count(old) == 1
@@ -36,7 +36,7 @@ def manifest_r17(data):
                 _, name, _, _, _, form, old = struct.unpack_from("<IIIHBBI", data, at)
                 if name < len(resource_ids) and resource_ids[name] == 0x0101021B:
                     assert form == 0x10 and old == 9
-                    struct.pack_into("<I", data, at + 16, 17)
+                    struct.pack_into("<I", data, at + 16, 19)
                     replaced = True
         pos += size
     assert replaced
@@ -52,7 +52,7 @@ with zipfile.ZipFile(src) as old, zipfile.ZipFile(dst, "w") as new:
         elif item.filename == "assets/compiled.bundle":
             names = ("low-memory.lisp", "performance-r14.lisp", "performance-r15.lisp", "performance-r16.lisp", "streaming.lisp", "fast-shaders.lisp",
                      "geometry-budget.lisp", "simulation-budget.lisp", "frame-meter.lisp", "parallel-runtime.lisp",
-                     "responsive-loop.lisp", "ui-cache.lisp", "renderer-budget.lisp", "performance-r13.lisp", "load-native-r12.lisp", "native-r12-symbols.sexp")
+                     "responsive-loop.lisp", "ui-cache.lisp", "packed-submit.lisp", "passive-render.lisp", "renderer-budget.lisp", "performance-r13.lisp", "load-native-r12.lisp", "native-r12-symbols.sexp")
             magic, count = struct.unpack_from("<II", data)
             assert magic == 0x3142464C
             extra = bytearray()
@@ -62,7 +62,7 @@ with zipfile.ZipFile(src) as old, zipfile.ZipFile(dst, "w") as new:
                 extra += struct.pack("<II", len(name), len(patch)) + name + patch
             data = struct.pack("<II", magic, count + len(names)) + data[8:] + extra
         elif item.filename == "AndroidManifest.xml":
-            data = manifest_r17(data)
+            data = manifest_r19(data)
         new.writestr(item, data)
     library = root / "dist/android/lib/arm64-v8a/libleaf_r12.so"
     assert library.is_file(), "Build the R12 ARM64 AOT library first"
