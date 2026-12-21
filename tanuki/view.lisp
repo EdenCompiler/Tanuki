@@ -39,16 +39,22 @@ mandala is open, and with :talk when the tanuki is talking to it."
     (return-from entity-parts (eco-forage-model (entity-root g e) (/ (eco-stock e) (eco-capacity e)))))
   (when (eq (entity-kind e) :eco-spring)
     (return-from entity-parts (eco-spring-model (entity-root g e) (/ (eco-stock e) (eco-capacity e)))))
-  (let* ((model (registry-model (game-registry g) (entity-kind e)))
-         (static (and model (member (entity-kind e)
-                                    '(:frontier-house :frontier-stall :village-hall :village-garden :village-gate))
-                      ;; Model function may be overridden by mods; only stock registry identities are cached.
-                      (eq model (registry-model (base-mod-registry) (entity-kind e)))))
+  (let* ((kind (entity-kind e))
+         (model (registry-model (game-registry g) kind))
+         (stock (and model (eq model (registry-model (base-mod-registry) kind))))
+         (static (and stock (member kind
+                                    '(:frontier-house :frontier-stall :village-hall :village-garden :village-gate))))
          (cached (and static (gethash e *static-entity-parts*))))
     (when model
       (if (and cached (eq (first cached) model) (eq (second cached) (game-terrain g)))
           (copy-list (third cached))
-          (let ((parts (funcall model (view-entity g e) (entity-root g e) (game-time g)
+          (let ((parts (funcall model
+                                (if (and stock (member kind '(:lantern :stone :plinth :sprout :wisp :pool
+                                    :fragment :withered :accord-lantern :ocean-landing :frontier-house
+                                    :frontier-stall :village-gate :village-garden :village-hall :village-well
+                                    :history-monument :history-invention :patron-temple :railway-platform)))
+                                    e (view-entity g e))
+                                (entity-root g e) (game-time g)
                                 (- (game-time g) (entity-prop e :changed -100.0)))))
             (when static (setf (gethash e *static-entity-parts*) (list model (game-terrain g) (copy-list parts))))
             parts)))))
@@ -133,9 +139,9 @@ mandala is open, and with :talk when the tanuki is talking to it."
                (rz (+ (* (abs (aref mat 2)) (max (abs (v3-x lo)) (abs (v3-x hi))))
                       (* (abs (aref mat 6)) (max (abs (v3-y lo)) (abs (v3-y hi))))
                       (* (abs (aref mat 10)) (max (abs (v3-z lo)) (abs (v3-z hi))))))
-               (sampler (if (and *mobile-support-registry* (fboundp 'r14-contact-height))
-                            (r14-contact-height terrain cx cz rx rz)
-                            (terrain-height-fn terrain)))
+               (contact (when (and *mobile-support-registry* (fboundp 'r14-contact-height))
+                          (multiple-value-list (r14-contact-height terrain cx cz rx rz))))
+               (sampler (if contact (first contact) (terrain-height-fn terrain)))
                (h0 (funcall sampler cx cz))
                (h1 (funcall sampler (- cx rx) (- cz rz)))
                (h2 (funcall sampler (+ cx rx) (- cz rz)))
@@ -149,7 +155,7 @@ mandala is open, and with :talk when the tanuki is talking to it."
               (declare (type (simple-array single-float (*)) verts))
               (if (and *mobile-support-registry* (fboundp 'r14-support-vertex-depth))
                   (setf deep (if (fboundp 'r15-fast-support-depth)
-                                 (r15-fast-support-depth terrain verts mat near flat cx cz rx rz sampler)
+                                 (r15-fast-support-depth terrain verts mat near flat cx cz rx rz sampler (second contact) (not (null contact)))
                                  (r14-support-vertex-depth verts mat near flat sampler)))
                   (progn
                     (loop for i fixnum from 0 below (length verts) by +vertex-floats+

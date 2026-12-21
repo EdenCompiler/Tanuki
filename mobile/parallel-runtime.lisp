@@ -199,7 +199,7 @@
 
 #+ecl
 (defun r17-pipeline-marker ()
-  (merge-pathnames "r22-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
+  (merge-pathnames "r23-parallel-session.txt" (uiop:ensure-directory-pathname (uiop:getenv "HOME"))))
 #+ecl
 (defun r17-clear-marker ()
   (ignore-errors (delete-file (r17-pipeline-marker))))

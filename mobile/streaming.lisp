@@ -9,7 +9,7 @@
   (batches (make-hash-table :test #'eql))
   (age (make-hash-table :test #'eql))
   (terrain-cache (make-hash-table :test #'equal))
-  (epoch 0) (batch-misses 0) (mesh-misses 0) (array-misses 0))
+  (epoch 0) (batch-misses 0) (mesh-misses 0) (array-misses 0) (packet-opens 0) visible-ids visible-batches scene-cache (visible-hits 0))
 (defvar *mobile-stream* nil)
 
 (defun stream-index (path surfaces)
@@ -37,21 +37,38 @@
                           :descriptions (coerce (getf meta :batches) 'simple-vector)
                           :chunks chunks :surfaces surfaces)))))
 
+(defvar *stream-packet-reader* nil)
+(defun stream-with-reader (pack fn)
+  "Reuse one packet file for a scene's cold cell reads. Warm frames never
+   open it, and the dynamically bound handle is owned by the scene lane."
+  (if (and *stream-packet-reader* (eq pack (car *stream-packet-reader*)))
+      (funcall fn
+        (or (cdr *stream-packet-reader*)
+            (setf (cdr *stream-packet-reader*)
+                  (progn (incf (stream-pack-packet-opens pack))
+                         (open (stream-pack-path pack) :element-type '(unsigned-byte 8))))))
+      (progn (incf (stream-pack-packet-opens pack))
+        (with-open-file (in (stream-pack-path pack) :element-type '(unsigned-byte 8))
+          (funcall fn in)))))
+
 (defun stream-read-mesh (pack id)
   (or (gethash id (stream-pack-mesh-cache pack))
-      (progn (incf (stream-pack-mesh-misses pack))
-      (with-open-file (in (stream-pack-path pack) :element-type '(unsigned-byte 8))
-        (file-position in (first (aref (stream-pack-meshes pack) id)))
-        (setf (gethash id (stream-pack-mesh-cache pack)) (leaf::cache-read-mesh in))))))
-
+      (progn
+        (incf (stream-pack-mesh-misses pack))
+        (stream-with-reader pack
+          (lambda (in)
+            (unless (file-position in (first (aref (stream-pack-meshes pack) id)))
+              (error "Unable to seek to stock mesh"))
+            (setf (gethash id (stream-pack-mesh-cache pack)) (leaf::cache-read-mesh in)))))))
 (defun stream-read-instances (pack id)
   (or (gethash id (stream-pack-array-cache pack))
       (let ((record (aref (stream-pack-arrays pack) id)))
         (incf (stream-pack-array-misses pack))
-        (with-open-file (in (stream-pack-path pack) :element-type '(unsigned-byte 8))
-          (file-position in (car record))
-          (setf (gethash id (stream-pack-array-cache pack))
-                (leaf::cache-vector in (make-array (cdr record) :element-type 'single-float) t))))))
+        (stream-with-reader pack
+          (lambda (in)
+            (unless (file-position in (car record)) (error "Unable to seek to stock instances"))
+            (setf (gethash id (stream-pack-array-cache pack))
+                  (leaf::cache-vector in (make-array (cdr record) :element-type 'single-float) t)))))))
 
 (defun stream-batch (pack id)
   (setf (gethash id (stream-pack-age pack)) (stream-pack-epoch pack))
@@ -95,7 +112,11 @@
     (if (not (and pack (eq scenery (stream-pack-scenery pack))))
         (funcall *r11-old-visible-scenery* scenery pos profile)
         (let* ((radius 30f0) (step +scenery-tile-size+)
-               (x (v3-x pos)) (z (v3-z pos)) (result nil))
+               (x (v3-x pos)) (z (v3-z pos)) (ids nil)
+               (*stream-packet-reader* (cons pack nil)))
+          ;; The sorted cell traversal and thresholds are unchanged. Keep a
+          ;; stable signature for the exact visible LOD set, not a rounded
+          ;; player position that could hide a newly visible obstacle.
           (loop for cx from (floor (- x radius) step) to (floor (+ x radius) step) do
             (loop for cz from (floor (- z radius) step) to (floor (+ z radius) step)
                   for dx = (max 0f0 (- (* cx step) x) (- x (* (1+ cx) step)))
@@ -108,8 +129,34 @@
                              (key (second (aref (stream-pack-meshes pack) (second desc)))))
                         (unless (and (> distance 7f0)
                                      (member key '(:tuft :tuft-mid :tuft-far :blade :blade-mid :blade-far)))
-                          (push (stream-batch pack id) result))))))
-          (nreverse result)))))
+                          (push id ids))))))
+          (setf ids (nreverse ids))
+          (if (equal ids (stream-pack-visible-ids pack))
+              (progn
+                (incf (stream-pack-visible-hits pack))
+                (dolist (id ids) (setf (gethash id (stream-pack-age pack)) (stream-pack-epoch pack)))
+                (stream-pack-visible-batches pack))
+              (unwind-protect
+                  (let ((batches (mapcar (lambda (id) (stream-batch pack id)) ids)))
+                    (setf (stream-pack-visible-ids pack) ids
+                          (stream-pack-visible-batches pack) batches))
+                (when (cdr *stream-packet-reader*) (close (cdr *stream-packet-reader*)))))))))
+
+(defun r23-static-scenery (g terrain pos)
+  (let* ((raw (visible-scenery-batches (game-scenery g) pos (settings-graphics (game-settings g))))
+         (pack *mobile-stream*)
+         (w (game-world g))
+         (growth (civic-growth-p w))
+         (scars (world-flag w :land-scars))
+         (plan (and growth (civic-road-plan w)))
+         (prior (and pack (stream-pack-scene-cache pack))))
+    (if (and prior (eq (first prior) raw) (eq (second prior) terrain)
+             (eq (third prior) growth) (eq (fourth prior) scars) (eq (fifth prior) plan))
+        (sixth prior)
+        (let ((out (civic-scenery-batches g (generated-scenery terrain raw))))
+          (when pack
+            (setf (stream-pack-scene-cache pack) (list raw terrain growth scars plan out)))
+          out))))
 
 (defvar *r11-old-visible-terrain* (symbol-function 'visible-generated-terrain))
 (defun stream-terrain-p (terrain pack)
@@ -203,7 +250,7 @@
             :all-arrays (length (stream-pack-arrays p))
             :terrain-tiles (hash-table-count (stream-pack-terrain-cache p))
             :batch-misses (stream-pack-batch-misses p) :mesh-misses (stream-pack-mesh-misses p)
-            :array-misses (stream-pack-array-misses p)))))
+            :array-misses (stream-pack-array-misses p) :packet-opens (stream-pack-packet-opens p) :visible-hits (stream-pack-visible-hits p)))))
 
 (defun world-frame (g)
   "PURE: the valley, and everything in it, as one picture description."
@@ -216,8 +263,7 @@
                                 (chromatic-atmosphere g (season-atmosphere (weather-atmosphere (life-atmosphere (game-world g) (atmosphere-at (terrain-regions terrain) (v3-x pos) (v3-z pos) (world-clock (game-world g)))) kind strength) (world-clock (game-world g)))))))
                 :batches (append (r14-timed :terrain (visible-generated-terrain terrain (player-pos (game-player g))
                                                                (if (member :leaf-mobile-build *features*) 230f0 555f0)))
-                                 (r14-timed :scenery (civic-scenery-batches g
-                                   (generated-scenery terrain (visible-scenery-batches (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g))))))
+                                 (r14-timed :scenery (r23-static-scenery g terrain (player-pos (game-player g))))
                                  (r14-timed :construction (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g))))
                                  (r14-timed :entities (entity-batches g))
                                  (r14-timed :rail (railway-train-batches g))

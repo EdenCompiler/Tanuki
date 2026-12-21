@@ -47,12 +47,16 @@
 
 (defun r14-contact-roads (grid lx lz hx hz)
   "Every raised road that might touch the transformed mesh AABB."
-  (let ((seen (make-hash-table :test #'eq)) (roads nil))
-    (loop for i from (floor lx 24f0) to (floor hx 24f0) do
-      (loop for j from (floor lz 24f0) to (floor hz 24f0) do
+  (let* ((ix (floor lx 24f0)) (jx (floor hx 24f0))
+         (iz (floor lz 24f0)) (jz (floor hz 24f0))
+         ;; Tiny limb footprints normally touch only one road cell.
+         (seen (unless (and (= ix jx) (= iz jz)) (make-hash-table :test #'eq)))
+         (roads nil))
+    (loop for i from ix to jx do
+      (loop for j from iz to jz do
         (dolist (segment (gethash (cons i j) grid))
-          (unless (gethash segment seen)
-            (setf (gethash segment seen) t)
+          (unless (and seen (gethash segment seen))
+            (when seen (setf (gethash segment seen) t))
             (destructuring-bind (ax az bx bz half &rest rest) segment
               (declare (ignore rest))
               (when (and (<= (- (min ax bx) half) hx) (>= (+ (max ax bx) half) lx)
@@ -71,13 +75,16 @@
   (let ((pack *mobile-stream*) (base (terrain-visual-height-fn terrain)))
     (if (not (and pack base (stream-terrain-p terrain pack)))
         (terrain-height-fn terrain)
-        (let* ((base (if (fboundp 'r15-contact-base) (r15-contact-base terrain cx cz rx rz) base))
+        (let* ((cell (when (fboundp 'r15-terrain-cell) (r15-terrain-cell terrain cx cz rx rz)))
+               (base (if (fboundp 'r15-contact-base) (r15-contact-base terrain cx cz rx rz cell) base))
                (lx (- cx rx .001f0)) (lz (- cz rz .001f0))
                (hx (+ cx rx .001f0)) (hz (+ cz rz .001f0))
                (roads (r14-contact-roads (or (terrain-road-grid terrain) (roadbed-grid)) lx lz hx hz))
                (ruin (r14-ruin-overlap-p lx lz hx hz)))
           (cond
-            ((and (null roads) (not ruin)) base)
+            ((and (null roads) (not ruin))
+             (values base (when (and cell (tenth cell) (fboundp 'r23-cell-plane))
+                            (r23-cell-plane terrain cx cz cell))))
             (t (lambda (x z)
                  (declare (type single-float x z))
                  (let ((rise 0f0))

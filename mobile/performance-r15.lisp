@@ -202,8 +202,8 @@
               (aref verts (1+ a)) (aref verts (1+ b)) (aref verts (1+ c)) (aref verts (1+ d))
               (cond (first-triangle :first) (second-triangle :second) (t nil)))))))
 
-(defun r15-contact-base (terrain cx cz rx rz)
-  (let ((cell (r15-terrain-cell terrain cx cz rx rz)))
+(defun r15-contact-base (terrain cx cz rx rz &optional (cell (r15-terrain-cell terrain cx cz rx rz)))
+  (let ((cell cell))
     (if (not cell) (terrain-visual-height-fn terrain)
         (destructuring-bind (i j half scale end ha hb hc hd triangle) cell
           (declare (ignore triangle) (type single-float i j half scale end ha hb hc hd))
@@ -215,6 +215,13 @@
               (if (<= (+ u v) 1f0)
                   (+ ha (* u (- hb ha)) (* v (- hc ha)))
                   (+ hd (* (- 1f0 u) (- hc hd)) (* (- 1f0 v) (- hb hd))))))))))
+(defun r23-cell-plane (terrain cx cz cell)
+  (destructuring-bind (i j half scale end ha hb hc hd triangle) cell
+    (declare (ignore i j half end))
+    (list (terrain-visual-height terrain cx cz)
+          (* scale (if (eq triangle :first) (- hb ha) (- hd hc)))
+          (* scale (if (eq triangle :first) (- hc ha) (- hd hb))))))
+
 (defun r15-contact-plane (terrain cx cz rx rz)
   (when (and *mobile-stream* (stream-terrain-p terrain *mobile-stream*))
     (let ((cell (r15-terrain-cell terrain cx cz rx rz)))
@@ -222,11 +229,7 @@
                  (not (r14-ruin-overlap-p (- cx rx .001f0) (- cz rz .001f0) (+ cx rx .001f0) (+ cz rz .001f0)))
                  (not (r14-contact-roads (or (terrain-road-grid terrain) (roadbed-grid))
                            (- cx rx .001f0) (- cz rz .001f0) (+ cx rx .001f0) (+ cz rz .001f0))))
-        (destructuring-bind (i j half scale end ha hb hc hd triangle) cell
-          (declare (ignore i j half end))
-          (list (terrain-visual-height terrain cx cz)
-                (* scale (if (eq triangle :first) (- hb ha) (- hd hc)))
-                (* scale (if (eq triangle :first) (- hc ha) (- hd hb)))))))))
+        (r23-cell-plane terrain cx cz cell)))))
 (defun r15-plane-depth (verts mat near plane)
   "A linear height plane turns the exact penetration scan into a dot product."
   (declare (type (simple-array single-float (*)) verts mat) (type single-float near))
@@ -244,8 +247,8 @@
             for wy single-float = (+ cy (* x mx) (* y my) (* z mz))
             when (< wy limit) do (setf deep (max deep (+ bias (* x a) (* y b) (* z c)))))
       deep)))
-(defun r15-fast-support-depth (terrain verts mat near flat cx cz rx rz &optional sampler)
-  (let ((plane (and (not flat) (r15-contact-plane terrain cx cz rx rz))))
+(defun r15-fast-support-depth (terrain verts mat near flat cx cz rx rz &optional sampler known-plane plane-ready)
+  (let ((plane (and (not flat) (if plane-ready known-plane (r15-contact-plane terrain cx cz rx rz)))))
     (if plane (r15-plane-depth verts mat near plane)
         (r14-support-vertex-depth verts mat near flat (or sampler (r14-contact-height terrain cx cz rx rz))))))
 
