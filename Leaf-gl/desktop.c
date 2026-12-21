@@ -280,10 +280,11 @@ int main(int argc, char **argv) {
                   (arena_parity||arena_reference)?WAVES:(source_strikes||punctuation_fight||boss||combat_parity||adaptive||rival_scene||weave_scene||vortex_fight) ? ARENA
                   : (training||!strcmp(scenario,"shot-lane")) ? TRAINING
                   : (village || ruin || story || shop || (!strcmp(scenario,"elemental-mastery") || pattern_scene || aura_scene || defence_scene || glyph_scene) || !strcmp(scenario,"resource-grove") || !strcmp(scenario,"rail-trip") || !strcmp(scenario,"refugee-journey") || !strcmp(scenario,"market-supply") || bell || !strcmp(scenario,"interior") || upstairs ||
-                     (!strcmp(scenario, "folk")||!strcmp(scenario,"ui-secondary")||!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"ritual-art")))
+                     (!strcmp(scenario, "folk")||!strcmp(scenario,"ui-secondary")||!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")||!strcmp(scenario,"ritual-art")))
                       ? STORY
                       : SANDBOX,
                   (boss||!strcmp(scenario,"combat-serpent")) ? SERPENT : TANUKI, seed);
+        a->classic_visual_reference=!strcmp(scenario,"illustrated-valley");
         a->low_end = !normal_quality;
         a->settings.graphics = normal_quality ? 2 : 0;
         if(source_strikes){
@@ -1410,7 +1411,7 @@ int main(int argc, char **argv) {
                     in.pressed[KEY_ENTER] = true;
                 if (n >= 270 && a->screen == PLAY)
                     in.down[KEY_W] = true;
-            } else if(!strcmp(scenario,"illustrated-valley")){
+            } else if(!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")){
                 in.down[KEY_W]=n<90;
                 if(n>=170){
                     /* Turn toward the western garden path instead of walking
@@ -1939,7 +1940,7 @@ int main(int argc, char **argv) {
             resident_dialogue+=a->screen==DIALOGUE&&a->talking_to==resident_subject;
         }
         if(test&&!strcmp(scenario,"heritage"))saw_heritage|=heritage_attended(&a->game,1);
-        if(test && !strcmp(scenario,"illustrated-valley"))
+        if(test && (!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")))
             for(int k=0;k<MAX_PROJECTILES;k++)saw_projectile|=a->game.shots[k].active&&!a->game.shots[k].enemy;
         if(test&&!strcmp(scenario,"ritual-art")){
             ritual_loom+=a->cast_pending&&a->queued_school==LOOM;
@@ -2221,7 +2222,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "Bell was not discovered or dialogue did not advance\n");
             return 2;
         }
-        if(!strcmp(scenario,"illustrated-valley")&&(!saw_projectile||a->game.deeds.casts<1||!a->renderer.blighted||a->screen!=PLAY)){
+        if((!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening"))&&(!saw_projectile||a->game.deeds.casts<1||a->renderer.blighted!=a->classic_visual_reference||a->screen!=PLAY)){
             fprintf(stderr,"Illustrated valley route did not render a player projectile or the blighted world\n");return 2;
         }
         if(!strcmp(scenario,"ui-author")&&(a->screen!=PLAY||a->game.deeds.casts<2||!a->editor_trial_ran)) {

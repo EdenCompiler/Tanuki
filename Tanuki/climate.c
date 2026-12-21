@@ -316,6 +316,17 @@ LeafAtmosphere valley_atmosphere(Vec3 pos,float clock,Weather weather,bool livin
         a.water=tint(a.water,shade(r->fog,.5f),.6f*w);
         haze+=w*(r->haze-1);
     }
+    /* The bundled Salt Flats region is appended after the stock regions
+       in the canonical registry, including its atmospheric contribution. */
+    float salt=1-smoothstep(.45f*44.f,44.f,hypotf(pos.x,pos.z+168));
+    if(salt>0){
+        Color c=RGB(.95f,.95f,.90f);
+        a.fog=tint(a.fog,shade(c,.55f),.74f*salt);
+        a.horizon=tint(a.horizon,shade(c,1.7f),.8f*salt);
+        a.zenith=tint(a.zenith,shade(c,.4f),.5f*salt);
+        a.water=tint(a.water,shade(c,.5f),.6f*salt);
+        haze+=salt*(.60f-1);
+    }
     a.density=.0065f*fmaxf(.3f,haze);
     if(living_cycle){
         float angle=LEAF_TAU*(fmodf(clock,120)/120-.25f),s=sinf(angle);

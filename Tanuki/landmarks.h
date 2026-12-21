@@ -15,4 +15,6 @@ void landmarks_tick(Game *g);
 int landmarks_collect(Game *g,float reach);
 int landmarks_lore_count(Game const *g);
 void landmarks_draw(Mesh *m,const Game *g,Vec3 focus,float reach);
+bool landmark_fragment_light(const Game *g,int index,Vec3 *position);
+void landmark_fragment_glow(Mesh *mesh,const Game *g,Vec3 focus,float reach);
 #endif

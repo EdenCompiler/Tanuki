@@ -37,6 +37,9 @@ int main(int argc,char **argv) {
     a->settings.minimap=true;
     a->low_end=true;
     draw(a,argc>1?argv[1]:NULL);
+    assert(!a->renderer.blighted); /* Original living world is initially restored. */
+    a->classic_visual_reference=true;draw(a,NULL);assert(a->renderer.blighted);
+    a->classic_visual_reference=false;
     click(a,1148,126);assert(a->screen==MAP);
     key(a,KEY_M);assert(a->screen==PLAY);
     click(a,382,682);assert(a->screen==CONTROLS);

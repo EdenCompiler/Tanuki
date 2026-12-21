@@ -118,6 +118,7 @@ typedef struct {
     uint32_t chosen_seed;
     size_t caret;
     bool select_all, save_select, photo_capture, capture_clean;
+    bool classic_visual_reference; /* stock pre-campaign camera fixture only */
     int trial_choice, trial_preset, workshop_model, archive_page, archive_bind, lore_selection;
     WorkshopView workshop;
     int journal_tab,history_filter;

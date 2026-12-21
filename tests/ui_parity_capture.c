@@ -22,7 +22,7 @@ int main(int argc,char **argv){
     App *a=calloc(1,sizeof *a);assert(a&&app_init(a,SDL_GL_GetProcAddress,"/tmp/tanuki-parity-save",false));
     a->low_end=true;a->selection=0;a->screen=TITLE;shot(a,argv[1],"title");
     a->screen=OPTIONS;shot(a,argv[1],"settings");
-    app_start(a,STORY,TANUKI,12345678);a->low_end=true;a->settings.minimap=true;a->settings.hud_detail=0;
+    app_start(a,STORY,TANUKI,12345678);a->classic_visual_reference=true;a->low_end=true;a->settings.minimap=true;a->settings.hud_detail=0;
     a->screen=PLAY;a->settings.hud=1;shot(a,argv[1],"exploration");
     assert(a->renderer.blighted&&a->renderer.zone_count==0);
     a->game.shrine_solved=1;shot(a,argv[1],"restored-shrine");

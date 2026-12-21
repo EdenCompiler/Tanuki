@@ -1165,3 +1165,27 @@ is used by collision, wildlife and projectile queries, and land scars
 remove destroyed plants. Nonzero seeds retain the previous generator.
 Settled ground decoration, exact source foliage mesh profiles, light
 and postprocessing still differ in some cases.
+
+## 0.99 — source lighting, sky, and collectible glow
+
+The freshly uploaded original Lisp ZIP is identical byte-for-byte to
+the reference used for the terrain and flora milestones. The source
+atmosphere order now matches across all 17 regions (including bundled
+Salt Flats), both static lunar and living day/night modes, five
+weather/season points per mode: 170 source scenarios, all 24 tested
+atmospheric components within 0.0000001. The original static lunar
+opening retains its violet sky with blighted soil; the original living
+sandbox instead starts colorful with its day/night weather cycle.
+The optional pilgrimage still restores pigments, while creative color
+switching operates through terrain zones without desaturating the UI or
+unrelated magic. The stock visual regression route is separate from
+actual living gameplay, just as in the Lisp source.
+
+Lore fragments now have the source rotating scroll, two capsule caps,
+0.65m additive gold sphere, floor ring and 5m local point light. Taking
+a fragment removes its physical model, glow and light together. The
+opening static lamplight positions and source intensity are matched,
+while native mutable lanterns retain programmable radiance. Low tier
+retains the two-light and bounded shadow budget without artificial fog.
+The source post shader and decorative entity geometry still differ in
+places; numerical atmosphere parity does not imply pixel-identical art.

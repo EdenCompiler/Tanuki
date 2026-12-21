@@ -3,6 +3,8 @@
 #include "landmarks.h"
 #include "deeds.h"
 #include "bestiary.h"
+#include "../Leaf/fxgeo.h"
+#include "../Leaf/surface.h"
 #include <stdio.h>
 #include <string.h>
 /* Authored fragments and court coordinates from the supplied World History r2 source. */
@@ -169,15 +171,38 @@ void landmarks_tick(Game *g){
     }
 
 }
+/* Source fragment-model: portable scroll turns above the ground, with a
+   spherical additive halo. The same discovery bit controls body, halo
+   and light, so collection cannot leave a ghost light behind. */
+bool landmark_fragment_light(const Game *g,int index,Vec3 *position){
+    if(index<0||index>=LORE_COUNT||(g->lore_found&(1u<<index))||
+       (g->mode!=STORY&&g->mode!=SANDBOX))return false;
+    const LorePage *l=&lore_pages[index];
+    *position=V3(l->x,terrain_height(g->terrain,l->x,l->z)+1.f,l->z);
+    return true;
+}
+void landmark_fragment_glow(Mesh *mesh,const Game *g,Vec3 focus,float reach){
+    for(int i=0;i<LORE_COUNT;i++){
+        Vec3 p;if(!landmark_fragment_light(g,i,&p)||xzdist(focus,p)>reach)continue;
+        p.y-=.2f-.12f*sinf(g->time*2);
+        size_t first=mesh->count;
+        mesh_ellipsoid(mesh,p,V3(.65f,.65f,.65f),0,16,8,RGB(1,.9f,.5f));
+        leaf_glow_style_range(mesh,first,.8f);
+        p.y=terrain_height(g->terrain,p.x,p.z)+.06f;
+        leaf_glow_annulus(mesh,p,.67f,.73f,NULL,NULL,RGB(1,.9f,.5f),.9f,true);
+    }
+}
 void landmarks_draw(Mesh *m,const Game *g,Vec3 focus,float reach){
     if(g->mode!=STORY&&g->mode!=SANDBOX)return;
-    for(int k=0;k<LORE_COUNT;k++){
-        const LorePage *l=&lore_pages[k];if(g->lore_found&(1u<<k))continue;
-        Vec3 p=V3(l->x,terrain_height(g->terrain,l->x,l->z)+.20f,l->z);
-        if(xzdist(focus,p)>reach)continue;
-        float a=g->time*.6f+k;mesh_box(m,p,V3(.27f,.035f,.19f),a,RGB(.92f,.80f,.55f));
-        for(int i=-1;i<=1;i++){Vec3 q=vadd(p,rotate_y(V3(0,.04f,i*.07f),a));mesh_box(m,q,V3(.17f,.012f,.012f),a,RGB(.38f,.24f,.20f));}
-        mesh_ring(m,V3(p.x,p.y-.14f,p.z),.45f,.018f,18,RGB(.88f,.67f,.31f));
+    for(int i=0;i<LORE_COUNT;i++){
+        Vec3 p;if(!landmark_fragment_light(g,i,&p)||xzdist(focus,p)>reach)continue;
+        p.y-=.2f-.12f*sinf(g->time*2);
+        float turn=g->time*1.1f;Vec3 side=vmul(V3(sinf(turn),0,cosf(turn)),.34f);
+        size_t first=m->count;
+        mesh_tube(m,vsub(p,side),vadd(p,side),.10f,.10f,12,RGB(.95f,.84f,.63f));
+        mesh_ellipsoid(m,vadd(p,side),V3(.13f,.13f,.13f),0,12,6,RGB(.76f,.23f,.25f));
+        mesh_ellipsoid(m,vsub(p,side),V3(.13f,.13f,.13f),0,12,6,RGB(.76f,.23f,.25f));
+        mesh_surface_range(m,first,leaf_surface_preset("paper"),false);mesh_retain_color(m,first,1);
     }
     for(int k=0;k<g->object_count;k++){
         WorldObject const *o=&g->objects[k];if(o->role!=SHRINE_PLINTH||xzdist(focus,o->body.pos)>reach)continue;

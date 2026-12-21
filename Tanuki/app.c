@@ -147,6 +147,7 @@ void app_destroy(App *a) {
 }
 void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
     reset_cache(a);
+    a->classic_visual_reference=false;
     game_init(&a->game, &a->terrain, seed, species, mode);
     railway_generate(&a->railway, &a->terrain);
     if (mode == STORY || mode == SANDBOX)
@@ -3208,6 +3209,8 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     if(a->scratch.count)renderer_illustrated(r,&a->scratch);
     mesh_clear(&a->scratch);
     landmarks_draw(m, g, focus, render_range);
+    if(!trial_active(g)){landmark_fragment_glow(&a->scratch,g,focus,render_range);
+        renderer_flat_glow(r,&a->scratch);mesh_clear(&a->scratch);}
     if (g->mode == TRAINING) {
         Vec3 mark;
         if (training_marker(&a->training, g, &mark)) {
@@ -5450,20 +5453,22 @@ static void collect_scene_lights(App *a, Vec3 focus) {
     if (!trial_active(g)) {
         /* view.lisp/game-lights: warm pools along authored walks. Use the
            same roots as opening_scenery, with sources inside each flame. */
-        static const float lamps[][3] = {
-            {-4, 8, 1.70f},        {4.8f, 7.6f, 1.70f},   {-7.5f, 2, 1.70f},
-            {9, -2, 1.70f},        {11.5f, 18.5f, 1.70f}, {18.5f, 21, 1.70f},
-            {20.5f, 32.5f, 1.70f}, {24, 38.5f, 1.70f},    {6.5f, 1.6f, 2.54f}};
-        for (unsigned i = 4; i < sizeof lamps / sizeof *lamps; i++) {
-            Vec3 p = V3(lamps[i][0], 0, lamps[i][1]);
-            if (xzdist(focus, p) > 28.f)
-                continue;
-            /* Pavilion root is at (6.5,0), not at the hanging lamp. */
-            float ground = terrain_height(&a->terrain, p.x, i == 8 ? 0.f : p.z);
-            if (i < 8 && ground <= -.8f)
-                continue;
-            p.y = ground + lamps[i][2];
-            renderer_add_light(r, p, 8.5f, RGBA(.82f,.51f,.28f,i==8?.32f:0));
+        static const float lamps[][2]={
+            {6.5f,1.6f},{-4,8},{4.8f,7.6f},{-7.5f,2},{9,-2},
+            {11.5f,18.5f},{18.5f,21},{20.5f,32.5f},{24,38.5f}};
+        for(unsigned i=0;i<sizeof lamps/sizeof *lamps;i++){
+            Vec3 p=V3(lamps[i][0],0,lamps[i][1]);
+            if(xzdist(g->hero.body.pos,p)>=28.f)continue;
+            p.y=terrain_height(g->terrain,p.x,p.z)+1.7f;
+            float intensity=1.f;
+            if(i>=1&&i<=4&&g->object_count>=4&&g->objects[i-1].kind==OBJECT_LANTERN)
+                intensity=clampf(g->objects[i-1].radiance/.65f,0,1.5f);
+            if(p.y>.9f&&intensity>.001f)renderer_add_light(r,p,8.5f,RGBA(.82f*intensity,.51f*intensity,.28f*intensity,0));
+        }
+        for(int k=0;k<LORE_COUNT;k++){
+            Vec3 p;
+            if(landmark_fragment_light(g,k,&p)&&xzdist(focus,p)<32.f)
+                renderer_add_light(r,p,5.f,RGBA(1,.9f,.5f,0));
         }
         uint32_t candidates[MAX_BUILDINGS];
         RectXZ point = {focus.x, focus.z, focus.x, focus.z};
@@ -5483,9 +5488,9 @@ static void collect_scene_lights(App *a, Vec3 focus) {
         const WorldObject *o = &g->objects[i];
         if (!o->active || xzdist(o->body.pos, focus) > 26.f)
             continue;
-        if (o->kind == OBJECT_LANTERN && o->radiance > 0.f)
-            renderer_add_light(r, vadd(o->body.pos,V3(0,1.70f,0)),8.5f,
-                               RGBA(.82f*o->radiance,.51f*o->radiance,.28f*o->radiance,0));
+        if (o->kind == OBJECT_LANTERN && o->radiance > 0.f && (i>=4||trial_active(g)))
+            renderer_add_light(r,vadd(o->body.pos,V3(0,1.70f,0)),12.f,
+                               RGBA(o->radiance,.70f*o->radiance,.35f*o->radiance,0));
         else if (o->kind == OBJECT_EMBER)
             renderer_add_light(r, vadd(o->body.pos, V3(0, .21f, 0)), 4.3f,
                                RGBA(1.0f, .48f, .21f, .17f));
@@ -5500,7 +5505,7 @@ static void collect_scene_lights(App *a, Vec3 focus) {
                                           : RGBA(1.f, .83f, .48f, .08f));
         else if (c->hostile && (c->species == IMP || c->species == REDACTOR))
             renderer_add_light(r, vadd(c->body.pos, V3(0, 1.0f, 0)), 4.5f,
-                               RGBA(.48f, .22f, .75f, 0));
+                               RGBA(.65f, .35f, 1.0f, 0));
     }
     if (a->settings.reduced_flashes)
         return;
@@ -5528,7 +5533,10 @@ static void collect_pigment_zones(App *a,Vec3 focus) {
         a->pigment_stamp=fresh?now:now-2.5f;
     a->pigment_progress=count;
     a->pigment_clock=now;
-    bool blighted=(a->game.mode==STORY) && !run->accord && !run->witness &&
+    /* The source living sandbox begins restored; the optional pilgrimage
+       alone recovers pigments. Creative mode changes zones, not the actor/UI. */
+    bool blighted=((a->game.mode==STORY&&(a->classic_visual_reference||(run->enabled&&!run->accord&&!run->witness)))||
+                  (a->game.mode==SANDBOX&&!a->game.creative.colour)) &&
                   a->screen!=CHARACTER_SELECT && a->screen!=MODEL_WORKSHOP &&
                   a->screen!=TITLE && a->screen!=EXTRAS;
     if(!a->mobile&&trial_active(&a->game)){
@@ -5538,7 +5546,7 @@ static void collect_pigment_zones(App *a,Vec3 focus) {
         renderer_clear_pigment(&a->renderer,true,focus);return;
     }
     renderer_clear_pigment(&a->renderer,blighted,focus);
-    if(!blighted) return;
+    if(!blighted||a->game.mode==SANDBOX) return;
     for(int i=0;i<SHRINE_COUNT;i++)if(a->game.shrine_solved&(1u<<i))
         renderer_add_pigment(&a->renderer,shrine_defs[i].x,shrine_defs[i].z,shrine_defs[i].reach);
     for(int i=0;i<INK_RING_COUNT;i++)if(a->game.ring_cleared&(1u<<i))
@@ -5751,8 +5759,7 @@ void app_render(App *a, int width, int height) {
     a->renderer.cloud_amount=a->screen==MODEL_WORKSHOP?.20f:clouds;
     season_weights(g->time,a->renderer.season_weights);
     float saturation = a->screen == TITLE || a->screen == EXTRAS ? .68f : 1.f;
-    if (g->mode == SANDBOX && !g->creative.colour)
-        saturation = 0;
+    /* Creative color is a terrain restoration state, as in the source. */
     a->renderer.saturation = saturation;
     a->renderer.bloom_strength = a->settings.reduced_flashes ? 0.f : (a->mobile?.38f:.10f);
     a->renderer.fov = a->screen == INTRO_CINEMATIC    ? intro.fov
@@ -5825,7 +5832,7 @@ void app_render(App *a, int width, int height) {
        regional/lunar/day/weather/season order, independently of camera. */
     if(!a->mobile){
         Vec3 place=trial_active(g)?vadd(V3(96,0,140),h->body.pos):h->body.pos;
-        LeafAtmosphere atmosphere=valley_atmosphere(place,g->time,sky.weather,g->mode==STORY||g->mode==SANDBOX);
+        LeafAtmosphere atmosphere=valley_atmosphere(place,g->time,a->classic_visual_reference?(Weather){WEATHER_CLEAR,0}:sky.weather,g->mode==SANDBOX||(g->mode==STORY&&!a->classic_visual_reference&&!g->pilgrimage.enabled&&!g->pilgrimage.accord&&!g->pilgrimage.witness));
         if(a->screen==MODEL_WORKSHOP){
             atmosphere=leaf_atmosphere_default();
             if(!a->workshop.gallery){
@@ -5839,7 +5846,7 @@ void app_render(App *a, int width, int height) {
         }else if(a->screen==CHARACTER_SELECT||a->screen==INTRO_CINEMATIC){
             atmosphere.sun_dir=V3(-.4f,.7f,-.5f);atmosphere.sun=RGB(day,day*.86f,day*.72f);
             atmosphere.fog=fog;atmosphere.horizon=fog;atmosphere.density=sky.density;
-        }else if(a->renderer.blighted&&!trial_active(g)){
+        }else if(a->renderer.blighted&&g->pilgrimage.enabled&&!trial_active(g)){
             float recovery=0;
             for(int i=0;i<a->renderer.zone_count;i++){
                 float *z=a->renderer.pigment_zones[i];float d=hypotf(h->body.pos.x-z[0],h->body.pos.z-z[1]);
@@ -5851,8 +5858,7 @@ void app_render(App *a, int width, int height) {
             atmosphere.horizon=leaf_atmosphere_wash(atmosphere.horizon,recovery);
             atmosphere.zenith=leaf_atmosphere_wash(atmosphere.zenith,recovery);
         }
-        if(a->low_end&&a->screen!=MODEL_WORKSHOP&&a->screen!=CHARACTER_SELECT)
-            atmosphere.density=fmaxf(.011f,atmosphere.density);
+        /* Low tier reduces lighting and samples, not the source weather. */
         renderer_set_atmosphere(&a->renderer,&atmosphere);
     }else renderer_set_atmosphere(&a->renderer,NULL);
     collect_scene_lights(a, focus);
