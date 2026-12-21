@@ -15,6 +15,7 @@ typedef struct {
 int economy_demand(int population);
 int economy_farm_capacity(int town);
 CivicYield economy_calculate(int town,CivicInput input);
+float economy_workforce(const Game *g,int town);
 void economy_begin(Game *g);
 void economy_produce(Game *g,int town,int farms,int workshops,int homes);
 void economy_ruin(Game *g,int town);

@@ -296,7 +296,7 @@ static Wave wave_for(TrialKind kind, unsigned wave) {
 }
 static void clear_ring(Game *g) {
     g->creature_count = 0;
-    memset(g->life_journey,0,sizeof g->life_journey);
+    memset(g->life_journey,0,sizeof g->life_journey);g->cold_count=0;g->cold_stream_at=0;
     memset(g->trial_birth,0,sizeof g->trial_birth);
     memset(g->trial_motor,0,sizeof g->trial_motor);
     memset(g->trial_phase_at,0,sizeof g->trial_phase_at);

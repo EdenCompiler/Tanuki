@@ -80,6 +80,49 @@ static float continental(float x, float z) {
     float channel=water_channel_distance(x,z,NULL);
     return lerpf(h, fminf(h, -5), 1 - smoothstep(10, 58, channel));
 }
+#include "terrain_reference.h"
+/* The original world uses an ordered list of influence pads and authored
+ * trail segments. All source data remain parameters of a pure generator. */
+static float reference_base(float x,float z){
+    float radius=hypotf(x,z),h;
+    if(radius>780)h=continental(x,z);
+    else{
+        float lift=0,hills=1,ridge=1,swell=0,pass=0,angle=atan2f(z,x);
+        for(unsigned i=0;i<sizeof reference_regions/sizeof *reference_regions;i++){
+            Region q=reference_regions[i];float w=region_weight(q,x,z);
+            lift+=w*q.lift;hills+=w*(q.hills-1);ridge+=w*(q.ridge-1);swell+=w*q.swell;
+            /* Exclude the Hollow, dojo and six frontier villages. The
+               three continental regions and optional Salt Flats also open passes. */
+            if((i>=1&&i<=5)||i>=13){
+                float d=fabsf(angle-atan2f(q.z,q.x));d=fminf(d,LEAF_TAU-d);
+                pass=fmaxf(pass,expf(-d*d/(.42f*.42f)));
+            }
+        }
+        h=1.2f+4.2f*fmaxf(0,hills)*leaf_fbm(x*.022f,z*.022f,4)+
+          3*fmaxf(0,ridge)*leaf_ridged(31+x*.03f,z*.03f,3)+lift+
+          swell*sinf(.15f*(x+.45f*z)+5*leaf_fbm(x*.012f,z*.012f,2))+
+          9*expf(-powf((radius-108)/13,2))*(1-pass);
+        if(radius>660)h=lerpf(h,continental(x,z),smoothstep(660,780,radius));
+    }
+    for(unsigned i=0;i<sizeof reference_sites/sizeof *reference_sites;i++){
+        Site q=reference_sites[i];float reach=q.r+q.ramp,dx=x-q.x,dz=z-q.z;
+        if(fabsf(dx)>=reach||fabsf(dz)>=reach)continue;
+        float d2=dx*dx+dz*dz;if(d2>=reach*reach)continue;
+        h=lerpf(q.h,h,smoothstep(q.r,reach,sqrtf(d2)));
+    }
+    if(h<.45f&&radius>60&&radius*radius<500000){
+        float nearest=1000;
+        for(unsigned i=1;i<sizeof reference_trail/sizeof *reference_trail;i++){
+            const float *a=reference_trail[i-1],*b=reference_trail[i];
+            if(x<fminf(a[0],b[0])-8||x>fmaxf(a[0],b[0])+8||z<fminf(a[1],b[1])-8||z>fmaxf(a[1],b[1])+8)continue;
+            float dx=b[0]-a[0],dz=b[1]-a[1],len2=dx*dx+dz*dz;
+            float u=clampf(((x-a[0])*dx+(z-a[1])*dz)/fmaxf(.00001f,len2),0,1);
+            nearest=fminf(nearest,hypotf(x-a[0]-u*dx,z-a[1]-u*dz));
+        }
+        if(nearest<8)h=lerpf(.45f,h,smoothstep(2.5f,8,nearest));
+    }
+    return dungeon_foundation_height(h,x,z);
+}
 static float analytic(float x, float z, uint32_t seed) {
     float r = hypotf(x, z), h = 0, mask = 1;
     if (r < 780) {
@@ -147,10 +190,15 @@ bool terrain_generate(Terrain *t, uint32_t seed) {
     t->land_count=t->scar_count=0;t->land_revision=0;
     t->building_grid.cell_size = 0;
     memset(t->road_count,0,sizeof t->road_count);
-    for (int z = 0; z < TERRAIN_STRIDE; z++)
-        for (int x = 0; x < TERRAIN_STRIDE; x++)
-            t->height[z * TERRAIN_STRIDE + x] =
-                analytic(x * CELL_SIZE - 1800, z * CELL_SIZE - 1800, seed);
+    if(!seed){
+        for(int z=0;z<REFERENCE_STRIDE;z++)for(int x=0;x<REFERENCE_STRIDE;x++)
+            t->reference_height[z*REFERENCE_STRIDE+x]=reference_base(x*REFERENCE_CELL-1800,z*REFERENCE_CELL-1800);
+        for(int z=0;z<TERRAIN_STRIDE;z++)for(int x=0;x<TERRAIN_STRIDE;x++)
+            t->height[z*TERRAIN_STRIDE+x]=t->reference_height[(2*z)*REFERENCE_STRIDE+2*x];
+    }else{
+        for(int z=0;z<TERRAIN_STRIDE;z++)for(int x=0;x<TERRAIN_STRIDE;x++)
+            t->height[z*TERRAIN_STRIDE+x]=analytic(x*CELL_SIZE-1800,z*CELL_SIZE-1800,seed);
+    }
     return true;
 }
 static float at(const Terrain *t, int x, int z) {
@@ -187,15 +235,28 @@ static float quote_height_node(const Terrain *t,float x,float z) {
     }
     return h;
 }
-float terrain_height(const void *ctx,float x,float z) {
-    float paved;
-    if(dungeon_floor_at(x,z,&paved)) return paved;
-    const Terrain *t=ctx;
-    if(!quote_refinement(x,z)) return coarse_height(t,x,z)+civic_road_rise(t,x,z);
+static float reference_sample(const Terrain *t,float x,float z){
+    float gx=clampf((x+1800)/REFERENCE_CELL,0,REFERENCE_CELLS);
+    float gz=clampf((z+1800)/REFERENCE_CELL,0,REFERENCE_CELLS);
+    int ix=(int)fminf(REFERENCE_CELLS-1,floorf(gx)),iz=(int)fminf(REFERENCE_CELLS-1,floorf(gz));
+    float u=gx-ix,v=gz-iz;
+    size_t i=(size_t)iz*REFERENCE_STRIDE+ix;
+    float a=t->reference_height[i],b=t->reference_height[i+1];
+    float c=t->reference_height[i+REFERENCE_STRIDE],d=t->reference_height[i+REFERENCE_STRIDE+1];
+    return u+v<=1?a+u*(b-a)+v*(c-a):d+(1-u)*(c-d)+(1-v)*(b-d);
+}
+float terrain_visual_height(const Terrain *t,float x,float z){
+    if(!t->seed)return reference_sample(t,x,z);
+    if(!quote_refinement(x,z))return coarse_height(t,x,z);
     float bx=floorf(x),bz=floorf(z),u=x-bx,v=z-bz;
-    float a=quote_height_node(t,bx,bz),b=quote_height_node(t,bx+1,bz),
-          c=quote_height_node(t,bx,bz+1),d=quote_height_node(t,bx+1,bz+1);
+    float a=quote_height_node(t,bx,bz),b=quote_height_node(t,bx+1,bz),c=quote_height_node(t,bx,bz+1),d=quote_height_node(t,bx+1,bz+1);
     return u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v);
+}
+float terrain_height(const void *ctx,float x,float z) {
+    const Terrain *t=ctx;
+    float h=terrain_visual_height(t,x,z),paved;
+    if(dungeon_floor_at(x,z,&paved))return t->seed?paved:fmaxf(h,paved);
+    return h+(t->seed&&quote_refinement(x,z)?0:civic_road_rise(t,x,z));
 }
 Biome terrain_biome(float x, float z, float h) {
     if (h < WATER_LEVEL)
@@ -238,6 +299,13 @@ static void terrain_biome_weights(float x,float z,float *u,float *v) {
     }
     *u=clampf(*u,0,1); *v=clampf(*v,0,1);
 }
+static void reference_biome_weights(float x,float z,float *u,float *v){
+    *u=*v=0;
+    for(unsigned i=0;i<sizeof reference_regions/sizeof *reference_regions;i++){
+        float w=region_weight(reference_regions[i],x,z);*u+=w*reference_regions[i].u;*v+=w*reference_regions[i].v;
+    }
+    *u=clampf(*u,0,1);*v=clampf(*v,0,1);
+}
 static uint8_t paint_byte(float v) {return (uint8_t)lroundf(255*clampf(v,0,1));}
 /* Terrain has no object material. Its packed channels carry the original
    biome blend coordinates and independent worn-path/courtyard masks. */
@@ -267,7 +335,7 @@ static Vertex vertex(const Terrain *t, int x, int z) {
     Color paint=terrain_color(MEADOW,wx,wz,h);
     paint=pigment_mix(paint,RGB(.45f,.39f,.37f),.8f*smoothstep(.30f,.65f,1-n.y));
     float u,v,path,court;
-    terrain_biome_weights(wx,wz,&u,&v);
+    if(t->seed)terrain_biome_weights(wx,wz,&u,&v);else reference_biome_weights(wx,wz,&u,&v);
     opening_pigments(wx,wz,&path,&court);
     return terrain_paint_coords((Vertex){V3(wx,h,wz),n,paint},u,v,path,court);
 }
@@ -325,13 +393,22 @@ void terrain_tile_detail(const Terrain *t, Mesh *m, int gx, int gz, int cells,bo
             bool opening=a.position.x>=-50 && a.position.x<50 && a.position.z>=-40 && a.position.z<60;
             if (quote || opening || fine) {
                 enum { MAX_PAINT_GRID=10 };
-                const int PAINT_GRID=quote?MAX_PAINT_GRID:opening?5:2;
+                const int PAINT_GRID=quote||(!t->seed&&opening)?MAX_PAINT_GRID:opening?5:2;
                 Vertex block[MAX_PAINT_GRID+1][MAX_PAINT_GRID+1];
                 for(int j=0;j<=PAINT_GRID;j++)
                     for(int i=0;i<=PAINT_GRID;i++)
                         {
                             Vertex q=painted_vertex(a,b,c,d,i/(float)PAINT_GRID,j/(float)PAINT_GRID,opening);
-                            if(quote) {
+                            if(!t->seed){
+                                float px=q.position.x,pz=q.position.z;
+                                q.position.y=reference_sample(t,px,pz);
+                                q.normal=vunit(V3(reference_sample(t,px-5,pz)-reference_sample(t,px+5,pz),10,
+                                                  reference_sample(t,px,pz-5)-reference_sample(t,px,pz+5)));
+                                if(!opening)q.color=terrain_color(MEADOW,px,pz,q.position.y);
+                                float bu,bv;reference_biome_weights(px,pz,&bu,&bv);
+                                q.optics[0]=paint_byte(bu);q.optics[1]=paint_byte(bv);
+                                if(quote){float wear,court;woodland_pigment(px,pz,&wear,&court);q.optics[2]=paint_byte(wear);q.optics[3]=paint_byte(court);}
+                            }else if(quote) {
                                 float px=q.position.x,pz=q.position.z;
                                 q.position.y=terrain_height(t,px,pz);
                                 q.normal=vunit(V3(terrain_height(t,px-1,pz)-terrain_height(t,px+1,pz),2,

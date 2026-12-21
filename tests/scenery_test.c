@@ -193,7 +193,32 @@ static void check_spell_materials(Mesh *m) {
     free(g);
 }
 
+#include "fixtures/terrain_reference_v96.h"
+static void canonical_terrain_test(void){
+    Terrain *t=calloc(1,sizeof *t);assert(t&&terrain_generate(t,0));
+    float error=0;double sum=0;
+    size_t count=sizeof terrain_reference_samples/sizeof terrain_reference_samples[0];
+    for(size_t i=0;i<count;i++){
+        float actual=terrain_visual_height(t,terrain_reference_samples[i].x,terrain_reference_samples[i].z);
+        float d=fabsf(actual-terrain_reference_samples[i].y);error=fmaxf(error,d);sum+=d;
+    }
+    assert(error<.001f);
+    Mesh m={0};terrain_tile_detail(t,&m,188,170,1,true);assert(m.count==24);
+    for(size_t k=0;k<m.count;k+=3){
+        Vec3 a=m.v[k].position,b=m.v[k+1].position,c=m.v[k+2].position;
+        Vec3 p=vadd(vmul(a,.21f),vadd(vmul(b,.36f),vmul(c,.43f)));
+        assert(fabsf(p.y-terrain_visual_height(t,p.x,p.z))<.001f);
+    }
+    mesh_free(&m);
+    assert(terrain_height(t,-112,96)<WATER_LEVEL&&terrain_height(t,-103,87)<WATER_LEVEL);
+    assert(fabsf(terrain_height(t,-85,-65)-3)<.001f);
+    float stock=terrain_visual_height(t,441.12f,291.2f);
+    assert(terrain_generate(t,12345678)&&fabsf(stock-terrain_visual_height(t,441.12f,291.2f))>.01f);
+    printf("Canonical terrain: %zu original samples, mean error %.6f m, maximum %.6f m; fine mesh contact and distinct seeded variant passed.\n",count,sum/count,error);
+    free(t);
+}
 int main(void) {
+    canonical_terrain_test();
     Mesh m = {0};
     check_architecture(&m);
     check_room_walk(&m);

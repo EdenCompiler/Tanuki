@@ -157,30 +157,28 @@ const char *resident_rank(const Creature *c) {
            : c->relation < 0   ? "Distrustful"
                                : "Stranger";
 }
+Creature community_resident_profile(const Game *g,int town,int index){
+    uint32_t seed=leaf_hash2((int)g->seed+town*251,index);
+    Vec3 p=town_defs[town].pos;
+    float a=leaf_unit(seed)*LEAF_TAU,d=5+leaf_unit(leaf_hash(seed))*22;
+    p.x+=sinf(a)*d;p.z+=cosf(a)*d;p=land(g,p);
+    Species species=town_defs[town].human?HUMAN:(Species[]){TANUKI,FOX,DEER,CRANE,SERPENT,OTTER}[seed%6];
+    Creature c={.species=species,.body.pos=p,.town=town,.citizen=true,.sapient=true,
+        .alive=true,.seed=seed,.role=index,.job=index%6,.temperament=(seed>>4)%8,.appearance=(seed>>12)%8,
+        .handborn=species==HUMAN||((seed>>15)&1),.relation=town_defs[town].human?-4:2,
+        .last_chat_day=-1,.last_gift_day=-1};
+    if(species==CRANE||species==DEER)c.handborn=false;
+    return c;
+}
 Creature *community_spawn_resident_kind(Game *g,int town,int index,bool child){
     if(town<0||town>=TOWN_COUNT||index<0)return NULL;
-    uint32_t seed = leaf_hash2((int)g->seed + town * 251, index);
-    Vec3 p = town_defs[town].pos;
-    float a = leaf_unit(seed) * LEAF_TAU, d = 5 + leaf_unit(leaf_hash(seed)) * 22;
-    p.x += sinf(a) * d;
-    p.z += cosf(a) * d;
-    Species s = town_defs[town].human ? HUMAN : (Species[]){TANUKI, FOX,     DEER,
-                                                            CRANE,  SERPENT, OTTER}[seed % 6];
-    Creature *c = game_spawn(g, s, land(g, p), false, true, town);
+    Creature profile=community_resident_profile(g,town,index);
+    Creature *c=game_spawn(g,profile.species,profile.body.pos,false,true,town);
     if(!c)return NULL;
-    c->citizen = true;
-    c->seed = seed;
-    c->role = index;
-    c->job = index % 6;
-    c->temperament = (seed >> 4) % 8;
-    c->appearance = (seed >> 12) % 8;
-    c->handborn = s == HUMAN || ((seed >> 15) & 1);
-    if (s == CRANE || s == DEER)
-        c->handborn = false;
-    c->relation = town_defs[town].human ? -4 : 2;
-    c->last_chat_day = c->last_gift_day = -1;
-    life_register_kind(g,c,index,child);
-    return c;
+    c->citizen=true;c->seed=profile.seed;c->role=index;c->job=profile.job;c->temperament=profile.temperament;
+    c->appearance=profile.appearance;c->handborn=profile.handborn;c->relation=profile.relation;
+    c->last_chat_day=c->last_gift_day=-1;
+    life_register_kind(g,c,index,child);return c;
 }
 void community_spawn_resident(Game *g,int town,int index){
     community_spawn_resident_kind(g,town,index,index>=6&&((g->life_serial+1)%2==0));

@@ -131,7 +131,7 @@ bool refugee_aid(Game *g,int i){
         snprintf(msg,sizeof msg,"You shared a rice ball with a family from %s. Trust +2.",town_defs[j->from].name);
         community_record(g,CIVIC_PLAYER,j->from,msg);game_notice(g,msg);
     }else{
-        const Creature *person=life_journey_person(g,j->serial,0);
+        Creature snapshot;const Creature *person=life_journey_snapshot(g,j->serial,0,&snapshot,NULL)?&snapshot:NULL;
         if(j->to>=0&&person)snprintf(msg,sizeof msg,"%s and %u fellow travelers from %s seek shelter in %s.",resident_name(person),j->people-1,town_defs[j->from].name,town_defs[j->to].name);
         else if(j->to>=0)snprintf(msg,sizeof msg,"%u travelers from %s seek shelter in %s.",j->people,town_defs[j->from].name,town_defs[j->to].name);
         else snprintf(msg,sizeof msg,"%u travelers from %s are waiting for an open, supplied home.",j->people,town_defs[j->from].name);
@@ -165,9 +165,8 @@ void refugee_draw(Mesh *m,const Game *g,Vec3 focus,float range,bool low){
             Species species=town_defs[j->from].human?HUMAN:(k%2?HARE:FOX);
             Creature resident={0};resident.species=species;resident.handborn=true;resident.sapient=true;
             resident.citizen=true;resident.town=j->from;resident.role=k;resident.seed=j->serial*131+k;resident.appearance=(j->serial+k)%5;
-            const Creature *person=life_journey_person(g,j->serial,k);
             float stature=k==2?.78f:1;
-            if(person){resident=*person;resident.alive=true;species=person->species;const ResidentLife *l=&g->life[person-g->creatures];stature=l->stage==LIFE_CHILD?.65f:l->stage==LIFE_ELDER?.94f:1;}
+            if(life_journey_snapshot(g,j->serial,k,&resident,&stature))species=resident.species;
             ModelRoot root={p,j->yaw,stature};
             float gait=j->to<0?0:.85f;
             if(!model_resident_quality(m,&resident,root,g->time+k*.3f,gait,false,resident_render_detail(dist,1,low)))

@@ -167,12 +167,17 @@ void city_households(Game *g){
         if(h->seed!=c->seed||!home_valid(g,c->town,b)||occupancy[b]>=4)*h=(Household){.seed=c->seed};
         else occupancy[b]++;
     }
+    for(int i=0;i<g->cold_count;i++){ColdCitizen *p=&g->cold_people[i];int b=p->home-1;
+        if(!p->life.live||p->journey||!home_valid(g,p->town,b)||occupancy[b]>=4)p->home=0;
+        else occupancy[b]++;}
     for(int i=0;i<g->creature_count;i++){
         const Creature *c=&g->creatures[i];Household *h=&g->households[i];
         if(!c->alive||!c->citizen||c->soldier||c->town<0||h->home)continue;
         for(int j=0;j<g->building_count;j++)if(home_valid(g,c->town,j)&&occupancy[j]<4){
             h->seed=c->seed;h->home=j+1;occupancy[j]++;break;}
     }
+    for(int i=0;i<g->cold_count;i++){ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey||p->home)continue;
+        for(int j=0;j<g->building_count;j++)if(home_valid(g,p->town,j)&&occupancy[j]<4){p->home=j+1;occupancy[j]++;break;}}
 }
 bool city_home_goal(const Game *g,const Creature *c,Vec3 *goal){
     int i=(int)(c-g->creatures);if(i<0||i>=g->creature_count)return false;

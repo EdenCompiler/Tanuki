@@ -54,6 +54,7 @@ void community_record(Game *g, CivicEventKind kind, int town, const char *text);
 void community_tick(Game *g);
 void community_step(Game *g, float dt);
 void community_spawn_resident(Game *g, int town, int index);
+Creature community_resident_profile(const Game *g,int town,int index);
 Creature *community_spawn_resident_kind(Game *g,int town,int index,bool child);
 /* 0 home/rest, 1 work, 2 social. Same boundaries as routing. */
 int resident_schedule_kind(const Game *g,const Creature *c);

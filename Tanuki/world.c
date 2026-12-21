@@ -255,6 +255,11 @@ size_t game_building_candidates(const Game *g, RectXZ rect, uint32_t *out, size_
    is unchanged, and saves regenerate the same isolated trial terrain. */
 static void trial_flatten(Terrain *terrain,PlayMode mode){
     if(mode!=ARENA&&mode!=WAVES)return;
+    if(!terrain->seed)for(int z=352;z<=368;z++)for(int x=352;x<=368;x++){
+        float d=hypotf((x-360)*REFERENCE_CELL,(z-360)*REFERENCE_CELL);
+        float f=1-smoothstep(23,39,d);int index=z*REFERENCE_STRIDE+x;
+        terrain->reference_height[index]=lerpf(terrain->reference_height[index],0,f);
+    }
     for(int z=176;z<=184;z++)for(int x=176;x<=184;x++){
         float d=hypotf((x-180)*CELL_SIZE,(z-180)*CELL_SIZE);
         float f=1-smoothstep(23,39,d);
@@ -1165,6 +1170,7 @@ void game_step(Game *g, MoveInput in, float dt) {
     if (g->mode != SANDBOX || !g->creative.ai_paused) {
         community_step(g, dt);
         refugee_advance(g,dt);
+        life_stream(g);
         if (g->mode == STORY || g->mode == SANDBOX)
             ecology_tick(g, dt);
         step_creatures(g, dt);
@@ -1226,7 +1232,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 39 };
+enum { C_SAVE_VERSION = 40 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1251,6 +1257,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 39 && h.size == offsetof(Game,cold_people)) ||
                (h.version == 38 && h.size == offsetof(Game,life_journey)) ||
                (h.version == 37 && h.size == offsetof(Game,civic_established)) ||
                (h.version == 36 && h.size == offsetof(Game,hero_wish_until)) ||
@@ -1303,6 +1310,11 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
             return false;
     }
     if(h.version<39)for(int i=0;i<tmp.creature_count;i++)tmp.creatures[i].name_key=0;
+    if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
+    for(int i=0;i<tmp.cold_count;i++){const ColdCitizen *p=&tmp.cold_people[i];if(!p->life.live)continue;
+        if(p->town>=TOWN_COUNT||p->species>AMPERSAND||p->role>=96||p->life.stage>LIFE_ELDER||!p->life.id||
+           !isfinite(p->pos.x)||!isfinite(p->pos.y)||!isfinite(p->pos.z))return false;
+        if(p->journey&&p->journey!=UINT32_MAX){bool found=false;for(int j=0;j<MAX_REFUGEE_GROUPS;j++)found|=tmp.refugees[j].active&&tmp.refugees[j].serial==p->journey;if(!found)return false;}}
     if(tmp.life_memorial_count>LIFE_MEMORIAL_LIMIT||tmp.life_memorial_cursor>=LIFE_MEMORIAL_LIMIT)return false;
     for(int i=0;i<tmp.creature_count;i++)if(tmp.life_journey[i]){
         const Creature *c=&tmp.creatures[i];const ResidentLife *l=&tmp.life[i];

@@ -258,6 +258,8 @@ int main(int argc, char **argv) {
     Vec3 vortex_origin={0};bool vortex_origin_seen=false;
     bool locomotion_reference=!strcmp(scenario,"locomotion-reference");
     bool action_reference=!strcmp(scenario,"action-reference");
+    bool population_stream=!strcmp(scenario,"population-stream");
+    int cold_initial=0;unsigned nearby_population_peak=0;
     bool imp_reference=!strcmp(scenario,"imp-reference");
     bool arena_reference=!strcmp(scenario,"arena-reference")||imp_reference||locomotion_reference||action_reference;
     bool arena_parity=!strcmp(scenario,"arena-parity");
@@ -305,6 +307,15 @@ int main(int argc, char **argv) {
             game_spawn(g,TILDE,V3(3,0,-3),true,false,-1);
             game_spawn(g,DAGGER,V3(5,0,0),true,false,-1);
             camera_reset_game(&a->camera,g);
+        }
+        if(population_stream){
+            Game *g=&a->game;
+            for(int k=0;k<TOWN_COUNT;k++){g->towns[k].turns=2;g->towns[k].population=96;life_reconcile_town(g,k);}
+            city_households(g);
+            cold_initial=life_cold_count(g,5);
+            g->hero.body.pos=town_defs[5].pos;g->hero.body.pos.y=terrain_height(g->terrain,g->hero.body.pos.x,g->hero.body.pos.z);
+            g->hero.body.grounded=true;g->hero.yaw=0;g->time=1;camera_reset_game(&a->camera,g);
+            game_notice_for(g,"576 residents in six settlements; nearby residents stream in.",3.5f);
         }
         if(arena_parity||arena_reference){trial_start(&a->game,TRIAL_SIEGE,TRIAL_NORMAL,1);camera_reset_game(&a->camera,&a->game);}
         if(rival_scene){
@@ -1028,6 +1039,10 @@ int main(int argc, char **argv) {
                 if(n==88)in.pressed[KEY_Z]=true;
                 if(n==55||n==152)in.dodge=true;
                 if(n==45||n==100||n==142||n==180)in.attack=true;
+            }else if(population_stream){
+                in.down[KEY_W]=n>8&&n<95;
+                in.down[KEY_RIGHT]=n>=95&&n<121;
+                in.down[KEY_W]|=n>=121&&n<180;
             }else if(arena_reference){
                 /* Same no-input wave clock as the original reference. */
                 if(locomotion_reference){
@@ -1854,6 +1869,10 @@ int main(int argc, char **argv) {
             mind_fear_frames+=resident_mind_fear(&a->game,c);
             mind_derived_frames+=resident_mind_fear(&a->game,q)&&a->game.resident_minds[mind_neighbor].derived;
         }
+        if(test&&population_stream){
+            unsigned active=0;for(int j=0;j<a->game.creature_count;j++)if(life_record(&a->game,&a->game.creatures[j])&&a->game.creatures[j].town==5)active++;
+            if(active>nearby_population_peak)nearby_population_peak=active;
+        }
         if(test&&life_subject>=0){
             const ResidentLife *l=life_record(&a->game,&a->game.creatures[life_subject]);
             if(l&&life_home){
@@ -2291,10 +2310,15 @@ int main(int argc, char **argv) {
         if(punctuation_fight){printf("PUNCTUATION live: %u successful spells, %d creature slots.\n",a->game.duel_stats.casts,a->game.creature_count);if(!a->game.duel_stats.casts)return 2;}
         if(arena_reference){printf("ARENA reference: clock %.3f, %d creature slots, spawn age %.3f.\n",a->game.time,a->game.creature_count,trial_spawn_age(&a->game,&a->game.creatures[0]));if(a->game.creature_count!=3|| (imp_reference&&fabsf(a->game.hero.hp-80)> .1f))return 2;
             if(imp_reference)printf("SOURCE IMP contact fixture: hero HP %.1f, foe Z %.3f.\n",a->game.hero.hp,a->game.creatures[0].body.pos.z);}
+        if(population_stream){
+            int total=0;for(int k=0;k<TOWN_COUNT;k++)total+=life_citizen_count(&a->game,k);
+            printf("Population streaming: %d total residents, Ironvale cold %d -> %d, peak active %u, actor slots %d.\n",total,cold_initial,life_cold_count(&a->game,5),nearby_population_peak,a->game.creature_count);
+            if(total!=576||life_cold_count(&a->game,5)>=cold_initial||a->game.creature_count>MAX_CREATURES)return 2;
+        }
         if(arena_parity){printf("ARENA live %u casts, %u waves cleared, %.2f fight seconds, %.2f ink.\n",a->game.duel_stats.casts,a->game.trial.cleared,a->game.trial.elapsed,a->game.hero.ink);if(a->game.duel_stats.casts<2)return 2;}
         if(rival_scene){printf("RIVAL live strike %u frames; jump apex %.2f; rain pulses %u\n",rival_strike_frames,rival_apex,rival_pulse_max);if(rival_strike_frames<5||(rival_rain&&rival_pulse_max!=3))return 2;}
         if(!strcmp(scenario,"photo-parity")&&(a->photo.count!=2||a->screen!=PLAY||a->photo.filter!=PHOTO_DREAM||!a->photo.cast_pose))return 2;
-        if (!vortex_fight&&!source_strikes&&!punctuation_fight&&!arena_parity&&!arena_reference&&!rival_scene&&strcmp(scenario,"photo-parity")&&!elemental_scene&&!aura_scene&&!defence_scene&&!glyph_scene&&!weave_scene&&!squad_test&&shot_front<0&&resource_site<0&&!rail_trip&&refugee_group<0&&market_stage_shop<0&&room_subject<0&&history_town<0&&adaptive_subject<0&&mind_subject<0&&life_subject<0&&strcmp(scenario,"element-matter")&&strcmp(scenario,"spell-art") && strcmp(scenario,"vortex-natural") && strcmp(scenario,"vortex-water") && strcmp(scenario,"painted-valley") && strncmp(scenario,"portrait",8) &&
+        if (!population_stream&&!vortex_fight&&!source_strikes&&!punctuation_fight&&!arena_parity&&!arena_reference&&!rival_scene&&strcmp(scenario,"photo-parity")&&!elemental_scene&&!aura_scene&&!defence_scene&&!glyph_scene&&!weave_scene&&!squad_test&&shot_front<0&&resource_site<0&&!rail_trip&&refugee_group<0&&market_stage_shop<0&&room_subject<0&&history_town<0&&adaptive_subject<0&&mind_subject<0&&life_subject<0&&strcmp(scenario,"element-matter")&&strcmp(scenario,"spell-art") && strcmp(scenario,"vortex-natural") && strcmp(scenario,"vortex-water") && strcmp(scenario,"painted-valley") && strncmp(scenario,"portrait",8) &&
             strcmp(scenario, "ui-map-tree") && strcmp(scenario, "folk") &&
             strcmp(scenario, "upstairs") && strcmp(scenario, "selection") &&
             strcmp(scenario, "menus") && strcmp(scenario, "ui-workshop") && strcmp(scenario,"forge-gallery") && strcmp(scenario,"forge-materials") && strcmp(scenario,"unit-gallery") && strcmp(scenario,"sculpt-gallery") && strcmp(scenario,"sculpt-assembly") &&

@@ -43,12 +43,14 @@ CivicYield economy_calculate(int town,CivicInput in){
 static int building_count(const Game *g,int town,int role){
     int n=0;for(int i=0;i<g->building_count;i++){const Building *b=&g->buildings[i];n+=b->town==town&&b->role==role&&b->built&&b->hp>0;}return n;
 }
-static float workforce(const Game *g,int town){
+float economy_workforce(const Game *g,int town){
     if(!g->towns[town].population)return 0;
     unsigned people=0;float effort=0;
     for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];if(c->town!=town)continue;
         const ResidentLife *l=life_record(g,c);if(!l)continue;
         people++;effort+=l->stage==LIFE_CHILD?.20f:fmaxf(.30f,1-.045f*l->hunger-.035f*l->fatigue);}
+    for(int i=0;i<g->cold_count;i++){const ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey||p->town!=town)continue;
+        const ResidentLife *l=&p->life;people++;effort+=l->stage==LIFE_CHILD?.20f:fmaxf(.30f,1-.045f*l->hunger-.035f*l->fatigue);}
     return people?clampf(.65f+.50f*effort/people,.70f,1.15f):0;
 }
 void economy_begin(Game *g){
@@ -108,7 +110,7 @@ void economy_produce(Game *g,int i,int farms,int workshops,int homes){
     CivicYield r=economy_calculate(i,(CivicInput){
         .population=v->population,.food=v->food,.tools=v->tools,.hunger=v->hunger,
         .farms=farms,.storage=(int)community_food_storage(g,i),.tool_bonus=community_tool_bonus(g,i),
-        .workforce=workforce(g,i),.weather=weather,.food_factor=community_food_factor(g,i),.founding=!g->civic_established[i]
+        .workforce=economy_workforce(g,i),.weather=weather,.food_factor=community_food_factor(g,i),.founding=!g->civic_established[i]
     });
     e->produced=r.produced;e->need=r.need;e->fed=r.consumed;e->deficit=r.deficit;
     e->made_tools=r.made_tools;e->used_tools=r.used_tools;

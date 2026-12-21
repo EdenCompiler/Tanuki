@@ -16,6 +16,59 @@ const ResidentLife *life_record(const Game *g,const Creature *c){
 static uint32_t day(const Game *g){return (uint32_t)fmaxf(0,floorf(g->time/120));}
 static bool valid_room(const Game *g,int slot){return slot>0&&slot<=g->building_count&&room_door_valid(&g->buildings[slot-1]);}
 static bool valid_work(const Game *g,int slot,const Creature *c){return slot>0&&slot<=g->building_count&&g->buildings[slot-1].built&&g->buildings[slot-1].hp>0&&g->buildings[slot-1].town==c->town;}
+enum { CP_HANDBORN=1,CP_MET=2,CP_FAVOR=4,CP_HEARD=8,CP_WITNESS=16 };
+static bool cold_resident(const ColdCitizen *p,int t){return p->life.live&&!p->journey&&p->town==t;}
+int life_cold_count(const Game *g,int town){
+    int n=0;for(int i=0;i<g->cold_count;i++)n+=cold_resident(&g->cold_people[i],town);return n;
+}
+static ColdCitizen *cold_slot(Game *g){
+    for(int i=0;i<g->cold_count;i++)if(!g->cold_people[i].life.live)return &g->cold_people[i];
+    if(g->cold_count>=COLD_CITIZEN_LIMIT)return NULL;
+    return &g->cold_people[g->cold_count++];
+}
+static ColdCitizen cold_pack(const Creature *c,ResidentLife life,ResidentMind mind,uint16_t home,uint32_t journey){
+    return (ColdCitizen){.life=life,.mind=mind,.pos=c->body.pos,.yaw=c->yaw,.hp=c->hp,
+        .journey=journey,.favor_baseline=c->favor_baseline,.last_chat_day=c->last_chat_day,.last_gift_day=c->last_gift_day,
+        .name_key=c->name_key,.home=home,.relation=c->relation,.town=(uint8_t)c->town,.role=(uint8_t)c->role,
+        .species=(uint8_t)c->species,.job=c->job,.temperament=c->temperament,.appearance=c->appearance,
+        .social_stance=c->social_stance,.flags=(c->handborn?CP_HANDBORN:0)|(c->met?CP_MET:0)|
+            (c->favor?CP_FAVOR:0)|(c->heard_news?CP_HEARD:0)|(c->magic_witness?CP_WITNESS:0)};
+}
+static void cold_apply(const ColdCitizen *p,Creature *c){
+    c->citizen=c->sapient=c->alive=true;c->species=(Species)p->species;c->town=p->town;c->role=p->role;
+    c->seed=p->life.seed;c->name_key=p->name_key;c->job=p->job;c->temperament=p->temperament;
+    c->appearance=p->appearance;c->relation=p->relation;c->last_chat_day=p->last_chat_day;c->last_gift_day=p->last_gift_day;
+    c->handborn=(p->flags&CP_HANDBORN)!=0;c->met=(p->flags&CP_MET)!=0;c->favor=(p->flags&CP_FAVOR)!=0;
+    c->heard_news=(p->flags&CP_HEARD)!=0;c->magic_witness=(p->flags&CP_WITNESS)!=0;
+    c->favor_baseline=p->favor_baseline;c->social_stance=p->social_stance;c->yaw=p->yaw;c->body.pos=p->pos;
+    if(p->hp>0)c->hp=fminf(c->max_hp,p->hp);
+}
+static bool cold_new(Game *g,int town,int role,bool child){
+    ColdCitizen *p=cold_slot(g);if(!p)return false;
+    Creature c=community_resident_profile(g,town,role);
+    uint32_t id=++g->life_serial,date=day(g);
+    c.seed=leaf_hash(c.seed^(id*0x9e3779b9u));c.name_key=(uint16_t)(((town+1)<<13)|(25+id%8150));
+    ResidentLife l={.seed=c.seed,.id=id,.born_day=date,.retire_day=date+(child?90:70+id%24),
+        .stage=child?LIFE_CHILD:LIFE_ADULT,.live=true};
+    uint16_t home=0;
+    if(child){
+        /* Select a stable adult across both the active and dormant census. */
+        uint32_t parents[96];uint16_t homes[96];int n=0;
+        for(int i=0;i<g->creature_count&&n<96;i++){
+            const Creature *a=&g->creatures[i];const ResidentLife *q=life_record(g,a);
+            if(q&&a->town==town&&q->stage!=LIFE_CHILD){parents[n]=a->seed;homes[n++]=g->households[i].home;}
+        }
+        for(int i=0;i<g->cold_count&&n<96;i++){
+            const ColdCitizen *a=&g->cold_people[i];if(cold_resident(a,town)&&a->life.stage!=LIFE_CHILD){
+                parents[n]=a->life.seed;homes[n++]=a->home;
+            }
+        }
+        if(n){int parent=id%(unsigned)n;l.parent[0]=parents[parent];home=homes[parent];
+            for(int k=0;k<n;k++)if(k!=parent&&home&&homes[k]==home){l.parent[1]=parents[k];break;}}
+        g->life_census[town].births++;
+    }else g->life_census[town].settlers++;
+    *p=cold_pack(&c,l,(ResidentMind){0},home,0);return true;
+}
 void life_register_kind(Game *g,Creature *c,int role,bool newborn){
     if(!citizen(c))return;ResidentLife *l=record(g,c);
     uint32_t date=day(g),id=++g->life_serial;bool later=g->towns[c->town].turns>0;
@@ -49,26 +102,28 @@ void life_register(Game *g,Creature *c,int role){
     life_register_kind(g,c,role,role>=6&&((g->life_serial+1)%2==0));
 }
 int life_citizen_count(const Game *g,int town){
-    int n=0;for(int i=0;i<g->creature_count;i++)n+=citizen(&g->creatures[i])&&g->creatures[i].town==town;return n;
+    int n=0;for(int i=0;i<g->creature_count;i++)n+=citizen(&g->creatures[i])&&g->creatures[i].town==town;return n+life_cold_count(g,town);
 }
 int life_next_role(const Game *g,int town){
     bool roles[96]={0};
     for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];
         if(citizen(c)&&c->town==town&&c->role>=0&&c->role<96)roles[c->role]=true;}
+    for(int i=0;i<g->cold_count;i++){const ColdCitizen *p=&g->cold_people[i];if(cold_resident(p,town)&&p->role<96)roles[p->role]=true;}
     for(int r=0;r<96;r++)if(!roles[r])return r;
     return -1;
+}
+static void memorial(Game *g,const Creature *c,const ResidentLife *l){
+    chronicle_person_depart(g,c,l->id,true);g->life_census[c->town].deaths++;
+    LifeMemorial *m=&g->life_memorial[g->life_memorial_cursor];
+    *m=(LifeMemorial){.id=l->id,.seed=c->seed,.parent={l->parent[0],l->parent[1]},.day=day(g),.name_key=c->name_key,.town=(uint8_t)c->town,.stage=l->stage};
+    g->life_memorial_cursor=(g->life_memorial_cursor+1)%LIFE_MEMORIAL_LIMIT;
+    if(g->life_memorial_count<LIFE_MEMORIAL_LIMIT)g->life_memorial_count++;
 }
 void life_depart(Game *g,Creature *c,bool dead){
     ResidentLife *l=record(g,c);
     if(!l->live||l->seed!=c->seed||c->town<0||c->town>=TOWN_COUNT)return;
-    chronicle_person_depart(g,c,l->id,dead);
-    if(dead){
-        g->life_census[c->town].deaths++;
-        LifeMemorial *m=&g->life_memorial[g->life_memorial_cursor];
-        *m=(LifeMemorial){.id=l->id,.seed=c->seed,.parent={l->parent[0],l->parent[1]},.day=day(g),.name_key=c->name_key,.town=(uint8_t)c->town,.stage=l->stage};
-        g->life_memorial_cursor=(g->life_memorial_cursor+1)%LIFE_MEMORIAL_LIMIT;
-        if(g->life_memorial_count<LIFE_MEMORIAL_LIMIT)g->life_memorial_count++;
-    }else g->life_census[c->town].departures++;
+    if(dead)memorial(g,c,l);
+    else g->life_census[c->town].departures++;
     l->live=false;l->room=l->door=l->work=0;
     g->life_journey[c-g->creatures]=0;
     g->households[c-g->creatures]=(Household){0};
@@ -90,6 +145,16 @@ void life_remove_people(Game *g,int town,int fleeing,int deaths){
             Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
             if(l&&c->town==town&&l->id>=last){at=i;last=l->id;}
         }
+        int cold=-1;
+        for(int i=0;i<g->cold_count;i++){
+            ColdCitizen *p=&g->cold_people[i];if(cold_resident(p,town)&&p->life.id>last){last=p->life.id;cold=i;}
+        }
+        if(cold>=0){
+            ColdCitizen *p=&g->cold_people[cold];
+            if(k<deaths){Creature c={0};cold_apply(p,&c);memorial(g,&c,&p->life);p->life.live=false;}
+            else {p->journey=UINT32_MAX;p->home=0;p->life.room=p->life.door=p->life.work=0;g->life_census[town].departures++;}
+            continue;
+        }
         if(at<0)break;
         if(k<deaths){life_depart(g,&g->creatures[at],true);g->creatures[at].alive=false;}
         else exile(g,at);
@@ -99,13 +164,28 @@ void life_claim_refugees(Game *g,int origin,uint32_t journey,int count){
     for(int k=0;k<count;k++){
         int at=-1;uint32_t id=UINT32_MAX;
         for(int i=0;i<g->creature_count;i++)if(g->life_journey[i]==UINT32_MAX&&g->creatures[i].town==origin&&g->life[i].id<id){id=g->life[i].id;at=i;}
-        if(at<0)break;g->life_journey[at]=journey;
+        int cold=-1;
+        for(int i=0;i<g->cold_count;i++){ColdCitizen *p=&g->cold_people[i];if(p->life.live&&p->journey==UINT32_MAX&&p->town==origin&&p->life.id<id){cold=i;id=p->life.id;}}
+        if(cold>=0)g->cold_people[cold].journey=journey;
+        else if(at>=0)g->life_journey[at]=journey;else break;
     }
 }
 const Creature *life_journey_person(const Game *g,uint32_t journey,int index){
     if(!journey||journey==UINT32_MAX)return NULL;
     for(int i=0;i<g->creature_count;i++)if(g->life_journey[i]==journey&&index--==0)return &g->creatures[i];
     return NULL;
+}
+bool life_journey_snapshot(const Game *g,uint32_t journey,int index,Creature *out,float *stature){
+    if(!journey||journey==UINT32_MAX||index<0)return false;
+    for(int i=0;i<g->creature_count;i++)if(g->life_journey[i]==journey&&index--==0){
+        *out=g->creatures[i];out->alive=true;const ResidentLife *l=&g->life[i];
+        if(stature)*stature=l->stage==LIFE_CHILD?.65f:l->stage==LIFE_ELDER?.94f:1;return true;
+    }
+    for(int i=0;i<g->cold_count;i++){const ColdCitizen *p=&g->cold_people[i];if(p->life.live&&p->journey==journey&&index--==0){
+        *out=(Creature){0};cold_apply(p,out);
+        if(stature)*stature=p->life.stage==LIFE_CHILD?.65f:p->life.stage==LIFE_ELDER?.94f:1;return true;
+    }}
+    return false;
 }
 void life_arrive_refugees(Game *g,uint32_t journey,int dest,Vec3 p){
     for(int i=0;i<g->creature_count;i++)if(g->life_journey[i]==journey){
@@ -115,6 +195,10 @@ void life_arrive_refugees(Game *g,uint32_t journey,int dest,Vec3 p){
         c->body.pos.x+=.6f*(i%3);c->body.pos.y=terrain_height(g->terrain,c->body.pos.x,c->body.pos.z);
         l->room=l->door=l->work=0;g->households[i]=(Household){0};g->life_journey[i]=0;
     }
+    for(int i=0;i<g->cold_count;i++){ColdCitizen *c=&g->cold_people[i];if(c->life.live&&c->journey==journey){
+        int role=life_next_role(g,dest);if(role>=0)c->role=(uint8_t)role;
+        c->town=(uint8_t)dest;c->journey=0;c->pos=p;c->home=0;c->life.room=c->life.door=c->life.work=0;
+    }}
 }
 const LifeMemorial *life_remembered(const Game *g,uint32_t id){
     if(!id)return NULL;for(int i=0;i<g->life_memorial_count;i++)if(g->life_memorial[i].id==id)return &g->life_memorial[i];return NULL;
@@ -129,13 +213,58 @@ void life_reconcile_town(Game *g,int town){
     }
     int occupied=0;
     for(int i=0;i<g->creature_count;i++)occupied+=g->creatures[i].alive||g->life_journey[i]!=0;
-    while(n<target&&occupied<MAX_CREATURES-24){
+    while(n<target){
         int role=life_next_role(g,town);if(role<0)break;
         bool born=g->civic_birth_due[town]>0;
-        if(!community_spawn_resident_kind(g,town,role,born))break;
+        if(occupied<MAX_CREATURES-24){
+            if(!community_spawn_resident_kind(g,town,role,born))break;occupied++;
+        }else if(!cold_new(g,town,role,born))break;
         if(born)g->civic_birth_due[town]--;
-        n++;occupied++;
+        n++;
     }
+}
+static bool stream_protected(const Game *g,int i){
+    const Creature *c=&g->creatures[i];
+    if(!life_record(g,c)||c->role<6||c->met||c->favor||c->hostile||c->magic_witness)return true;
+    if(c->town<0)return true;
+    if(g->city_projects[c->town].active&&g->city_projects[c->town].builder==i+1)return true;
+    if(g->civic_roads[c->town].active&&g->civic_roads[c->town].builder==i+1)return true;
+    for(int j=0;j<2;j++)if(g->polity.research[c->town].tech[j].researcher==c->seed)return true;
+    return false;
+}
+void life_stream(Game *g){
+    if((g->mode!=STORY&&g->mode!=SANDBOX)||g->time<g->cold_stream_at)return;
+    g->cold_stream_at=g->time+.5f;
+    int candidate=-1;float near=85;
+    for(int i=0;i<g->cold_count;i++){ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
+        float dist=xzdist(p->pos,g->hero.body.pos);if(dist<near){near=dist;candidate=i;}}
+    if(candidate<0)return;
+    int occupied=0;for(int i=0;i<g->creature_count;i++)occupied+=g->creatures[i].alive||g->life_journey[i]!=0;
+    ColdCitizen *p=&g->cold_people[candidate];
+    if(occupied>=MAX_CREATURES-24){
+        int far=-1;float far_distance=160;
+        for(int i=0;i<g->creature_count;i++)if(!stream_protected(g,i)){
+            float d=xzdist(g->hero.body.pos,g->creatures[i].body.pos);if(d>far_distance){far=i;far_distance=d;}
+        }
+        if(far<0)return;
+        /* Swap in place: no extra storage or actor count. The two
+         * identities retain their own life, home and social memory. */
+        ColdCitizen incoming=*p;Creature *c=&g->creatures[far];
+        *p=cold_pack(c,g->life[far],g->resident_minds[far],g->households[far].home,0);
+        c->alive=false;g->life[far]=(ResidentLife){0};g->households[far]=(Household){0};
+        Creature *active=game_spawn(g,(Species)incoming.species,incoming.pos,false,true,incoming.town);
+        if(!active){*p=incoming;return;} /* slot was just released */
+        int i=(int)(active-g->creatures);cold_apply(&incoming,active);
+        g->life[i]=incoming.life;g->resident_minds[i]=incoming.mind;g->households[i]=(Household){active->seed,incoming.home};
+        if(incoming.life.stage==LIFE_CHILD){active->body.radius*=.68f;active->body.mass*=.65f;}
+    }else{
+        Creature *active=game_spawn(g,(Species)p->species,p->pos,false,true,p->town);if(!active)return;
+        int i=(int)(active-g->creatures);cold_apply(p,active);
+        g->life[i]=p->life;g->resident_minds[i]=p->mind;g->households[i]=(Household){active->seed,p->home};
+        if(p->life.stage==LIFE_CHILD){active->body.radius*=.68f;active->body.mass*=.65f;}
+        p->life.live=false;
+    }
+    city_households(g);
 }
 void life_restore(Game *g){
     for(int i=0;i<g->creature_count;i++)if(citizen(&g->creatures[i])&&!g->creatures[i].name_key){
@@ -190,6 +319,25 @@ void life_needs_tick(Game *g){
         if(!shortage&&activity==1&&l->stage!=LIFE_CHILD&&l->savings<500)l->savings++;
         if(!valid_work(g,l->work,c))l->work=find_work(g,c);
     }
+    for(int i=0;i<g->cold_count;i++){
+        ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
+        ResidentLife *l=&p->life;Town *v=&g->towns[p->town];
+        if(l->stage==LIFE_CHILD&&date>=l->born_day+6)l->stage=LIFE_ADULT;
+        if(l->stage==LIFE_ADULT&&date>=l->retire_day){l->stage=LIFE_ELDER;g->life_census[p->town].elders++;}
+        if(l->stage==LIFE_ELDER&&date>=l->retire_day+25){
+            Creature c={0};cold_apply(p,&c);memorial(g,&c,l);l->live=false;if(v->population>0)v->population--;continue;
+        }
+        bool shortfall=g->economy[p->town].deficit>0||v->hunger>=CIVIC_FAMINE||v->destroyed;
+        float phase=fmodf(g->time+.8f*(l->id%7),120.f)/120.f;
+        bool rest=phase>.82f||phase<.22f||l->fatigue>=9;
+        bool work=!rest&&l->hunger<6&&l->stage!=LIFE_CHILD&&phase<.72f&&!(phase>.48f&&phase<.56f);
+        l->hunger=(uint8_t)clampf(l->hunger+(shortfall?2:-2),0,12);
+        l->fatigue=(uint8_t)clampf(l->fatigue+(rest?-3:1),0,12);
+        if(work&&!shortfall&&l->savings<500)l->savings++;
+        Creature c={0};cold_apply(p,&c);
+        if(!valid_work(g,l->work,&c))l->work=find_work(g,&c);
+    }
+
 }
 static Vec3 door_point(const Game *g,int slot,float offset){
     const Building *b=&g->buildings[slot-1];Vec3 q=room_world(b,V3(0,0,room_front(room_plan(b),false)+offset));

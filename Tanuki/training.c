@@ -179,7 +179,7 @@ static void enter_lesson(Training *t, Game *g, int lesson) {
     t->entered = false;
     t->finished = false;
     g->object_count = g->creature_count = 0;
-    memset(g->life_journey,0,sizeof g->life_journey);
+    memset(g->life_journey,0,sizeof g->life_journey);g->cold_count=0;g->cold_stream_at=0;
     g->hero.body.pos = on_ground(g, 0, -3);
     g->hero.body.grounded = true;
     g->hero.body.velocity = V3(0, 0, 0);

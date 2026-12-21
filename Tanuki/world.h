@@ -16,6 +16,9 @@
 #define TERRAIN_STRIDE 361
 #define TERRAIN_SIZE 3600.0f
 #define CELL_SIZE 10.0f
+#define REFERENCE_CELLS 720
+#define REFERENCE_STRIDE 721
+#define REFERENCE_CELL 5.0f
 #define WATER_LEVEL -1.5f
 /* Original chart.lisp / fresh-player / start-rig; C yaw is forward bearing. */
 #define OPENING_X 0.f
@@ -86,6 +89,8 @@ typedef struct {
     LandScar scars[LAND_SCAR_MAX];
     uint16_t land_count,scar_count;
     uint32_t land_revision;
+    /* Original five-metre samples only used for the canonical seed. */
+    float reference_height[REFERENCE_STRIDE*REFERENCE_STRIDE];
 } Terrain;
 typedef struct {
     const char *name, *sector;
@@ -169,6 +174,20 @@ typedef struct {
     float panic_until,direct_until,last_alarm,nav_until;
     bool derived,detour;
 } ResidentMind;
+/* Population identity is independent of the finite active-actor pool.
+ * Cold residents retain their social memory, household and life data. */
+enum { COLD_CITIZEN_LIMIT=768 };
+typedef struct {
+    ResidentLife life;
+    ResidentMind mind;
+    Vec3 pos;
+    float yaw,hp;
+    uint32_t journey,favor_baseline;
+    int32_t last_chat_day,last_gift_day;
+    uint16_t name_key,home;
+    int16_t relation;
+    uint8_t town,role,species,job,temperament,appearance,flags,social_stance;
+} ColdCitizen;
 typedef struct {
     Body body;
     Species species;
@@ -449,6 +468,9 @@ typedef struct {
     uint8_t civic_birth_due[TOWN_COUNT];
     LifeMemorial life_memorial[LIFE_MEMORIAL_LIMIT];
     uint16_t life_memorial_count,life_memorial_cursor;
+    _Alignas(8) ColdCitizen cold_people[COLD_CITIZEN_LIMIT];
+    uint16_t cold_count;
+    float cold_stream_at;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -456,6 +478,7 @@ typedef struct {
 } MoveInput;
 bool terrain_generate(Terrain *t, uint32_t seed);
 float terrain_height(const void *t, float x, float z);
+float terrain_visual_height(const Terrain *t,float x,float z);
 Biome terrain_biome(float x, float z, float h);
 Color terrain_color(Biome biome, float x, float z, float h);
 void terrain_tile(const Terrain *t, Mesh *m, int gx, int gz, int cells);

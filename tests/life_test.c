@@ -3,6 +3,7 @@
 #include "../Tanuki/community.h"
 #include "../Tanuki/room_doors.h"
 #include "../Tanuki/refugees.h"
+#include "../Tanuki/economy.h"
 #include <string.h>
 #include <assert.h>
 #include <stdio.h>
@@ -58,8 +59,56 @@ static void source_cohort(void){
     remove("build/life-cohort.bin");
     free(g);free(t);
 }
+static void large_census(void){
+    Game *g=calloc(1,sizeof *g);Terrain *t=calloc(1,sizeof *t);assert(g&&t);
+    game_init(g,t,7104,TANUKI,STORY);
+    for(int k=0;k<TOWN_COUNT;k++){g->towns[k].turns=2;g->towns[k].population=96;life_reconcile_town(g,k);}
+    city_households(g);
+    int dormant=0,active=0;
+    for(int k=0;k<TOWN_COUNT;k++){
+        int count=life_citizen_count(g,k),cold=life_cold_count(g,k);
+        assert(count==96&&fabsf(economy_workforce(g,k)-1.15f)<.0001f);
+        dormant+=cold;active+=count-cold;
+        printf("NATIVE %s %d %.5f\n",town_defs[k].name,count,economy_workforce(g,k));
+    }
+    assert(active+dormant==576&&g->creature_count<=MAX_CREATURES&&dormant>0);
+    uint32_t tracked=0,seed=0;uint16_t name=0;
+    for(int i=0;i<g->cold_count;i++)if(g->cold_people[i].life.live&&g->cold_people[i].town==5){
+        ColdCitizen *p=&g->cold_people[i];tracked=p->life.id;seed=p->life.seed;name=p->name_key;
+        p->relation=29;g->hero.body.pos=p->pos;break;
+    }
+    assert(tracked);
+    g->time=40;life_stream(g);
+    bool visible=false;for(int i=0;i<g->creature_count;i++)if(life_record(g,&g->creatures[i])&&g->life[i].id==tracked){
+        assert(g->creatures[i].seed==seed&&g->creatures[i].name_key==name&&g->creatures[i].relation==29);visible=true;}
+    assert(visible&&life_citizen_count(g,5)==96);
+    for(int k=0;k<TOWN_COUNT;k++)assert(life_citizen_count(g,k)==96);
+    /* Source loss oracle: last-born death and departure from Ironvale.
+       They are in the dormant tier in this fixture. */
+    g->towns[5].population-=2;life_remove_people(g,5,1,1);
+    int waiting=0;uint32_t refugee=0,refugee_seed=0;
+    for(int i=0;i<g->cold_count;i++)if(g->cold_people[i].life.live&&g->cold_people[i].journey==UINT32_MAX&&g->cold_people[i].town==5){
+        waiting++;refugee=g->cold_people[i].life.id;refugee_seed=g->cold_people[i].life.seed;}
+    assert(waiting==1&&life_citizen_count(g,5)==94&&g->life_census[5].deaths==1&&g->life_memorial_count==1);
+    printf("NATIVE LOSS %d %u %d\n",life_citizen_count(g,5),g->life_census[5].deaths,waiting);
+    g->towns[0].population--;life_remove_people(g,0,0,1);
+    RefugeeJourney *j=&g->refugees[0];*j=(RefugeeJourney){.serial=++g->refugee_serial,.from=5,.to=0,.people=1,.active=true,.pos=town_defs[0].pos};
+    life_claim_refugees(g,5,j->serial,1);
+    Creature snapshot;assert(life_journey_snapshot(g,j->serial,0,&snapshot,NULL)&&snapshot.seed==refugee_seed);
+    assert(game_save(g,"build/large-census.bin")&&game_load(g,t,"build/large-census.bin"));
+    assert(life_journey_snapshot(g,j->serial,0,&snapshot,NULL)&&snapshot.seed==refugee_seed);
+    life_arrive_refugees(g,j->serial,0,j->pos);j->active=false;g->towns[0].population++;
+    bool same=false;for(int i=0;i<g->cold_count;i++)if(g->cold_people[i].life.live&&g->cold_people[i].life.id==refugee)
+        same=g->cold_people[i].town==0&&g->cold_people[i].life.seed==refugee_seed&&!g->cold_people[i].journey;
+    assert(same&&life_citizen_count(g,0)==96);
+    g->economy[0].deficit=2;life_needs_tick(g);
+    for(int i=0;i<g->cold_count;i++)if(g->cold_people[i].life.live&&g->cold_people[i].life.id==refugee)assert(g->cold_people[i].life.hunger==2);
+    printf("Large census: %d active citizens + %d dormant citizens = 576; %zu bytes per dormant resident; streamed identity, cold casualty, refugee, hunger, save passed.\n",active,dormant,sizeof(ColdCitizen));
+    remove("build/large-census.bin");free(t);free(g);
+}
 int main(void){
     source_cohort();
+    large_census();
     Game *g=calloc(1,sizeof *g);Terrain *t=calloc(1,sizeof *t);assert(g&&t);
     game_init(g,t,12345678,TANUKI,SANDBOX);
     int i=-1;

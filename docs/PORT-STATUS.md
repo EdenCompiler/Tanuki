@@ -1048,3 +1048,74 @@ fixture has one actor per resident at the tested scale. The native fixed
 populations may remain aggregate until the separate persistent/offscreen
 roster is implemented. Full geography, art and long-run source simulation
 parity remain incomplete.
+
+## 0.95 — persistent full-scale population with a bounded actor pool
+
+A separate dormant citizen tier carries up to 768 resident identities
+without increasing MAX_CREATURES (320). Each cold record is 268 bytes
+including its life data and social memory, name, appearance, occupation,
+position, health, household, relationship and journey. It does not enter
+the frame-by-frame collider, rendering or actor simulation loops. The
+existing six-town economic cycle counts active and dormant workers exactly
+once and updates needs, age and work assignments at the ordinary 20-second
+civic interval. Housing counts both representations against four beds per
+real home. New cold residents have unique identities and can retain family
+links across both populations.
+
+When the player approaches, one dormant resident can materialize per
+half-second, preserving their identity and social state. If the active
+budget is full, the system swaps with a distant, unprotected resident
+instead of allocating a new actor slot. Existing named craft roles,
+interacted-with or quest-relevant residents, active builders and inventors
+are protected from demotion. Each resident exists in only one tier. Cold
+casualties enter the same permanent memorial ring; a cold refugee is
+assigned to the same physical journey and preserves their identity on
+arrival, whether active or dormant. The renderer can show their correct
+silhouette and age without allocating a live actor for each traveler.
+Save v40 extends v39 with the dormant tier; older migrations remain
+accepted.
+
+The original Lisp source fixture set all six villages to 96 people.
+Native C matched all six individual counts and workforce factors, then
+the 94-person / one death / one refugee result after the same loss in
+Ironvale: 15 measured values. The native stress fixture had 162 active
+citizens and 414 dormant citizens, with wildlife in the same 320-slot
+actor pool. It verified a resident streaming near the hero without
+changing identity, stable cold refugee and casualty IDs, preserved names
+and relationships, save/load, and ongoing hunger. The full game has not
+yet reached complete source parity: dormant movement and distant
+institution behavior use lower-frequency models rather than the source's
+full world entity path simulation, and the 768-row cold tier is bounded.
+
+## 0.96 — original canonical terrain
+
+Seed 00000000 (the default seed in the desktop menus) now runs the
+original source geography procedurally in C. Its 123 ordered site
+influences, 17 regions (including the bundled Salt Flats), 39 route
+points, full pass openings, continental masks, drainage carvings, and
+foundation overrides are native constant data and C functions, not a
+baked image, a precomputed heightmap or an embedded Lisp runtime. The
+previous seeded algorithm remains available for nonzero world seeds.
+
+The original five-metre reference lattice has 721 x 721 floats (~2 MiB)
+on the Terrain state. The coarse 10m nodes are sampled from it. Collision
+and the close terrain mesh use the same two triangle planes; visual
+sampling can be read separately from raised civic roads and paved ruin
+floors. Near or resident-pinned tiles use the original 5m geometry,
+opening and shrine pigment mesh detail is retained, and distant tiles
+keep the coarse LOD to avoid quadrupling the graphics budget. Source
+height data and existing procedural seeded variation remain separate.
+The terrain mesh close support test checks actual triangle interiors.
+
+Compared 4,000 original Lisp terrain-visual-height samples spanning
+the continents and central valley. Previous C stock height sampler
+mean absolute deviation 0.491m, maximum 8.371m; C 0.96 canonical visual
+sampler mean 0.000005m, maximum 0.000232m. The source test measurements
+are compiled only in tests/fixtures/terrain_reference_v96.h.
+The source Quotation Wood ponds, ruin slab heights, and the original
+sea/canyon locations are preserved. The native founding-road mechanics
+remain separate, and the physical floor can be above the visual sample.
+Nonzero seeds keep the earlier native terrain generator and distinct
+seed sharing. Distant LOD silhouettes, exact road layouts, custom
+mod-region generators, detailed vegetation/architecture, and the full
+rendered appearance still differ from the original in some places.
