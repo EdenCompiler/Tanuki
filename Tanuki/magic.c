@@ -255,13 +255,13 @@ static int subject_word(Lexer *l) {
     static const char *const names[] = {
         "self", "nearest-foe", "air", "nearest-object", "nearest-lantern", "nearest-sprout",
         "all-foes", "nearest-wisp", "all-lanterns", "all-sprouts", "all-objects", "all-wisps",
-        "current", "weakest-foe", "strongest-foe", "nearest-natural", "all-natural", "nearest-wet", "all-wet", "nearest-frozen", "all-frozen", "nearest-stunned", "nearest-tree", "all-trees"
+        "current", "weakest-foe", "strongest-foe", "nearest-natural", "all-natural", "nearest-wet", "all-wet", "nearest-frozen", "all-frozen", "nearest-stunned", "nearest-tree", "all-trees", "nearest-moth", "all-moths"
     };
     return enumword(l, names, sizeof names / sizeof *names);
 }
 static bool group_subject(Subject s) {
     return s == SUB_ALL_FOES || s == SUB_ALL_WISPS || s == SUB_ALL_OBJECTS ||
-           s == SUB_ALL_LANTERNS || s == SUB_ALL_SPROUTS || s==SUB_ALL_TREES || s==SUB_ALL_NATURAL || s==SUB_ALL_WET || s==SUB_ALL_FROZEN;
+           s == SUB_ALL_LANTERNS || s == SUB_ALL_SPROUTS || s==SUB_ALL_TREES || s==SUB_ALL_MOTHS || s==SUB_ALL_NATURAL || s==SUB_ALL_WET || s==SUB_ALL_FROZEN;
 }
 static bool target_prop(Lexer *l, Instruction *i) {
     static const char *const props[] = {"health",
@@ -593,7 +593,7 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
                 return false;
             if (i->target == SUB_ALL_FOES || i->target == SUB_ALL_OBJECTS ||
                 i->target == SUB_ALL_LANTERNS || i->target == SUB_ALL_SPROUTS ||
-                i->target == SUB_ALL_WISPS || i->target==SUB_ALL_TREES)
+                i->target == SUB_ALL_WISPS || i->target==SUB_ALL_TREES||i->target==SUB_ALL_MOTHS)
                 return fail(l, "Drafts capture one subject; use rewrite for groups");
             if (!need(l, "=") || !parse_expr(l, s, &i->expressions[0], 0, 0) || !need(l, ";"))
                 return false;
@@ -670,6 +670,17 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
         } else if (eat(l, "close")) {
             if (!emit(l, s, OP_CLOSE_GAPE) || !need(l, "nearest-gaping") || !need(l, ";"))
                 return false;
+        } else if(eat(l,"hum")){
+            Instruction *i=emit(l,s,OP_HUM);if(!i)return false;
+            if(eat(l,"all-lanterns"))i->target=SUB_ALL_LANTERNS;
+            else if(need(l,"nearest-lantern"))i->target=SUB_LANTERN;else return false;
+            if(!need(l,";"))return false;
+        } else if(eat(l,"lure")){
+            Instruction *i=emit(l,s,OP_REWRITE);if(!i)return false;
+            if(eat(l,"all-moths"))i->target=SUB_ALL_MOTHS;
+            else if(need(l,"nearest-moth"))i->target=SUB_MOTH;else return false;
+            i->property=PROP_HARMONY;i->args[0]=1;
+            if(!need(l,";"))return false;
         } else if (eat(l, "calm")) {
             Instruction *i = emit(l, s, OP_REWRITE);
             if (!i)
@@ -1219,11 +1230,11 @@ enum { ASL_GROUP_LIMIT = 12, ASL_LOOP_LIMIT = 12, ASL_BINDING_DEPTH = 6 };
 static int candidates(Game *g, Subject subject, Candidate out[ASL_GROUP_LIMIT + 1]) {
     int n = 0;
     float reach = glyph_rank(g)->reach;
-    if (subject == SUB_ALL_FOES || subject == SUB_ALL_WISPS||subject==SUB_ALL_WET||subject==SUB_ALL_FROZEN) {
+    if (subject == SUB_ALL_FOES || subject == SUB_ALL_WISPS||subject==SUB_ALL_MOTHS||subject==SUB_ALL_WET||subject==SUB_ALL_FROZEN) {
         for (int i = 0; i < g->creature_count; ++i) {
             Creature *c = &g->creatures[i];
             bool match = subject == SUB_ALL_FOES ? c->hostile : subject==SUB_ALL_WET?c->hostile&&elemental_wet(g,c):subject==SUB_ALL_FROZEN?c->hostile&&elemental_frozen(g,c):
-                         (c->species == WISP || c->species == GLASS_WISP);
+                         subject==SUB_ALL_MOTHS?c->species==MOTH_SPIRIT:(c->species == WISP || c->species == GLASS_WISP);
             if (c->alive && match && xzdist(c->body.pos, g->hero.body.pos) <= reach) {
                 out[n++] = (Candidate){.creature = c};
                 if (n > ASL_GROUP_LIMIT)
@@ -1340,14 +1351,14 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         default:
             break;
         }
-    } else if (t == SUB_FOE || t == SUB_ALL_FOES || t == SUB_WISP || t == SUB_ALL_WISPS) {
+    } else if (t == SUB_FOE || t == SUB_ALL_FOES || t == SUB_WISP || t == SUB_ALL_WISPS || t==SUB_MOTH || t==SUB_ALL_MOTHS) {
         if (!c) {
-            if (t == SUB_WISP || t == SUB_ALL_WISPS) {
+            if (t == SUB_WISP || t == SUB_ALL_WISPS || t==SUB_MOTH || t==SUB_ALL_MOTHS) {
                 float d = reach;
                 for (int k = 0; k < g->creature_count; k++) {
                     Creature *q = &g->creatures[k];
                     float r = xzdist(q->body.pos, h->body.pos);
-                    if (q->alive && (q->species == WISP || q->species == GLASS_WISP) &&
+                    if (q->alive && ((t==SUB_MOTH||t==SUB_ALL_MOTHS)?q->species==MOTH_SPIRIT:(q->species == WISP || q->species == GLASS_WISP)) &&
                         q->harmony < 1 && r < d) {
                         c = q;
                         d = r;
@@ -1363,7 +1374,7 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         case PROP_HEALTH:
             return prop_slot(&c->hp, b, c, NULL);
         case PROP_HARMONY:
-            return c->species == WISP || c->species == GLASS_WISP
+            return c->species == WISP || c->species == GLASS_WISP || c->species==MOTH_SPIRIT
                        ? prop_slot(&c->harmony, b, c, NULL) : (PropertyRef){0};
         case PROP_HEAT:
             return prop_slot(&c->heat, b, c, NULL);
@@ -1687,7 +1698,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         case PROP_HARMONY:
             c->hostile = false;
             c->harmony = 1;
-            game_notice(g, "The restless wisp has been calmed.");
+            game_notice(g,c->species==MOTH_SPIRIT?"The moth has settled.":"The restless wisp has been calmed.");
             return true;
         case PROP_WETNESS:
             world_apply_element(g,c,WATER,2);
@@ -2308,6 +2319,26 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
                         return false;
             } else if (!rewrite_one(g, i, ref, practice, false, e))
                 return false;
+        } else if(i->op==OP_HUM){
+            bool selected=false;float reach=glyph_rank(g)->reach,best=reach;int nearest=-1;
+            if(i->target==SUB_LANTERN)for(int k=0;k<g->object_count;k++){
+                WorldObject *o=&g->objects[k];float d=xzdist(o->body.pos,g->hero.body.pos);
+                if(o->active&&o->kind==OBJECT_LANTERN&&o->radiance<1&&d<best){nearest=k;best=d;}
+            }
+            for(int k=0;k<g->object_count;k++){
+                WorldObject *lamp=&g->objects[k];
+                if(!lamp->active||lamp->kind!=OBJECT_LANTERN||
+                   (i->target==SUB_LANTERN?k!=nearest:xzdist(lamp->body.pos,g->hero.body.pos)>reach))continue;
+                selected=true;lamp->radiance=1;
+                for(int j=0;j<g->object_count;j++){
+                    WorldObject *sprout=&g->objects[j];
+                    if(sprout->active&&sprout->kind==OBJECT_SPROUT&&sprout->growth<1&&xzdist(sprout->body.pos,lamp->body.pos)<=6){
+                        sprout->growth=1;game_burst(g,sprout->body.pos,RGB(.85f,.84f,.35f),7);
+                    }
+                }
+            }
+            if(!selected)return runtime_error(e,"No lantern within brush reach");
+            game_notice(g,"The lantern hums and nearby sprouts awaken.");
         } else if (i->op == OP_CLOSE_GAPE) {
             if (!beast_close_gaping(g, glyph_rank(g)->reach))
                 return runtime_error(e, "No gaping head within brush reach");

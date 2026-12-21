@@ -51,6 +51,8 @@ void model_cho_body(Mesh *, ModelRoot, float time, float glow);
 void model_cho_wings(Mesh *, ModelRoot, float time, float glow);
 ModelRoot cho_orbit(Vec3 player, float time, bool drawing);
 ModelRoot cho_arena_orbit(Vec3 player,float time,bool drawing);
+void model_source_wisp(Mesh *,ModelRoot,float time,float calm,bool enemy,float swell);
+void model_source_moth(Mesh *body,Mesh *glow,ModelRoot,float time,float perched);
 void model_cho_source(Mesh *body,Mesh *glow,ModelRoot root,float time,float speaking_glow);
 void model_bunbuku(Mesh *, ModelRoot, float time, float talk, float ajar);
 void model_ume(Mesh *, ModelRoot, float time, float talk);

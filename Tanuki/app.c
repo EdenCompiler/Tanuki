@@ -3033,7 +3033,13 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         if(social)root.yaw=actor_bearing(c->body.pos,g->hero.body.pos,root.yaw);
         root.scale *= (.86f+c->appearance*.042f)*life_stature(g,c);
         if((c->species>=IMP&&c->species<=OPEN_PARENTHESIS)||(c->species>=GREAT_ASTERISK&&c->species<=AMPERSAND))root.scale=1;
-        if (i == training_host) {
+        if(c->species==MOTH_SPIRIT){
+            root.scale=1;model_source_moth(m,actor_glow,root,g->time,c->harmony);
+        }else if(c->species==WISP&&(c->mod_actor||c->shrine)){
+            root.scale=1;
+            model_source_wisp(actor_glow,root,g->time,c->harmony,c->hostile,
+                              c->attack>0?clampf(1-c->attack/.4f,0,1):0);
+        }else if (i == training_host) {
             root.scale = .80f;
             model_bunbuku(m, root, g->time, a->training_talk && a->screen == DIALOGUE ? 1 : 0, 0);
         } else if (mod_actor_matches(c, "lantern-moth.wick")) {
@@ -3233,6 +3239,14 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     }
 
     mesh_clear(&a->scratch);
+    if(!g->seed&&(g->mode==STORY||g->mode==SANDBOX)){
+        static const float lamps[][2]={{-4,8},{4.8f,7.6f},{-7.5f,2},{9,-2},{11.5f,18.5f},{18.5f,21},{20.5f,32.5f},{24,38.5f}};
+        for(unsigned k=0;k<8;k++){
+            Vec3 p=V3(lamps[k][0],terrain_height(g->terrain,lamps[k][0],lamps[k][1]),lamps[k][1]);
+            if(p.y>-.8f&&xzdist(p,focus)<render_range&&actor_visible(r,focus,p,3.f))
+                model_stone_lantern(&a->scratch,(ModelRoot){p,0,1},0,.65f);
+        }
+    }
     for (int k=0;k<g->object_count;k++){
         const WorldObject *object=&g->objects[k];
         if(a->screen==INTRO_CINEMATIC&&(k>=4||object->kind!=OBJECT_LANTERN))continue;

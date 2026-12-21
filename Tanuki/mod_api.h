@@ -30,12 +30,13 @@ typedef struct {
     char source[SPELL_MAX_SOURCE];
     Spell spell;
 } ModSpell;
-typedef enum { QUEST_VISIT, QUEST_DEFEAT, QUEST_GATHER, QUEST_REGION, QUEST_ENCOUNTER } QuestGoal;
+typedef enum { QUEST_VISIT, QUEST_DEFEAT, QUEST_GATHER, QUEST_REGION, QUEST_ENCOUNTER, QUEST_SANCTUARY } QuestGoal;
 typedef struct {
     char id[48], name[64], description[160], target[48];
     QuestGoal goal;
     Vec3 at;
     int amount, material, coins, xp;
+    uint16_t requires_shrine;
     int trust_town, trust_delta;
     char notice[128];
 } ModQuest;
@@ -49,7 +50,7 @@ typedef struct { char id[48], name[64], description[160]; Vec3 center; float rad
 typedef struct { Species species; int count; } ModWaveGroup;
 typedef struct { ModWaveGroup groups[MOD_WAVE_GROUPS]; int group_count, total; } ModWave;
 typedef struct {
-    char id[48], name[64], require_region[48];
+    char id[48], name[64], require_region[48], require_quest[48];
     Vec3 at;
     float radius;
     int wave_count, coins, xp;

@@ -831,7 +831,7 @@ static void step_creatures(Game *g, float dt) {
         Creature *c = &g->creatures[i];
         if (!c->alive)
             continue;
-        if(!g->seed&&c->species==WISP&&c->shrine>0&&c->shrine<=8)continue;
+        if(c->species==MOTH_SPIRIT||(!g->seed&&c->species==WISP&&c->shrine>0&&c->shrine<=8))continue;
         if (g->mode == TRAINING && c->role == 254)
             continue;
         if (ecology_move(g, c, dt))
@@ -1306,7 +1306,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         return false;
     for (int i = 0; i < tmp.creature_count; ++i) {
         const Creature *c = &tmp.creatures[i];
-        if ((unsigned)c->species > AMPERSAND || c->habitat > HABITAT_COUNT ||
+        if ((unsigned)c->species > MOTH_SPIRIT || c->habitat > HABITAT_COUNT ||
             c->migration > HABITAT_COUNT || c->town >= TOWN_COUNT)
             return false;
     }

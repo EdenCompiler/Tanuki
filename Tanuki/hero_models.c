@@ -11,7 +11,7 @@
 /* Ported from R9 sculpts.lisp, models.lisp and serpent-hero.lisp.
    Paint and silhouette share the same mesh rather than separate muzzle balls. */
 static Mesh poko_face[5], poko_face_lite[5], poko_body, poko_ear, poko_paw, serpent_skull, serpent_jaw, woven_tunic, rig_egg;
-static Mesh kasa, fox_mask, poko_tails[7];
+static Mesh kasa, fox_mask, poko_tails[7], moth_wings[2];
 static bool ready;
 static const Color fur = {.48f, .30f, .17f, 1}, cream = {.92f, .73f, .48f, 1},
                    ink = {.045f, .027f, .024f, 1}, dark = {.14f, .085f, .065f, 1},
@@ -393,6 +393,7 @@ void hero_models_destroy(void) {
     mesh_free(&rig_egg);
     mesh_free(&kasa);
     mesh_free(&fox_mask);
+    for(int i=0;i<2;i++)mesh_free(&moth_wings[i]);
     ready = false;
 }
 static Quat qmul(Quat a, Quat b) {
@@ -1291,6 +1292,55 @@ void model_ume(Mesh *m,ModelRoot r,float time,float talk){
 }
 #undef ZERO
 #undef PART
+
+/* Source world wisp is pure additive light; the bundled combat wisp is
+ * a distinct blue flame with its own tapered tail and windup swelling. */
+static void spirit_glow(Mesh *m,ModelRoot r,const Mesh *src,Vec3 p,Vec3 size,Quat q,Color color,float energy){
+    if(!src)return;size_t first=m->count;
+    mesh_append_pose(m,src,(Transform){model_point(r,p),vmul(size,r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),q)},color);
+    leaf_glow_style_range(m,first,energy);mesh_retain_color(m,first,1);
+}
+void model_source_wisp(Mesh *glow,ModelRoot root,float time,float calm,bool enemy,float swell){
+    const Mesh *ball=leaf_unit_mesh_cached("sphere"),*drop=leaf_unit_mesh_cached("drop");Quat ident={0,0,0,1};
+    if(enemy){
+        Vec3 center=V3(0,.9f+.12f*sinf(time*3),0);
+        Color blue=RGB(143/255.f,214/255.f,1);
+        spirit_glow(glow,root,ball,center,V3(.30f+.2f*swell,.38f+.25f*swell,.30f+.2f*swell),ident,blue,1+2*swell);
+        spirit_glow(glow,root,ball,center,V3(.14f,.18f,.14f),ident,RGB(1,1,1),3);
+        Vec3 p[11];float r[11];
+        for(int i=0;i<=10;i++){float u=i/10.f;p[i]=model_point(root,vadd(center,V3(0,-.1f-.78f*u,-.05f-1.3f*(.25f*u*u+.75f*u))));r[i]=root.scale*1.3f*.17f*(1-.9f*u);}
+        size_t first=glow->count;mesh_sweep(glow,p,r,11,10,blue);leaf_glow_style_range(glow,first,1.2f);
+    }else{
+        calm=clampf(calm,0,1);
+        float x=(1-calm)*.25f*sinf(time*13),y=1.3f+.25f*sinf(time*1.7f)+(1-calm)*.1f*sinf(time*17);
+        spirit_glow(glow,root,drop,V3(x,y-.12f,0),V3(.24f,.24f,.24f),ident,
+                    RGB(.45f+.55f*calm,.4f+.4f*calm,.9f-.5f*calm),1.2f+1.5f*calm);
+        spirit_glow(glow,root,ball,V3(x,y,0),V3(.56f,.56f,.56f),ident,
+                    RGBA(.4f+.6f*calm,.5f+.5f*calm,.8f,.5f),.5f);
+    }
+}
+static bool source_moth_wings(void){
+    if(moth_wings[0].count&&moth_wings[1].count)return true;
+    const LeafPoint2 outline[]={{0,-.15f},{.55f,-.5f},{1,-.25f},{1.05f,.2f},{.6f,.55f},{.05f,.15f}};
+    LeafIndexedMesh wing={0};
+    if(!indexed_pillow(&wing,outline,6,(LeafPoint2){.5f,0},.05f,32,10))return false;
+    bool ok=indexed_transform(&wing,&wing,transform_matrix((Transform){V3(0,0,0),V3(1,1,1),quat_axis(V3(1,0,0),-LEAF_PI/2)}))&&indexed_to_mesh(&moth_wings[0],&wing);
+    indexed_free(&wing);Mat4 mirror=mat_identity();mirror.m[0]=-1;
+    return ok&&mesh_transform(&moth_wings[1],&moth_wings[0],mirror);
+}
+void model_source_moth(Mesh *body,Mesh *glow,ModelRoot r,float time,float perched){
+    if(!source_moth_wings())return;
+    perched=clampf(perched,0,1);float flap=(1-.7f*perched)*.9f*sinf(time*20);
+    FolkJoint root=folk_identity;
+    Vec3 at=V3(0,1.2f+.2f*(1-perched)*sinf(time*2),0);
+    FolkJoint thorax=folk_joint(root,at,V3(LEAF_PI/2,0,0));
+    folk_part(body,r,root,leaf_unit_mesh_cached("egg"),at,V3(LEAF_PI/2,0,0),V3(.09f,.26f,.09f),RGB(.85f,.8f,.7f),"matte",0,0);
+    for(int i=0;i<2;i++){
+        int side=i?-1:1;
+        FolkJoint w=folk_joint(thorax,V3(side*.08f,0,.04f),V3(0,0,side*flap));
+        spirit_glow(glow,r,&moth_wings[i],w.at,V3(.42f,.42f,.42f),w.rotation,RGB(244/255.f,232/255.f,200/255.f),.6f+.8f*perched);
+    }
+}
 
 /* The original margin-creatures.lisp uses the SAME named rig for story NPCs
    and the Moon Dojo. Animation moves a whole joint, including its features. */

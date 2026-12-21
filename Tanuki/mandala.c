@@ -159,7 +159,7 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
         static const struct {const char *name,*op;} verbs[]={
             {"say","report"},{"restore","mend"},{"shelter","ward"},{"spread","lay"},
             {"summon","conjure"},{"walk","travel"},{"push","shove"},{"close","close"},
-            {"calm","calm"},{"affirm","commit"},{"invoke","use"}
+            {"calm","calm"},{"hum","hum"},{"lure","lure"},{"affirm","commit"},{"invoke","use"}
         };
         const char *op=NULL;
         for(size_t i=0;i<sizeof verbs/sizeof *verbs;++i)if(eq(w[0],verbs[i].name)){op=verbs[i].op;break;}

@@ -61,7 +61,7 @@ const char *workshop_species_name(Species s) {
                                   "Comma",
                                   "Tilde",
                                   "Dagger",
-                                  "Ampersand"};
+                                  "Ampersand","Meadow Moth"};
     return (unsigned)s < sizeof names / sizeof names[0] ? names[s] : "Unknown";
 }
 const char *workshop_pose_name(int p) {

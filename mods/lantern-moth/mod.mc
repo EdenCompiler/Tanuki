@@ -2,7 +2,10 @@ mod lantern-moth {
  api = 6;
  author = "Dev"; license = "MIT"; version = "2.0";
  description = "A luminous visitor to the opening valley.";
- creature moth { species = wisp; name = "Lantern Moth"; at = (-5, 0, 8); hostile = false; }
+ creature moth { species = moth-spirit; name = "Lantern Moth"; at = (-61, 0, -6); hostile = false; }
+ creature moth-east { species = moth-spirit; name = "Lantern Moth"; at = (-51,0,-4); hostile = false; }
+ spell hum-lamp { school = mandala; source = "inscribe Hum\n hum nearest-lantern"; }
+ spell lure-moths { school = mandala; source = "inscribe Lure\n lure all-moths"; }
 
  subsystem stories {
    dialogue moth-whisper { actor = moth; name = "Lantern Moth"; text = "The brightest trail is rarely the straightest one."; }
@@ -40,6 +43,14 @@ mod lantern-moth {
      text = "Day 1: ate light. Day 2: ate more light. Day 3: the tanuki arrived and I wrote everything down. Day 4: I am a footnote now.";
      at = (-58, 0, -10);
    }
+   quest moth-meadow-restored {
+     name = "Moth Meadow";
+     description = "Light the three lanterns, awaken their sprouts with HUM, and lure both moths to rest.";
+     goal = sanctuary moth-meadow;
+     coins = 0; xp = 2;
+     requires-shrine = moon-pool;
+     notice = "The moths remember the way home.";
+   }
    quest moth-friend {
      name = "Friend of Moths";
      description = "Calm the Wisp Ring after discovering Moth Meadow.";
@@ -50,6 +61,7 @@ mod lantern-moth {
      name = "The Wisp Ring";
      at = (-56, 0, -24); radius = 9;
      requires-region = moth-meadow;
+     requires-quest = moth-meadow-restored;
      wave = wisp, 3;
      wave = wisp, 4 + imp, 1;
      coins = 30; xp = 2;

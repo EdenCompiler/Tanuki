@@ -170,9 +170,9 @@ static void test_mods(void) {
     CHECK(mod_load_file(r, "mods/salt-flats/mod.mc", e));
     CHECK(mod_load_file(r, "mods/lantern-moth/mod.mc", e));
     CHECK(mod_load_file(r, "mods/tea-house/mod.mc", e));
-    CHECK(r->count == 4 && r->spell_count == 1 && r->model_count == 2 && r->spawn_count == 3);
+    CHECK(r->count == 4 && r->spell_count == 3 && r->model_count == 2 && r->spawn_count == 4);
     CHECK(r->dialogue_count == 3 && r->region_count == 2 && r->lore_count == 3 &&
-          r->encounter_count == 1 && r->quest_count == 3 && r->offer_count == 1);
+          r->encounter_count == 1 && r->quest_count == 4 && r->offer_count == 1);
     CHECK(!strcmp(r->encounters[0].name, "The Wisp Ring") && r->encounters[0].wave_count == 2 && r->encounters[0].waves[1].total == 5);
     const ModRegion *salt_flats = mod_region_at(r, V3(0, 0, -168));
     CHECK(salt_flats && !strcmp(salt_flats->name, "The Salt Flats"));

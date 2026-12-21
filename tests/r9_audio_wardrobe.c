@@ -269,6 +269,22 @@ static void wardrobe_tests(void) {
     }
     assert(feather&&solid_silk&&painted_spot&&left&&right);
     assert(body_count+mesh.count==joined_count);
+    /* Real moth wings and tranquil wisp use distinct generated glow geometry. */
+    Mesh body={0},glow={0},perched={0};
+    model_source_moth(&body,&glow,root,.11f,0);
+    model_source_moth(&body,&perched,root,.11f,1);
+    assert(glow.count>1000&&glow.count==perched.count);
+    bool wing_changed=false;for(size_t i=0;i<glow.count;i++){
+        wing_changed|=vlen(vsub(glow.v[i].position,perched.v[i].position))>.01f;
+        assert(perched.v[i].surface[0]>glow.v[i].surface[0]);
+    }
+    assert(wing_changed);
+    mesh_clear(&glow);mesh_clear(&perched);
+    model_source_wisp(&glow,root,.5f,0,false,0);
+    model_source_wisp(&perched,root,.5f,1,false,0);
+    assert(glow.count==perched.count&&glow.count>1000);
+    assert(glow.v[0].color.b>perched.v[0].color.b&&perched.v[0].surface[0]>glow.v[0].surface[0]);
+    mesh_free(&body);mesh_free(&glow);mesh_free(&perched);
     mesh_clear(&mesh);
     model_bunbuku(&mesh,root,1.31f,1,.2f);
     check_mesh(&mesh);

@@ -1264,3 +1264,19 @@ The source-state helpers are renderer-independent in hud_state.c.
   Shrine wisps remain anchored and neutral until calmed, separately from
   combat wisps. Full mod shrine mechanics, exact terrain sampling and
   original material/sway implementation remain open.
+
+
+## v0.104 — Source Moth Meadow and mod shrine goals
+- ModC 6 supports `goal = sanctuary <region>;`, `requires-shrine = moon-pool;`
+  and encounter `requires-quest = <quest>;`, with referenced IDs validated.
+  The sanctuary searches the mod's declared subjects in the region rather
+  than every unrelated nearby plant.
+- Original Moth Meadow uses three lanterns, three sprouts, two separate
+  moth spirits at (-61,-6), (-51,-4), and the original Moon Pool requirement.
+  ASL `hum nearest-lantern` or `hum all-lanterns` lights the lamps and wakes
+  actual sprouts within 6 paces. `lure nearest-moth` / `lure all-moths`
+  settles eligible moths. Region discovery alone cannot unlock the Wisp
+  Ring. Tested both waves, completion and saved progress.
+- Native source sculpted moth wings and changing glow; distinct source
+  peaceful wisp and mod combat ghost-flame art. Canonical static opening
+  lanterns regain their proper outline without being magic targets.

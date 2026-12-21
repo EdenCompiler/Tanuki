@@ -117,6 +117,29 @@ int main(void) {
     for (int i = 0; i < 4; ++i) assert(mod_buy_offer(registry, game, offer));
     assert(mod_offer_remaining(game, offer) == 0 && !mod_buy_offer(registry, game, offer));
     mod_step(registry, game); /* Wick stands in the Meadow. */
+    /* Discovery alone is not the source shrine prerequisite. */
+    game->hero.body.pos=V3(-56,0,-24);mod_step(registry,game);
+    assert(defeat_encounter_wave(game)==0);
+    game->hero.body.pos=V3(-56,terrain_height(terrain,-56,-6),-6);
+    game->hero.rank=3;game->hero.ink=game->hero.max_ink=20;
+    Spell cast;SpellError err;
+    assert(spell_compile(MANDALA,"inscribe HumMeadow\nhum all-lanterns\nlure all-moths",&cast,&err));
+    assert(spell_cast(game,&cast,&err));
+    unsigned perched=0,lit=0,bloom=0;
+    for(int i=0;i<game->creature_count;i++)if(game->creatures[i].species==MOTH_SPIRIT&&game->creatures[i].harmony>=1)perched++;
+    for(int i=0;i<game->object_count;i++){
+        WorldObject *o=&game->objects[i];if(xzdist(o->body.pos,V3(-56,0,-6))>12)continue;
+        lit+=o->kind==OBJECT_LANTERN&&o->radiance>=1;
+        bloom+=o->kind==OBJECT_SPROUT&&o->growth>=1;
+    }
+    assert(perched==2&&lit==3&&bloom==3);
+    const ModQuest *sanctuary=NULL;
+    for(int i=0;i<registry->quest_count;i++)if(registry->quests[i].goal==QUEST_SANCTUARY)sanctuary=&registry->quests[i];
+    assert(sanctuary);mod_step(registry,game);assert(!mod_quest_complete(game,sanctuary));
+    game->shrine_solved|=1u<<2;mod_step(registry,game);assert(mod_quest_complete(game,sanctuary));
+    assert(game_save(game,"build/mod-sanctuary.dat"));assert(game_load(game,terrain,"build/mod-sanctuary.dat"));
+    remove("build/mod-sanctuary.dat");assert(mod_quest_complete(game,sanctuary));
+    printf("Moth Meadow: %u lanterns, %u sprouts, %u perched moths. Core prerequisite and save verified.\n",lit,bloom,perched);
     game->hero.body.pos = V3(-56, 0, -24);
     assert(!mod_find_offer(registry, game, 3.5f, 0));
     mod_step(registry, game);

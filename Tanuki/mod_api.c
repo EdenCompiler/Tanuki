@@ -220,7 +220,7 @@ static bool parse_species(Parser *p, Species *out) {
     static const char *const species[] = {
         "tanuki",       "serpent",    "human",          "fox",          "deer",         "crane",
         "wolf",         "wisp",       "guardian",       "otter",        "lantern-moth", "briar-maw",
-        "paper-mantis", "glass-wisp", "archive-warden", "red-sentinel", "astronomer", "redactor", "imp","shell","spitter","dash","head","rival-gama","rival-kon","rival-fukuro","rival-daruma","hare","songbird","hawk","great-asterisk","kakko-body","comma","tilde","dagger","ampersand"};
+        "paper-mantis", "glass-wisp", "archive-warden", "red-sentinel", "astronomer", "redactor", "imp","shell","spitter","dash","head","rival-gama","rival-kon","rival-fukuro","rival-daruma","hare","songbird","hawk","great-asterisk","kakko-body","comma","tilde","dagger","ampersand","moth-spirit"};
     int i;
     for (i = 0; i < (int)(sizeof species / sizeof *species); i++)
         if (!strcmp(p->tok, species[i]))
@@ -303,6 +303,9 @@ static bool parse_quest(Parser *p, ModRegistry *r, const ModMetadata *m) {
         p->api6 = true;
         q->goal = QUEST_REGION;
         if (!qualified(p, q->target, m->id)) return false;
+    } else if(take(p,"sanctuary")){
+        p->api6=true;q->goal=QUEST_SANCTUARY;
+        if(!qualified(p,q->target,m->id))return false;
     } else if (take(p, "encounter")) {
         p->api6 = true;
         q->goal = QUEST_ENCOUNTER;
@@ -322,6 +325,12 @@ static bool parse_quest(Parser *p, ModRegistry *r, const ModMetadata *m) {
             if(!want(p,"="))return false;q->trust_town=(int)num(p,0,TOWN_COUNT-1);
             if(!want(p,","))return false;q->trust_delta=(int)num(p,-20,20);
             if(!want(p,";"))return false;
+        }else if(take(p,"requires-shrine")){
+            static const char *const names[]={"lantern-court","stone-garden","moon-pool","blight-heart","reed-court","mirage-garden","quiet-bell","quote-grove"};
+            if(!want(p,"="))return false;
+            unsigned slot=0;while(slot<8&&strcmp(p->tok,names[slot]))slot++;
+            if(slot==8)return error(p,"Unknown core shrine");
+            q->requires_shrine=1u<<slot;lex(p);if(!want(p,";"))return false;
         }else if(take(p,"notice")){
             if(!want(p,"=")||!str(p,q->notice,sizeof q->notice)||!want(p,";"))return false;
         }else return error(p,"Unknown quest effect");
@@ -419,6 +428,10 @@ static bool parse_encounter(Parser *p, ModRegistry *r, const ModMetadata *m) {
         p->api6 = true;
         if (!want(p, "=") || !qualified(p, d->require_region, m->id) || !want(p, ";"))
             return false;
+    }
+    if(take(p,"requires-quest")){
+        p->api6=true;
+        if(!want(p,"=")||!qualified(p,d->require_quest,m->id)||!want(p,";"))return false;
     }
     while (take(p, "wave")) {
         if (d->wave_count >= MOD_WAVES) return error(p, "Too many encounter waves");
@@ -588,7 +601,7 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
     }
     for (int i = m->quest_first; ok && i < trial->quest_count; ++i) {
         const ModQuest *q = &trial->quests[i];
-        if (q->goal == QUEST_REGION) {
+        if (q->goal == QUEST_REGION || q->goal==QUEST_SANCTUARY) {
             bool found = false;
             for (int j = m->region_first; j < trial->region_count; ++j)
                 if (!strcmp(q->target, trial->regions[j].id)) found = true;
@@ -602,11 +615,17 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
     }
     for (int i = m->encounter_first; ok && i < trial->encounter_count; ++i) {
         const char *id = trial->encounters[i].require_region;
-        if (!id[0]) continue;
-        bool found = false;
-        for (int j = m->region_first; j < trial->region_count; ++j)
-            if (!strcmp(id, trial->regions[j].id)) found = true;
-        if (!found) ok = error(&p, "Encounter region must exist in this mod");
+        if(id[0]){
+            bool found=false;
+            for(int j=m->region_first;j<trial->region_count;j++)if(!strcmp(id,trial->regions[j].id))found=true;
+            if(!found)ok=error(&p,"Encounter region must exist in this mod");
+        }
+        id=trial->encounters[i].require_quest;
+        if(id[0]){
+            bool found=false;
+            for(int j=m->quest_first;j<trial->quest_count;j++)if(!strcmp(id,trial->quests[j].id))found=true;
+            if(!found)ok=error(&p,"Encounter quest must exist in this mod");
+        }
     }
     if (ok && m->requires[0]) {
         char deps[128];
@@ -793,9 +812,10 @@ void mod_apply(const ModRegistry *r, Game *g) {
         }
         for (int k = 0; k < m->spawn_count; k++) {
             const ModSpawn *s = &r->spawns[m->spawn_first + k];
-            Creature *c = game_spawn(g, s->species, s->position, s->hostile, !s->hostile, -1);
+            Creature *c = game_spawn(g,s->species,s->position,s->hostile,!s->hostile&&s->species!=MOTH_SPIRIT,-1);
             if (c) {
                 c->mod_actor = content_key(s->id, "actor");
+                if(s->species==MOTH_SPIRIT)c->body.pos=V3(s->position.x,terrain_height(g->terrain,s->position.x,s->position.z),s->position.z);
                 if (s->health > 0) c->hp = c->max_hp = s->health;
             }
         }
@@ -1012,7 +1032,8 @@ static bool cleared_encounter(const ModRegistry *r, const Game *g, const char *i
 }
 static void step_encounter(const ModEncounter *d, Game *g) {
     if (xzdist(d->at, g->hero.body.pos) >= d->radius ||
-        (d->require_region[0] && !has_record(g, content_key(d->require_region, "region")))) return;
+        (d->require_region[0] && !has_record(g, content_key(d->require_region, "region"))) ||
+        (d->require_quest[0]&&!has_record(g,quest_hash(d->require_quest)))) return;
     uint32_t key = content_key(d->id, "encounter");
     int state = -1;
     for (int i = 0; i < MOD_MAX; ++i) {
@@ -1053,6 +1074,39 @@ static void step_encounter(const ModEncounter *d, Game *g) {
     g->mod_encounters[state].wave++;
     if (wave == 0) game_notice(g, d->name);
 }
+/* Sanctuary goals count the mod's declared subjects, not arbitrary
+   nearby objects, so other mods or creative spawns cannot complete them. */
+static bool sanctuary_done(const ModRegistry *r,const ModMetadata *m,const ModQuest *q,const Game *g){
+    const ModRegion *region=NULL;unsigned count=0;
+    for(int j=0;j<m->region_count;j++){
+        const ModRegion *d=&r->regions[m->region_first+j];
+        if(!strcmp(d->id,q->target))region=d;
+    }
+    if(!region||(g->shrine_solved&q->requires_shrine)!=q->requires_shrine)return false;
+    for(int j=0;j<m->object_count;j++){
+        const ModObject *d=&r->objects[m->object_first+j];
+        if(xzdist(d->at,region->center)>region->radius||
+          (d->kind!=OBJECT_LANTERN&&d->kind!=OBJECT_SPROUT&&d->kind!=OBJECT_WITHERED))continue;
+        count++;bool ready=false;
+        for(int k=0;k<g->object_count;k++){
+            const WorldObject *o=&g->objects[k];
+            if(o->active&&o->kind==d->kind&&xzdist(o->body.pos,d->at)<.01f&&
+              (o->kind==OBJECT_LANTERN?o->radiance:o->growth)>=1){ready=true;break;}
+        }
+        if(!ready)return false;
+    }
+    for(int j=0;j<m->spawn_count;j++){
+        const ModSpawn *d=&r->spawns[m->spawn_first+j];
+        if(d->species!=MOTH_SPIRIT||d->hostile||xzdist(d->position,region->center)>region->radius)continue;
+        count++;bool ready=false;
+        for(int k=0;k<g->creature_count;k++){
+            const Creature *c=&g->creatures[k];
+            if(c->alive&&mod_actor_matches(c,d->id)&&c->harmony>=1){ready=true;break;}
+        }
+        if(!ready)return false;
+    }
+    return count>0;
+}
 void mod_step(const ModRegistry *r, Game *g) {
     if (g->mode != STORY && g->mode != SANDBOX)
         return;
@@ -1077,7 +1131,8 @@ void mod_step(const ModRegistry *r, Game *g) {
             case QUEST_DEFEAT: done = g->defeated >= q->amount; break;
             case QUEST_GATHER: done = g->hero.materials[q->material] >= q->amount; break;
             case QUEST_REGION: done = has_record(g, content_key(q->target, "region")); break;
-            case QUEST_ENCOUNTER: done = cleared_encounter(r, g, q->target); break;
+            case QUEST_ENCOUNTER: done = cleared_encounter(r,g,q->target); break;
+            case QUEST_SANCTUARY: done=sanctuary_done(r,m,q,g); break;
             }
             if (done) {
                 for (int k = 0; k < 64; k++)

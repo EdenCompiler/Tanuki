@@ -227,3 +227,17 @@ lantern/sprout placements; the salt mod provides its original withered tree.
 The full moth perched-state shrine and source wisp visual are still open.
 Native nearest-tree/all-trees address withered trees without conflating them
 with sprouts; bloom updates the actual mesh and local color zone.
+
+
+## 0.104 Moth Meadow and source spirit models
+
+The bundled mod now declares two distinct peaceful moths at the original
+positions, source HUM and LURE spell examples, a sanctuary goal evaluating
+the mod's own declared lamp/sprout/moth subjects, Moon Pool prerequisite
+and a quest-gated Wisp Ring. The same generic ModC fields support other
+mod regions. Native sanctuary completion and merchant/encounter persistence
+were exercised across save/load. Source base tranquil wisp colors, drop
+and aura, hostile blue mod wisp flame/core/tapered tail, and source
+moth pillow geometry with mirrored articulated wings are now native
+procedural meshes. The full original mod-specific foe combat timing,
+deed praise conversion and Moth Manners lesson remain separate parity work.

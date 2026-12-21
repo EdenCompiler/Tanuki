@@ -3364,7 +3364,7 @@ static void opening_scenery(Mesh *m, const Terrain *t, Vec3 focus, float range, 
     for (int i = 0; i < 8; ++i) {
         WalkPoint p = opening_lanterns[i];
         Vec3 at = V3(p.x, terrain_height(t, p.x, p.z), p.z);
-        if ((!t->seed||i>=4) && at.y > -.8f && xzdist(focus, at) < range + 3)
+        if (t->seed && i>=4 && at.y > -.8f && xzdist(focus, at) < range + 3)
             model_opening_lantern(m, (ModelRoot){at, 0, 1});
         float a = opening_monument_angles[i], x = 23 + 10.9f * sinf(a), z = 43 + 10.9f * cosf(a);
         at = V3(x, terrain_height(t, x, z), z);

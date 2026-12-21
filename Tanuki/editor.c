@@ -172,7 +172,7 @@ static const GlyphEntry covenant[] = {
     VERB("close","Close a vulnerable, gaping foe: close nearest-gaping.",0),
     VERB("summon","Manifest a vortex or boulder with ink.",0),
     VERB("push","Push bodies in a cardinal direction: push all east.",0),
-    VERB("calm","Calm nearby wisps.",0),
+    VERB("calm","Calm nearby wisps.",0), VERB("hum","Light a lantern and awaken sprouts within six paces.",0), VERB("lure","Call a meadow moth to rest.",0),
     FORM("read","Read a physical property inside an expression."),
     FORM("count","Count the members of a subject group."),
     FORM("total","Sum a group's property values."),
@@ -180,7 +180,7 @@ static const GlyphEntry covenant[] = {
     FORM("highest","Find the highest property in a group."),
     FORM("(","Start an arithmetic expression."),FORM(")","End an arithmetic expression."),
     NOUN("self","The caster."), NOUN("nearest-lantern","Nearest lantern."),
-    NOUN("nearest-sprout","Nearest growing plant."), NOUN("nearest-tree","Nearest withered tree."), NOUN("nearest-foe","Closest hostile creature."),
+    NOUN("nearest-sprout","Nearest growing plant."), NOUN("nearest-tree","Nearest withered tree."), NOUN("nearest-moth","Nearest wandering moth."), NOUN("all-moths","Every nearby moth."), NOUN("nearest-foe","Closest hostile creature."),
     NOUN("all-foes","All eligible nearby foes."), NOUN("nearest-object","Nearest physical object."),
     NOUN("air","Local atmosphere."), NOUN("nearest-wisp","Nearest wisp."),
     NOUN("all-lanterns","All nearby lanterns."), NOUN("all-sprouts","All nearby plants."), NOUN("all-trees","All nearby withered trees."),
@@ -295,7 +295,7 @@ static const char *covenant_choices(const char *source,size_t caret) {
     memcpy(line,source+start,len);line[len]=0;
     char a[64]={0},b[64]={0},c[64]={0},d[64]={0},e[64]={0};
     int words=sscanf(line,"%63s %63s %63s %63s %63s",a,b,c,d,e);
-    if(words==2&&!strcmp(b,"of"))return "self nearest-lantern nearest-sprout nearest-foe air nearest-object nearest-wisp all-foes all-lanterns all-sprouts all-objects all-wisps current weakest-foe strongest-foe nearest-natural all-natural nearest-wet all-wet nearest-frozen all-frozen nearest-stunned nearest-tree all-trees";
+    if(words==2&&!strcmp(b,"of"))return "self nearest-lantern nearest-sprout nearest-foe air nearest-object nearest-wisp all-foes all-lanterns all-sprouts all-objects all-wisps current weakest-foe strongest-foe nearest-natural all-natural nearest-wet all-wet nearest-frozen all-frozen nearest-stunned nearest-tree all-trees nearest-moth all-moths";
     if(words==3&&!strcmp(b,"of"))return "becomes rises falls";
     if(words==4&&!strcmp(b,"of")&&(!strcmp(d,"rises")||!strcmp(d,"falls")))return "by";
     if(words==2&&(!strcmp(a,"send")||!strcmp(a,"draw")))return "with";
