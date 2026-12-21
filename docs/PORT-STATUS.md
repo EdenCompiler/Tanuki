@@ -1232,3 +1232,16 @@ The source-state helpers are renderer-independent in hud_state.c.
   source recipe. Both named opening NPCs have their source scale and yaw.
 - Art remains procedural native C; exact renderer, minor shader sway, all
   other creature appearances and Windows runtime remain open.
+
+
+## v0.102 — Poko sculpt, scroll and opening details
+- Native source-tail selection and skinned morph bake: 72 source samples,
+  seven consistent closed meshes, maximum bound error 0.002922 m.
+- Scroll roller and attached bands use original sizes and source parent
+  rotations; tail and body remain connected to live pose and IK.
+- Witness bell uses the source egg, torus lip, column and flat ground seal.
+  The pure-metal branch removes yellow diffuse, with source GGX,
+  ambient/sun and a bounded environment reflection. A GPU swatch test
+  confirms the source metal response; original full sky reflection differs.
+- Source sprout uses two joint limbs, separate almond leaves and drop bud
+  plus four petals driven by real bloom state.

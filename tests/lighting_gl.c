@@ -29,6 +29,24 @@ int main(void){
     printf("Source linear GPU RGB: %u %u %u; CPU ACES: %.1f %.1f %.1f\n",pix[0],pix[1],pix[2],expected.r*255,expected.g*255,expected.b*255);
     assert(fabsf(pix[0]-expected.r*255)<9&&fabsf(pix[1]-expected.g*255)<9&&fabsf(pix[2]-expected.b*255)<9);
     read(20,220,1,1,0x1908,0x1401,pix);assert(pix[0]>249&&pix[1]<5&&pix[2]<5);
+    /* Source gold is not painted yellow plastic. A pure-metal swatch
+       suppresses the diffuse lobe while retaining a reflected highlight. */
+    Color brass=RGB(.86f,.63f,.27f);unsigned char matte[4],metal[4];
+    for(int i=0;i<2;i++){
+        mesh_clear(&plane);
+        for(int j=0;j<4;j++){v[j].color=brass;v[j].normal=V3(0,0,1);
+            memset(v[j].surface,0,4);memset(v[j].optics,0,4);
+            v[j].surface[0]=71;v[j].surface[1]=i?255:0;v[j].surface[3]=255;
+            v[j].optics[0]=255;v[j].optics[1]=128;}
+        mesh_triangle(&plane,v[0],v[1],v[2]);mesh_triangle(&plane,v[0],v[2],v[3]);
+        mesh_retain_color(&plane,0,1);
+        renderer_begin(&r,320,240,V3(0,0,5),V3(0,0,0),a.fog,0,1);
+        renderer_dynamic(&r,&plane,false);renderer_ui_begin(&r);renderer_ui_end(&r);
+        read(160,120,1,1,0x1908,0x1401,i?metal:matte);
+    }
+    printf("Source metallic lobe: matte %u/%u/%u, gold %u/%u/%u\n",matte[0],matte[1],matte[2],metal[0],metal[1],metal[2]);
+    assert(matte[0]>metal[0]+20&&metal[0]>metal[2]+10);
+    for(int j=0;j<4;j++){v[j].normal=a.sun_dir;memset(v[j].surface,0,4);memset(v[j].optics,0,4);}
     /* Draw the real material pass in a completely desaturated scene.
        Source fire retains pigment, rather than additive white or grey. */
     mesh_clear(&plane);r.saturation=0;

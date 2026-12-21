@@ -12,6 +12,7 @@
 #include "models.h"
 #include "sculpts.h"
 #include "../Leaf/architecture.h"
+#include "../Leaf/shapes.h"
 #include <stdio.h>
 static void add(Game *g, ObjectKind type, float x, float z, bool mobile, float mass) {
     if (g->object_count >= MAX_OBJECTS)
@@ -447,6 +448,37 @@ void objects_step(Game *g, float dt) {
         }
     }
 }
+/* Original sprout-model node recipes. Reusing the engine's rounded
+   joint limbs makes growing stems connect without a tube discontinuity. */
+static void sprout_part(Mesh *m,ModelRoot r,const char *asset,Vec3 offset,Vec3 turn,
+                        Vec3 size,Color c,float emission,float retention){
+    const Mesh *src=leaf_unit_mesh_cached(asset);if(!src)return;
+    size_t first=m->count;
+    Quat q=quat_compose(quat_axis(V3(0,1,0),r.yaw+turn.y),
+                quat_compose(quat_axis(V3(1,0,0),turn.x),quat_axis(V3(0,0,1),turn.z)));
+    mesh_append_pose(m,src,(Transform){model_point(r,offset),vmul(size,r.scale),q},c);
+    LeafSurface mat=*leaf_surface_preset("leaf");mat.emission=emission;
+    mesh_surface_range(m,first,&mat,false);mesh_retain_color(m,first,retention);
+}
+static void source_sprout(Mesh *m,Vec3 p,float bloom){
+    float h=.50f+.9f*bloom,lean=.07f*bloom;ModelRoot r={p,0,1};
+    size_t first=m->count;
+    Vec3 a=V3(0,0,0),b=V3(0,.5f*h,.4f*lean),c=V3(0,h,lean);
+    leaf_append_joint_limb(m,r,a,b,.065f,.052f,true,RGB(.35f,.6f,.35f));
+    leaf_append_joint_limb(m,r,b,c,.052f,.045f,true,RGB(.35f,.6f,.35f));
+    mesh_surface_range(m,first,leaf_surface_preset("leaf"),false);
+    sprout_part(m,r,"leaf",V3(.15f,.3f*h,0),V3(0,0,.45f),V3(.14f,.05f,.1f),RGB(.38f,.66f,.38f),0,0);
+    sprout_part(m,r,"leaf",V3(-.15f,.42f*h,0),V3(0,LEAF_PI,-.45f),V3(.14f,.05f,.1f),RGB(.38f,.66f,.38f),0,0);
+    float bud=.075f+.06f*bloom;
+    sprout_part(m,r,"drop",V3(0,h+.02f,lean),V3(0,0,0),V3(bud,bud,bud),RGB(.50f,.55f,.50f),0,bloom);
+    if(bloom>.02f){
+        const Vec3 points[]={V3(.18f,h+.06f,lean),V3(-.18f,h+.06f,lean),
+                            V3(0,h+.06f,lean+.18f),V3(0,h+.06f,lean-.18f)};
+        const float yaw[]={LEAF_PI,0,-LEAF_PI/2,LEAF_PI/2},roll[]={.6f,-.6f,0,0};
+        for(int i=0;i<4;i++)sprout_part(m,r,"leaf",points[i],V3(0,yaw[i],roll[i]*bloom),
+                            V3(.16f,.05f,.11f),i<2?RGB(242/255.f,160/255.f,192/255.f):RGB(248/255.f,200/255.f,160/255.f),.8f*bloom,1);
+    }
+}
 void model_world_object_pose(Mesh *m,const WorldObject *o,Quat orientation,float time) {
     if (!o->active)
         return;
@@ -458,30 +490,9 @@ void model_world_object_pose(Mesh *m,const WorldObject *o,Quat orientation,float
     case OBJECT_LANTERN:
         model_stone_lantern(m,(ModelRoot){p,0,1},time,o->radiance);
         break;
-    case OBJECT_SPROUT: {
-        float bloom=clampf(o->growth,0,1),h=.50f+.90f*bloom,lean=.07f*bloom;
-        Vec3 points[]={p,vadd(p,V3(0,h*.5f,.4f*lean)),vadd(p,V3(0,h,lean))};
-        float radii[]={.065f,.052f,.045f};size_t first=m->count;
-        mesh_sweep(m,points,radii,3,10,RGB(.35f,.60f,.35f));
-        for(int i=-1;i<=1;i+=2){
-            Mesh *mesh=m;ModelRoot root={vadd(p,V3(i*.15f,h*(i>0?.30f:.42f),0)),i>0?0:LEAF_PI,1};
-            mesh_leaf(mesh,root,.14f,.10f,.035f,RGB(.38f,.66f,.38f));
-        }
-        float bud=.075f+.06f*bloom;
-        mesh_ellipsoid(m,vadd(p,V3(0,h+.02f,lean)),V3(bud,bud,bud),0,12,7,RGB(.50f,.55f,.50f));
-        mesh_surface_range(m,first,leaf_surface_preset("leaf"),false);
-        if(bloom>.02f){
-            size_t petals=m->count;
-            for(int k=0;k<4;k++){
-                float angle=k*LEAF_PI*.5f;
-                ModelRoot root={vadd(p,V3(.18f*cosf(angle),h+.06f,lean+.18f*sinf(angle))),-angle,1};
-                mesh_leaf(m,root,.16f,.11f,.035f,k%2?RGB(.97f,.78f,.63f):RGB(.95f,.63f,.75f));
-            }
-            LeafSurface wax=*leaf_surface_preset("wax");wax.emission=.55f*bloom;
-            mesh_surface_range(m,petals,&wax,false);mesh_retain_color(m,petals,1);
-        }
+    case OBJECT_SPROUT:
+        source_sprout(m,p,clampf(o->growth,0,1));
         break;
-    }
     case OBJECT_INVENTION:
         mesh_box(m, vadd(p, V3(0,.17f,0)), V3(.78f,.17f,.64f), 0, RGB(.29f,.21f,.16f));
         mesh_box(m, vadd(p, V3(0,.40f,0)), V3(.72f,.08f,.58f), 0, RGB(.58f,.39f,.24f));

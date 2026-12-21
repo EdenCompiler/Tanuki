@@ -1,3 +1,4 @@
+#include "../Leaf/topology.h"
 /* Build with Leaf/{audio,math,model,geometry,animation}.c and
    Tanuki/hero_models.c. No window, external assets, or audio device required. */
 #include "../Leaf/audio.h"
@@ -58,8 +59,118 @@ static void check_mesh(const Mesh *m) {
         assert(vlen(p) < 3);
     }
 }
+static void source_tail_tests(void){
+    /* Pose keys and bounds sampled from the untouched source bake.
+       Native sampling is deliberately smaller, not a baked Lisp asset. */
+    const struct {float phase,wag,curl;int index;} keys[]={
+        {0.0f,0.0f,0.0f,3},
+        {0.8f,0.0f,0.0f,3},
+        {1.6f,0.0f,0.0f,3},
+        {2.4f,0.0f,0.0f,3},
+        {3.2f,0.0f,0.0f,3},
+        {4.8f,0.0f,0.0f,3},
+        {0.0f,0.0f,0.4f,3},
+        {0.8f,0.0f,0.4f,3},
+        {1.6f,0.0f,0.4f,3},
+        {2.4f,0.0f,0.4f,3},
+        {3.2f,0.0f,0.4f,3},
+        {4.8f,0.0f,0.4f,3},
+        {0.0f,0.0f,0.85f,4},
+        {0.8f,0.0f,0.85f,4},
+        {1.6f,0.0f,0.85f,4},
+        {2.4f,0.0f,0.85f,4},
+        {3.2f,0.0f,0.85f,4},
+        {4.8f,0.0f,0.85f,4},
+        {0.0f,0.2f,0.0f,3},
+        {0.8f,0.2f,0.0f,3},
+        {1.6f,0.2f,0.0f,3},
+        {2.4f,0.2f,0.0f,4},
+        {3.2f,0.2f,0.0f,3},
+        {4.8f,0.2f,0.0f,3},
+        {0.0f,0.2f,0.4f,3},
+        {0.8f,0.2f,0.4f,3},
+        {1.6f,0.2f,0.4f,4},
+        {2.4f,0.2f,0.4f,4},
+        {3.2f,0.2f,0.4f,4},
+        {4.8f,0.2f,0.4f,3},
+        {0.0f,0.2f,0.85f,4},
+        {0.8f,0.2f,0.85f,4},
+        {1.6f,0.2f,0.85f,4},
+        {2.4f,0.2f,0.85f,5},
+        {3.2f,0.2f,0.85f,4},
+        {4.8f,0.2f,0.85f,3},
+        {0.0f,0.65f,0.0f,2},
+        {0.8f,0.65f,0.0f,3},
+        {1.6f,0.65f,0.0f,4},
+        {2.4f,0.65f,0.0f,5},
+        {3.2f,0.65f,0.0f,4},
+        {4.8f,0.65f,0.0f,2},
+        {0.0f,0.65f,0.4f,2},
+        {0.8f,0.65f,0.4f,3},
+        {1.6f,0.65f,0.4f,5},
+        {2.4f,0.65f,0.4f,5},
+        {3.2f,0.65f,0.4f,5},
+        {4.8f,0.65f,0.4f,2},
+        {0.0f,0.65f,0.85f,3},
+        {0.8f,0.65f,0.85f,4},
+        {1.6f,0.65f,0.85f,5},
+        {2.4f,0.65f,0.85f,6},
+        {3.2f,0.65f,0.85f,5},
+        {4.8f,0.65f,0.85f,2},
+        {0.0f,1.0f,0.0f,1},
+        {0.8f,1.0f,0.0f,3},
+        {1.6f,1.0f,0.0f,5},
+        {2.4f,1.0f,0.0f,6},
+        {3.2f,1.0f,0.0f,5},
+        {4.8f,1.0f,0.0f,1},
+        {0.0f,1.0f,0.4f,1},
+        {0.8f,1.0f,0.4f,3},
+        {1.6f,1.0f,0.4f,6},
+        {2.4f,1.0f,0.4f,6},
+        {3.2f,1.0f,0.4f,5},
+        {4.8f,1.0f,0.4f,1},
+        {0.0f,1.0f,0.85f,2},
+        {0.8f,1.0f,0.85f,4},
+        {1.6f,1.0f,0.85f,6},
+        {2.4f,1.0f,0.85f,6},
+        {3.2f,1.0f,0.85f,6},
+        {4.8f,1.0f,0.85f,2},
+    };
+    for(unsigned i=0;i<sizeof keys/sizeof keys[0];i++)
+        assert(poko_tail_pose_index(keys[i].phase,keys[i].wag,keys[i].curl)==keys[i].index);
+    const float ref[7][6]={
+        {-0.15971544f,0.23807347f,-0.12831253f,0.23127852f,-0.74792033f,0.09655618f},
+        {-0.16185772f,0.18692751f,-0.12843280f,0.21823500f,-0.76987463f,0.09671605f},
+        {-0.16550419f,0.17525803f,-0.12862259f,0.20901069f,-0.79316854f,0.09687592f},
+        {-0.17180422f,0.17180528f,-0.12902392f,0.20142286f,-0.81655700f,0.09703579f},
+        {-0.17520090f,0.16570784f,-0.12861700f,0.20898223f,-0.79220504f,0.09687269f},
+        {-0.18681294f,0.16185904f,-0.12842390f,0.21844758f,-0.76927330f,0.09670960f},
+        {-0.23851270f,0.15971622f,-0.12829919f,0.23164397f,-0.74722280f,0.09654651f},
+    };float worst=0;
+    const Mesh *rest=poko_tail_pose_mesh(3);
+    assert(rest&&rest->count);
+    for(int j=0;j<7;j++){
+        const Mesh *m=poko_tail_pose_mesh(j);
+        assert(m&&m->count==rest->count);
+        float bounds[6]={INFINITY,-INFINITY,INFINITY,-INFINITY,INFINITY,-INFINITY};
+        bool differs=false;
+        for(size_t i=0;i<m->count;i++){
+            Vec3 p=m->v[i].position;
+            float v[]={p.x,p.y,p.z};
+            for(int k=0;k<3;k++){bounds[k*2]=fminf(bounds[k*2],v[k]);bounds[k*2+1]=fmaxf(bounds[k*2+1],v[k]);}
+            differs|=vlen(vsub(p,rest->v[i].position))>.005f;
+            assert(fabsf(vlen(m->v[i].normal)-1)<.01f);
+        }
+        assert(j==3||differs);
+        MeshTopology topo;assert(mesh_topology(m,.00001f,&topo));
+        assert(topo.watertight&&topo.signed_volume>0);
+        for(int k=0;k<6;k++){float delta=fabsf(ref[j][k]-bounds[k]);worst=fmaxf(worst,delta);assert(delta<.005f);}
+    }
+    printf("Source tail keys: %zu, seven watertight baked poses, max bound error %.6fm\n",sizeof keys/sizeof keys[0],worst);
+}
 static void wardrobe_tests(void) {
     assert(hero_models_init());
+    source_tail_tests();
     Mesh mesh = {0};
     ModelRoot root = {V3(0, 0, 0), 0, 1};
     uint8_t outfit[3] = {0};

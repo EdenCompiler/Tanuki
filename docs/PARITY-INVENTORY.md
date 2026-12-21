@@ -196,3 +196,17 @@ native matrix components within 0.000002. Blink height is clamped positive
 to avoid degenerate/inverted geometry; source shader sway and glow material
 are still approximated by the native renderer. Other character models
 and the complete visual catalogue remain to be matched.
+
+
+## 0.102 source tanuki tail and opening props
+
+Poko's tail is the actual source warped ellipsoid and z-axis fur ramp,
+using native three-bone skin binding and seven precomputed morphs instead
+of a swept tube. All 72 original selection samples match the source key;
+seven watertight native bakes match source bounds within 3 mm. The source
+scroll body and both bindings/roller ends now share its torso joint.
+Source marker and sprout use cached unit meshes and connected joints.
+The authored metallic shader now removes diffuse at metalness 1, uses
+the source GGX shape and linear source lighting with a reconstructed
+sky reflection; exact environment reflection and all remaining
+material maps are still separate parity work.

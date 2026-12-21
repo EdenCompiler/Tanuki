@@ -2,6 +2,9 @@
 #define TANUKI_HERO_MODELS_H
 #include "world.h"
 bool hero_models_init(void);
+/* Seven source tail morphs, cached during model initialization. */
+int poko_tail_pose_index(float phase,float wag,float curl);
+const Mesh *poko_tail_pose_mesh(int index);
 void hero_models_destroy(void);
 void model_poko(Mesh *mesh, ModelRoot root, float time, float gait, float cast, float strike,
                 float roll, bool talking);

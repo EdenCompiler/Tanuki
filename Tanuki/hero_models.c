@@ -5,12 +5,13 @@
 #include "sculpts.h"
 #include "poses.h"
 #include "../Leaf/geometry.h"
+#include "../Leaf/deform.h"
 #include "../Leaf/fxgeo.h"
 #include <string.h>
 /* Ported from R9 sculpts.lisp, models.lisp and serpent-hero.lisp.
    Paint and silhouette share the same mesh rather than separate muzzle balls. */
 static Mesh poko_face[5], poko_face_lite[5], poko_body, poko_ear, poko_paw, serpent_skull, serpent_jaw, woven_tunic, rig_egg;
-static Mesh kasa, fox_mask;
+static Mesh kasa, fox_mask, poko_tails[7];
 static bool ready;
 static const Color fur = {.48f, .30f, .17f, 1}, cream = {.92f, .73f, .48f, 1},
                    ink = {.045f, .027f, .024f, 1}, dark = {.14f, .085f, .065f, 1},
@@ -139,15 +140,59 @@ static LEAF_PAINT(paw_paint) {
                     oval(p.x, p.y, .30f, .64f, .039f, .35f, .5f));
     return color_mix(dark, RGB(.055f, .034f, .028f), a);
 }
-static LEAF_PAINT(tail_paint) {
-    (void)p;
-    (void)normal;
-    (void)u;
+/* Source sculpts.lisp: a warped ellipsoid, not a thin swept tube.
+ * Paint is sampled in the unposed model coordinates, so the brush tip
+ * remains dark through every deformation. */
+static LEAF_SOLID(poko_tail_field){
     (void)user;
-    Color ochre = RGB(.44f,.28f,.16f), shadow = RGB(.15f,.09f,.065f);
-    return v < .46f ? color_mix(fur,ochre,clampf((v+.10f/.82f)/(.48f/.82f),0,1))
-         : v < .74f ? color_mix(ochre,shadow,clampf((v-.38f/.82f)/(.23f/.82f),0,1))
-                     : color_mix(shadow,RGB(.14f,.11f,.10f),clampf((v-.61f/.82f)/(.29f/.82f),0,1));
+    float u=clampf(-p.z/.82f,0,1),width=.66f+.44f*sinf(LEAF_PI*u);
+    return sdf_ellipsoid(V3(p.x/width,(p.y-.15f*u*u)/width,p.z),V3(0,0,-.36f),V3(.157f,.142f,.46f));
+}
+static LEAF_PAINT(tail_paint){
+    (void)normal;(void)u;(void)v;(void)user;
+    const Color tip=RGB(.14f,.11f,.10f),shadow=RGB(.15f,.09f,.065f),ochre=RGB(.44f,.28f,.16f);
+    if(p.z<-.61f)return color_mix(tip,shadow,clampf((p.z+.90f)/.29f,0,1));
+    if(p.z<-.38f)return color_mix(shadow,ochre,clampf((p.z+.61f)/.23f,0,1));
+    return color_mix(ochre,fur,clampf((p.z+.38f)/.48f,0,1));
+}
+static Mat4 tail_transform(Vec3 p,Quat q){
+    return transform_matrix((Transform){p,V3(1,1,1),q});
+}
+static bool build_poko_tails(void){
+    Mesh *base=&poko_tails[3];
+    if(!mesh_isosurface(base,poko_tail_field,tail_paint,NULL,(Bounds){V3(-.22f,-.19f,-.88f),V3(.22f,.32f,.16f)},24))return false;
+    const Vec3 mid=V3(0,.025f,-.27f),tip=V3(0,.090f,-.55f);
+    const SkinBone bones[]={{V3(0,0,0),mid},{mid,tip},{tip,V3(0,.145f,-.80f)}};
+    SkinBinding binding={0};MorphTarget morph[2]={0};Mesh extremes[2]={0};bool ok=false;
+    if(!mesh_bind_skin(&binding,base,bones,3,3,3.4f,.045f))goto done;
+    for(int side=0;side<2;side++){
+        float sign=side?1:-1;
+        Quat a=quat_compose(quat_axis(V3(0,1,0),sign*.28f),quat_axis(V3(1,0,0),.08f));
+        Quat b=quat_compose(quat_axis(V3(0,1,0),sign*.32f),quat_axis(V3(1,0,0),.06f));
+        Quat ident={0,0,0,1};
+        Mat4 mid_world=tail_transform(mid,a);
+        Mat4 tip_world=mat_mul(mid_world,tail_transform(vsub(tip,mid),b));
+        Mat4 matrices[]={mat_identity(),mat_mul(mid_world,tail_transform(vmul(mid,-1),ident)),
+                                       mat_mul(tip_world,tail_transform(vmul(tip,-1),ident))};
+        if(!mesh_pose_skin(&extremes[side],&binding,matrices,3)||
+           !morph_target_make(&morph[side],base,&extremes[side]))goto done;
+    }
+    for(int i=0;i<7;i++)if(i!=3){
+        MorphWeight weight={&morph[i>3],fabsf((i-3)/3.f)};
+        if(!mesh_apply_morphs(&poko_tails[i],base,&weight,1))goto done;
+    }
+    ok=true;
+done:
+    skin_binding_free(&binding);
+    for(int side=0;side<2;side++){morph_target_free(&morph[side]);mesh_free(&extremes[side]);}
+    return ok;
+}
+int poko_tail_pose_index(float phase,float wag,float curl){
+    float sample=3+3*clampf(wag*sinf(phase-.8f)+.37f*curl,-1,1);
+    return (int)nearbyintf(sample);
+}
+const Mesh *poko_tail_pose_mesh(int index){
+    return index>=0&&index<7&&(ready||hero_models_init())?&poko_tails[index]:NULL;
 }
 static float scale_cell(float u, float v) {
     float row = 22 * v;
@@ -301,7 +346,7 @@ bool hero_models_init(void) {
             !mesh_parametric(&poko_face_lite[i],poko_head_surface,poko_face_paint,&i,80,56))
             return false;
     if (!mesh_parametric(&poko_body, poko_body_surface, poko_body_paint, NULL, 36, 24) ||
-        !build_poko_ear() ||
+        !build_poko_ear() || !build_poko_tails() ||
         !mesh_parametric(&poko_paw, paw_surface, paw_paint, NULL, 20, 14))
         return false;
     if (!mesh_isosurface(&serpent_skull, serpent_head_sdf, serpent_head_paint, NULL,
@@ -327,6 +372,7 @@ bool hero_models_init(void) {
     for(int i=0;i<5;i++){mesh_storybook_coat(&poko_face[i],0,.75f);mesh_storybook_coat(&poko_face_lite[i],0,.75f);}
     mesh_storybook_coat(&poko_body,0,.75f);mesh_storybook_coat(&poko_ear,0,.75f);
     mesh_storybook_coat(&poko_paw,0,.75f);
+    for(int i=0;i<7;i++){mesh_surface_range(&poko_tails[i],0,&coat,false);mesh_storybook_coat(&poko_tails[i],0,.75f);}
     mesh_surface_range(&serpent_skull,0,leaf_surface_preset("skin"),false);
     mesh_surface_range(&serpent_jaw,0,leaf_surface_preset("skin"),false);
     mesh_surface_range(&woven_tunic,0,leaf_surface_preset("cloth"),false);
@@ -338,6 +384,7 @@ bool hero_models_init(void) {
 void hero_models_destroy(void) {
     for(int i=0;i<5;i++){mesh_free(&poko_face[i]);mesh_free(&poko_face_lite[i]);}
     mesh_free(&poko_body);
+    for(int i=0;i<7;i++)mesh_free(&poko_tails[i]);
     mesh_free(&poko_ear);
     mesh_free(&poko_paw);
     mesh_free(&serpent_skull);
@@ -654,14 +701,14 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
     float lunge=pose.lunge+(!input.action?.08f*strike:0);
     Vec3 hips=V3(0,.505f+bob-.15f*roll,lunge);
     Vec3 torso=attached(V3(0,.07f,.24f),hips,pitch*.35f,sway*.50f);
-    Vec3 trunk=attached(V3(0,.020f,.135f),hips,pitch*.47f,sway*.30f);
+    Vec3 trunk=attached(V3(0,.020f,.135f+.018f*pose.belly),hips,pitch*.47f,sway*.30f);
     Vec3 head=attached(V3(0,.195f,.337f),torso,pitch,sway);
     float squash=clampf(pose.squash,.7f,1.3f);
-    instance(m,&poko_body,r,trunk,V3(.363f/sqrtf(squash),.392f*squash*pose.belly,.525f/sqrtf(squash)),
+    instance(m,&poko_body,r,trunk,V3(.363f/sqrtf(squash),.392f*squash*(.79f+.21f*pose.belly),.525f/sqrtf(squash)),
              pitch*.47f,0,sway*.30f,RGB(1,1,1));
     float blink=pose.blink;
     bool mouth=(talking && fmodf(time,.24f)<.16f)||pose.mouth>.24f;
-    int state=(blink>.65f)?(mouth?4:2):mouth?3:blink>.15f?1:0;
+    int state=(blink>=.72f)?(mouth?4:2):mouth?3:blink>=.30f?1:0;
     float head_pitch=pose.head_pitch+pitch*.29f, head_roll=pose.head_roll+sway*.42f;
     float head_yaw=pose.head_yaw;
     instance(m,motion.high_detail?&poko_face[state]:&poko_face_lite[state],r,head,V3(1,1,1),head_pitch,head_yaw,head_roll,RGB(1,1,1));
@@ -743,31 +790,41 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
                      1.5708f*(1-.8f*gesture),0,sway*.15f,RGB(1,1,1));
         }
     }
-    Vec3 path[25], radius[25];
-    for (int i = 0; i < 25; i++) {
-        float t = i / 24.f;
-        Vec3 tail_point=V3(leaf_secondary_wave(pose.tail_t,pose.tail_wag*.55f*t,1,-t*2.1f),
-            .10f+.15f*t*t+.42f*pose.tail_pitch*t-.13f*pose.tail_curl*t,
-            -.31f-.82f*t*(1-.28f*pose.tail_curl));
-        path[i] = model_point(r,attached(tail_point,hips,pitch*.34f,sway*.45f));
-        float width =
-            (.66f + .44f * sinf(LEAF_PI * t)) * sqrtf(fmaxf(.002f, 1 - sq((t - .46f) / .57f)));
-        radius[i] = V3(.157f * width * r.scale, .142f * width * r.scale, 0);
+    /* Original seven baked tail morphs. The hip joint's scale never
+       leaks into the child; root rotation and curl are independent. */
+    float tc=.85f*pose.tail_curl;
+    int tail_index=poko_tail_pose_index(pose.tail_t,pose.tail_wag,tc);
+    Vec3 tail_root=attached(V3(0,.10f,-.31f),hips,pitch*.35f,sway*.50f);
+    Quat hip_q=qmul(quat_axis(V3(1,0,0),pitch*.35f),quat_axis(V3(0,0,1),sway*.50f));
+    Quat tail_q=qmul(hip_q,qmul(quat_axis(V3(0,1,0),pose.tail_wag*sinf(pose.tail_t)+tc),
+                              quat_axis(V3(1,0,0),.82f*pose.tail_pitch)));
+    mesh_append_pose(m,&poko_tails[tail_index],(Transform){model_point(r,tail_root),
+                     vmul(V3(1,1+.15f*tc,1-.18f*tc),r.scale),
+                     qmul(quat_axis(V3(0,1,0),r.yaw),tail_q)},RGB(1,1,1));
+    /* Scroll, roller ends and the two bindings share the source node. */
+    Quat torso_q=qmul(hip_q,qmul(quat_axis(V3(1,0,0),pitch*.65f),quat_axis(V3(0,0,1),sway*.50f)));
+    Vec3 local_scroll=V3(.265f,.29f+.01f*squash,-.08f),tu=V3(torso_q.x,torso_q.y,torso_q.z);
+    Vec3 ts=vmul(vcross(tu,local_scroll),2);
+    Vec3 scroll_a=vadd(torso,vadd(local_scroll,vadd(vmul(ts,torso_q.w),vcross(tu,ts))));
+    Quat scroll_q=qmul(qmul(quat_axis(V3(0,1,0),r.yaw),torso_q),
+                     qmul(quat_axis(V3(0,1,0),.18f),quat_axis(V3(0,0,1),1.36f)));
+    Vec3 origin=model_point(r,scroll_a),axis=V3(scroll_q.x,scroll_q.y,scroll_q.z);
+    Vec3 yvec=V3(0,1,0),cross=vmul(vcross(axis,yvec),2);
+    Vec3 up=vadd(yvec,vadd(vmul(cross,scroll_q.w),vcross(axis,cross)));
+    const Mesh *cylinder=leaf_unit_mesh_cached("cylinder"),*ball=leaf_unit_mesh_cached("sphere"),*ring=leaf_unit_mesh_cached("torus");
+    size_t sc=m->count;
+    if(cylinder)mesh_append_pose(m,cylinder,(Transform){origin,vmul(V3(.056f,.54f,.056f),r.scale),scroll_q},RGB(.95f,.88f,.70f));
+    mesh_surface_range(m,sc,leaf_surface_preset("paper"),false);mesh_retain_color(m,sc,.7f);
+    LeafSurface vermilion=*leaf_surface_preset("lacquer");
+    vermilion.roughness=.22f;vermilion.specular=.8f;vermilion.reflection=.2f;
+    for(int i=0;i<2;i++){
+        sc=m->count;
+        if(ball)mesh_append_pose(m,ball,(Transform){vadd(origin,vmul(up,i*.54f*r.scale)),vmul(V3(.068f,.029f,.068f),r.scale),scroll_q},RGB(.80f,.20f,.15f));
+        mesh_surface_range(m,sc,&vermilion,false);mesh_retain_color(m,sc,.7f);
+        sc=m->count;
+        if(ring)mesh_append_pose(m,ring,(Transform){vadd(origin,vmul(up,(i?.424f:.116f)*r.scale)),vmul(V3(.051f,.032f,.051f),r.scale),scroll_q},RGB(.43f,.24f,.15f));
+        mesh_surface_range(m,sc,leaf_surface_preset("silk"),false);
     }
-    size_t tail_first=m->count;
-    mesh_sweep_painted(m, path, radius, 25, 22, tail_paint, NULL);
-    mesh_storybook_coat(m,tail_first,.75f);
-    /* R9's rolled scroll, clay gourd, scarf and hand-painted leaf. */
-    Vec3 scroll_a = attached(V3(.265f,.29f,-.08f),torso,pitch,sway);
-    Vec3 scroll_b = attached(V3(-.25f,.402f,.02f),torso,pitch,sway);
-    model_bone(m,r,scroll_a,scroll_b,.056f,.056f,RGB(.95f,.88f,.70f));
-    for (int i=0;i<2;i++) {
-        float t = i==0 ? .22f : .78f;
-        model_bone(m,r,vlerp(scroll_a,scroll_b,t-.02f),vlerp(scroll_a,scroll_b,t+.02f),
-                   .059f,.059f,RGB(.43f,.24f,.15f));
-    }
-    model_ellipsoid(m,r,scroll_a,V3(.052f,.066f,.067f),16,red);
-    model_ellipsoid(m,r,scroll_b,V3(.052f,.066f,.067f),16,red);
     hipwear(m,r,attached(V3(.33f+pose.gourd*.10f,-.03f,-.08f),hips,pitch*.35f,sway),time,gait,outfit[2]);
     if(motion.portable_loom)carried_loom(m,r,attached(V3(-.375f,.17f,-.14f),torso,pitch*.35f,sway));
     neckwear(m, r, vadd(head, V3(0, -.22f, -.08f)), time, outfit[1]);

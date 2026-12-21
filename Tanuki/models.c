@@ -1584,25 +1584,28 @@ void model_building_view(Mesh *m, const Building *b, int floor) {
 void model_building(Mesh *m,const Building *b,bool inside) {
     model_building_view(m,b,inside?0:-1);
 }
-void model_shrine(Mesh *m, ModelRoot r, float time, int colours) {
+/* Witness marker from witness.lisp: bronze-gold egg, rounded lip,
+   stone pedestal and flat glowing seal. */
+void model_shrine(Mesh *m,ModelRoot r,float time,int colours){
     (void)colours;
-    const Color stone=RGB(.43f,.39f,.45f),brass=RGB(.86f,.63f,.27f);
-    size_t base=m->count;
+    Color stone=RGB(.43f,.39f,.45f),brass=RGB(.86f,.63f,.27f);
+    size_t first=m->count;
     if(!game_sculpt_part(m,SC_STONE_BASE,true,r,V3(0,0,0),V3(.78f,.65f,.78f),stone))
         model_bone(m,r,V3(0,0,0),V3(0,.35f,0),.78f,.48f,stone);
-    model_bone(m,r,V3(0,.20f,0),V3(0,1.26f,0),.26f,.26f,stone);
-    mesh_surface_range(m,base,leaf_surface_preset("stone"),false);
-    size_t bell=m->count;
-    model_ellipsoid(m,r,V3(0,1.18f,0),V3(.38f,.45f,.38f),24,brass);
-    mesh_tube(m,model_point(r,V3(0,.89f,0)),model_point(r,V3(0,.98f,0)),.40f*r.scale,.38f*r.scale,20,brass);
-    model_ellipsoid(m,r,V3(0,1.66f,0),V3(.10f,.10f,.10f),16,brass);
-    mesh_surface_range(m,bell,leaf_surface_preset("gold"),false);
-    mesh_retain_color(m,bell,.65f);
-    size_t seal=m->count;
-    mesh_ring(m,model_point(r,V3(0,.13f,0)),.95f*r.scale,.035f*r.scale,40,brass);
+    const Mesh *cylinder=leaf_unit_mesh_cached("cylinder"),*egg=leaf_unit_mesh_cached("egg"),
+               *torus=leaf_unit_mesh_cached("torus"),*ball=leaf_unit_mesh_cached("sphere"),*ring=leaf_unit_mesh_cached("ring");
+    Quat q=quat_axis(V3(0,1,0),r.yaw);
+    if(cylinder)mesh_append_pose(m,cylinder,(Transform){model_point(r,V3(0,.2f,0)),vmul(V3(.26f,1.06f,.26f),r.scale),q},stone);
+    mesh_surface_range(m,first,leaf_surface_preset("stone"),false);
+    first=m->count;
+    if(egg)mesh_append_pose(m,egg,(Transform){model_point(r,V3(0,1.18f,0)),vmul(V3(.38f,.45f,.38f),r.scale),q},brass);
+    if(torus)mesh_append_pose(m,torus,(Transform){model_point(r,V3(0,.94f,0)),vmul(V3(.40f,.18f,.40f),r.scale),q},brass);
+    if(ball)mesh_append_pose(m,ball,(Transform){model_point(r,V3(0,1.66f,0)),vmul(V3(.10f,.10f,.10f),r.scale),q},brass);
+    mesh_surface_range(m,first,leaf_surface_preset("gold"),false);
+    first=m->count;
+    if(ring)mesh_append_pose(m,ring,(Transform){model_point(r,V3(0,.13f,0)),vmul(V3(.95f,1,.95f),r.scale),q},brass);
     LeafSurface glow=*leaf_surface_preset("glow");glow.emission=.42f+.22f*sinf(time);
-    mesh_surface_range(m,seal,&glow,false);mesh_retain_color(m,seal,1);
-
+    mesh_surface_range(m,first,&glow,false);mesh_retain_color(m,first,1);
 }
 /* Casting apparatus: the desktop renderer consumes the same geometry as
    other model code, with a local frame facing the active camera. */
