@@ -1,0 +1,52 @@
+mod lantern-moth {
+ api = 6;
+ author = "Dev"; license = "MIT"; version = "2.0";
+ description = "A luminous visitor to the opening valley.";
+ creature moth { species = wisp; name = "Lantern Moth"; at = (-5, 0, 8); hostile = false; }
+
+ subsystem stories {
+   dialogue moth-whisper { actor = moth; name = "Lantern Moth"; text = "The brightest trail is rarely the straightest one."; }
+ }
+
+ subsystem world {
+   region moth-meadow {
+     name = "Moth Meadow";
+     description = "The moths remember where the light was.";
+     center = (-56, 0, -6);
+     radius = 12;
+   }
+   creature wick { species = tanuki; name = "Old Wick"; at = (-52, 0, -2); hostile = false; }
+   offer lantern-oil {
+     actor = wick;
+     label = "Lantern Oil";
+     description = "Refills your ink and adds one point to maximum ink.";
+     price = 12; limit = 5;
+     effect = max-ink 1;
+   }
+ }
+ subsystem stories {
+   dialogue wick-greeting {
+     actor = wick; name = "Old Wick";
+     text = "Oil, lantern oil! Refills a brush. Does not refill a wisp.";
+   }
+   lore moth-diary {
+     name = "A Moth's Diary";
+     text = "Day 1: ate light. Day 2: ate more light. Day 3: the tanuki arrived and I wrote everything down. Day 4: I am a footnote now.";
+     at = (-58, 0, -10);
+   }
+   quest moth-friend {
+     name = "Friend of Moths";
+     description = "Calm the Wisp Ring after discovering Moth Meadow.";
+     goal = encounter wisp-ring;
+     coins = 0; xp = 2;
+   }
+   encounter wisp-ring {
+     name = "The Wisp Ring";
+     at = (-56, 0, -24); radius = 9;
+     requires-region = moth-meadow;
+     wave = wisp, 3;
+     wave = wisp, 4 + imp, 1;
+     coins = 30; xp = 2;
+   }
+ }
+}

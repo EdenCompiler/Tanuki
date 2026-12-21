@@ -1,1 +1,0 @@
-UI 4x MSAA coverage: 104 partial edge pixels, 1904 opaque pixels; GL error 0x0

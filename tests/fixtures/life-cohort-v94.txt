@@ -1,0 +1,11 @@
+# Original and C ledger reconciliation: origin residents, children, dead, refugees, destination residents, origin population.
+SOURCE INITIAL 4 0 0 0 4 4
+SOURCE SETTLERS 6 0 0 0 4 6
+SOURCE BIRTH 7 1 0 0 4 7
+SOURCE DISASTER 5 0 1 1 4 5
+SOURCE ARRIVAL 5 0 1 0 5 5
+NATIVE INITIAL 4 0 0 0 4 4
+NATIVE SETTLERS 6 0 0 0 4 6
+NATIVE BIRTH 7 1 0 0 4 7
+NATIVE DISASTER 5 0 1 1 4 5
+NATIVE ARRIVAL 5 0 1 0 5 5

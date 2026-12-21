@@ -1,6 +1,0 @@
-LEAF-TESTS: 105/105 tests passed
-TANUKI-TESTS: 497/497 tests passed
-PETALBROOK approaches minimum height 0.50
-SUNREED approaches minimum height 0.50
-WHITEPINE approaches minimum height 0.50
-LOTUS-LANDING approaches minimum height 0.26

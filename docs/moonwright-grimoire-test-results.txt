@@ -1,8 +1,0 @@
-LEAF-TESTS: 136/136 tests passed
-TANUKI-TESTS: 650/650 tests passed
-LEAF-AUDIO-TESTS: 6/6 tests passed
-ATTUNED: Storm Scribe rank 1, XP 0, ink 20.00, 0 pages, 1 foes
-INSCRIBED: Storm Scribe rank 1, XP 0, ink 20.00, 1 pages, 1 foes
-CAST: Storm Scribe rank 1, XP 1, ink 12.11, 1 pages, 0 foes
-MOON PREVIEW: 3.40 ink (base 4)
-PASS 710 live ticks / 355 native frames

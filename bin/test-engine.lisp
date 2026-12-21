@@ -1,6 +1,0 @@
-(require :asdf)
-(handler-bind ((style-warning #'muffle-warning))
-  (asdf:load-system :leaf/tests)
-  (asdf:load-system :leaf-audio/tests))
-(uiop:quit (if (and (uiop:symbol-call :leaf-tests :run)
-                   (uiop:symbol-call :leaf-audio-tests :run)) 0 1))
