@@ -255,13 +255,13 @@ static int subject_word(Lexer *l) {
     static const char *const names[] = {
         "self", "nearest-foe", "air", "nearest-object", "nearest-lantern", "nearest-sprout",
         "all-foes", "nearest-wisp", "all-lanterns", "all-sprouts", "all-objects", "all-wisps",
-        "current", "weakest-foe", "strongest-foe", "nearest-natural", "all-natural", "nearest-wet", "all-wet", "nearest-frozen", "all-frozen", "nearest-stunned"
+        "current", "weakest-foe", "strongest-foe", "nearest-natural", "all-natural", "nearest-wet", "all-wet", "nearest-frozen", "all-frozen", "nearest-stunned", "nearest-tree", "all-trees"
     };
     return enumword(l, names, sizeof names / sizeof *names);
 }
 static bool group_subject(Subject s) {
     return s == SUB_ALL_FOES || s == SUB_ALL_WISPS || s == SUB_ALL_OBJECTS ||
-           s == SUB_ALL_LANTERNS || s == SUB_ALL_SPROUTS || s==SUB_ALL_NATURAL || s==SUB_ALL_WET || s==SUB_ALL_FROZEN;
+           s == SUB_ALL_LANTERNS || s == SUB_ALL_SPROUTS || s==SUB_ALL_TREES || s==SUB_ALL_NATURAL || s==SUB_ALL_WET || s==SUB_ALL_FROZEN;
 }
 static bool target_prop(Lexer *l, Instruction *i) {
     static const char *const props[] = {"health",
@@ -593,7 +593,7 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
                 return false;
             if (i->target == SUB_ALL_FOES || i->target == SUB_ALL_OBJECTS ||
                 i->target == SUB_ALL_LANTERNS || i->target == SUB_ALL_SPROUTS ||
-                i->target == SUB_ALL_WISPS)
+                i->target == SUB_ALL_WISPS || i->target==SUB_ALL_TREES)
                 return fail(l, "Drafts capture one subject; use rewrite for groups");
             if (!need(l, "=") || !parse_expr(l, s, &i->expressions[0], 0, 0) || !need(l, ";"))
                 return false;
@@ -1234,7 +1234,7 @@ static int candidates(Game *g, Subject subject, Candidate out[ASL_GROUP_LIMIT + 
         for (int i = 0; i < g->object_count; ++i) {
             WorldObject *o = &g->objects[i];
             bool match = subject==SUB_ALL_NATURAL?kinetic_natural(o):subject == SUB_ALL_OBJECTS ? o->movable :
-                         o->kind == (subject == SUB_ALL_LANTERNS ? OBJECT_LANTERN : OBJECT_SPROUT);
+                         o->kind == (subject == SUB_ALL_LANTERNS ? OBJECT_LANTERN : subject==SUB_ALL_TREES?OBJECT_WITHERED:OBJECT_SPROUT);
             if (o->active && match && xzdist(o->body.pos, g->hero.body.pos) <= reach) {
                 out[n++] = (Candidate){.object = o};
                 if (n > ASL_GROUP_LIMIT)
@@ -1394,12 +1394,12 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         }
     } else {
         int type = t == SUB_LANTERN || t == SUB_ALL_LANTERNS ? OBJECT_LANTERN
-                   : t == SUB_SPROUT || t == SUB_ALL_SPROUTS ? OBJECT_SPROUT
+                   : t == SUB_TREE || t==SUB_ALL_TREES ? OBJECT_WITHERED : t == SUB_SPROUT || t == SUB_ALL_SPROUTS ? OBJECT_SPROUT
                                                              : -2;
         if(!o&&t==SUB_NATURAL){
             for(int k=0;k<g->object_count;k++){WorldObject *q=&g->objects[k];float d=xzdist(q->body.pos,h->body.pos);
                 if(kinetic_natural(q)&&d<reach){o=q;reach=d;}}
-        }else if (!o && (t == SUB_LANTERN || t == SUB_SPROUT)) {
+        }else if (!o && (t == SUB_LANTERN || t == SUB_SPROUT || t==SUB_TREE)) {
             for (int k = 0; k < g->object_count; ++k) {
                 WorldObject *q = &g->objects[k];
                 if (!q->active || q->kind != (ObjectKind)type ||
@@ -1418,7 +1418,7 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         b = &o->body;
         if (p == PROP_LIT && o->kind == OBJECT_LANTERN)
             return prop_slot(&o->radiance, b, NULL, o);
-        if (p == PROP_GROWTH && o->kind == OBJECT_SPROUT)
+        if (p == PROP_GROWTH && (o->kind == OBJECT_SPROUT || o->kind==OBJECT_WITHERED))
             return prop_slot(&o->growth, b, NULL, o);
         if (p == PROP_MATERIAL_STATE)return prop_value(o->element);
         if(p==PROP_INTEGRITY)return prop_value(o->integrity);
@@ -1745,7 +1745,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     if (o && (p == PROP_LIT || p == PROP_GROWTH) && new > old) {
         h->xp += 2;
         game_burst(g, o->body.pos, RGB(.85f, .84f, .35f), 7);
-        game_notice(g, p == PROP_LIT ? "Lantern restored." : "A dormant sprout blooms.");
+        game_notice(g, p == PROP_LIT ? "Lantern restored." : o->kind==OBJECT_WITHERED?"A withered tree blossoms. Praise!":"A dormant sprout blooms.");
     }
     return true;
 }

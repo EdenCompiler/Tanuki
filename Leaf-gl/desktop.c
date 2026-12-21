@@ -280,12 +280,12 @@ int main(int argc, char **argv) {
                   (arena_parity||arena_reference)?WAVES:(source_strikes||punctuation_fight||boss||combat_parity||adaptive||rival_scene||weave_scene||vortex_fight) ? ARENA
                   : (training||!strcmp(scenario,"shot-lane")) ? TRAINING
                   : (village || ruin || story || shop || (!strcmp(scenario,"elemental-mastery") || pattern_scene || aura_scene || defence_scene || glyph_scene) || !strcmp(scenario,"resource-grove") || !strcmp(scenario,"rail-trip") || !strcmp(scenario,"refugee-journey") || !strcmp(scenario,"market-supply") || bell || !strcmp(scenario,"interior") || upstairs ||
-                     (!strcmp(scenario, "folk")||!strcmp(scenario,"ui-secondary")||!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")||!strcmp(scenario,"source-hud")||!strcmp(scenario,"ritual-art")))
+                     (!strcmp(scenario, "folk")||!strcmp(scenario,"ui-secondary")||!strcmp(scenario,"illustrated-valley")||!strcmp(scenario,"living-opening")||!strcmp(scenario,"source-hud")||!strcmp(scenario,"source-tree")||!strcmp(scenario,"ritual-art")))
                       ? STORY
                       : SANDBOX,
                   (boss||!strcmp(scenario,"combat-serpent")) ? SERPENT : TANUKI, seed);
         a->classic_visual_reference=!strcmp(scenario,"illustrated-valley");
-        a->legacy_test_controls=strcmp(scenario,"source-hud")!=0;
+        a->legacy_test_controls=strcmp(scenario,"source-hud")!=0&&strcmp(scenario,"source-tree")!=0;
         a->low_end = !normal_quality;
         a->settings.graphics = normal_quality ? 2 : 0;
         if(source_strikes){
@@ -803,6 +803,13 @@ int main(int argc, char **argv) {
                 if(c->sapient&&xzdist(c->body.pos,g->hero.body.pos)<5)
                     c->body.pos=vadd(c->body.pos,V3(10,0,0));
             }
+            camera_reset_game(&a->camera,g);
+        }
+        if(!strcmp(scenario,"source-tree")){
+            Game *g=&a->game;
+            g->hero.body.pos=V3(-16,terrain_height(g->terrain,-16,-17),-17);
+            g->hero.yaw=0;g->hero.rank=3;g->hero.ink=g->hero.max_ink=10;
+            snprintf(g->hero.spell_slots[1],sizeof g->hero.spell_slots[1],"inscribe BloomTree\ngrowth of nearest-tree becomes 1");
             camera_reset_game(&a->camera,g);
         }
         if (!strcmp(scenario, "folk")) {
@@ -1412,6 +1419,8 @@ int main(int argc, char **argv) {
                     in.pressed[KEY_ENTER] = true;
                 if (n >= 270 && a->screen == PLAY)
                     in.down[KEY_W] = true;
+            } else if(!strcmp(scenario,"source-tree")){
+                if(n==60)in.pressed[KEY_2]=true;
             } else if(!strcmp(scenario,"source-hud")){
                 if(n<60)in.down[KEY_W]=true;
                 if(n==64)in.pressed[KEY_3]=true;
@@ -2230,6 +2239,14 @@ int main(int argc, char **argv) {
             fprintf(stderr, "Bell was not discovered or dialogue did not advance\n");
             return 2;
         }
+        if(!strcmp(scenario,"source-tree")){
+            bool bloom=false;for(int i=0;i<a->game.object_count;i++){
+                WorldObject *o=&a->game.objects[i];
+                if(o->kind==OBJECT_WITHERED&&xzdist(o->body.pos,V3(-16,0,-14))<.01f&&o->growth>=1)bloom=true;
+            }
+            if(!bloom||!a->game.deeds.casts||a->screen!=PLAY){fprintf(stderr,"Source tree bloom route failed\n");return 2;}
+            printf("Source tree bloom via direct spell slot succeeded.\n");
+        }
         if(!strcmp(scenario,"source-hud")){
             if(!a->game.deeds.casts||a->screen!=PLAY||a->legacy_test_controls||a->game.pilgrimage.enabled){
                 fprintf(stderr,"Source-keymap gameplay failed: casts %u screen %d\n",a->game.deeds.casts,a->screen);return 2;
@@ -2334,7 +2351,7 @@ int main(int argc, char **argv) {
         if(rival_scene){printf("RIVAL live strike %u frames; jump apex %.2f; rain pulses %u\n",rival_strike_frames,rival_apex,rival_pulse_max);if(rival_strike_frames<5||(rival_rain&&rival_pulse_max!=3))return 2;}
         if(!strcmp(scenario,"photo-parity")&&(a->photo.count!=2||a->screen!=PLAY||a->photo.filter!=PHOTO_DREAM||!a->photo.cast_pose))return 2;
         if (!population_stream&&!vortex_fight&&!source_strikes&&!punctuation_fight&&!arena_parity&&!arena_reference&&!rival_scene&&strcmp(scenario,"photo-parity")&&!elemental_scene&&!aura_scene&&!defence_scene&&!glyph_scene&&!weave_scene&&!squad_test&&shot_front<0&&resource_site<0&&!rail_trip&&refugee_group<0&&market_stage_shop<0&&room_subject<0&&history_town<0&&adaptive_subject<0&&mind_subject<0&&life_subject<0&&strcmp(scenario,"element-matter")&&strcmp(scenario,"spell-art") && strcmp(scenario,"vortex-natural") && strcmp(scenario,"vortex-water") && strcmp(scenario,"painted-valley") && strncmp(scenario,"portrait",8) &&
-            strcmp(scenario, "ui-map-tree") && strcmp(scenario, "folk") &&
+            strcmp(scenario, "ui-map-tree") && strcmp(scenario, "folk") && strcmp(scenario,"source-tree") &&
             strcmp(scenario, "upstairs") && strcmp(scenario, "selection") &&
             strcmp(scenario, "menus") && strcmp(scenario, "ui-workshop") && strcmp(scenario,"forge-gallery") && strcmp(scenario,"forge-materials") && strcmp(scenario,"unit-gallery") && strcmp(scenario,"sculpt-gallery") && strcmp(scenario,"sculpt-assembly") &&
             strcmp(scenario, "ui-journal") && strcmp(scenario, "ui-mods") && strcmp(scenario,"ui-secondary") &&

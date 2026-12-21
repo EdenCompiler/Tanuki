@@ -37,6 +37,16 @@ static void add(Game *g, ObjectKind type, float x, float z, bool mobile, float m
     }
 }
 void objects_init(Game *g) {
+    if(!g->seed&&(g->mode==STORY||g->mode==SANDBOX)){
+        /* Canonical source world has no spellable lanterns in the opening
+           garden: those eight lights are architecture, not game entities.
+           The 22 authored withered trees are actual world-edit subjects. */
+        static const float trees[][2]={{-16,-14},{2,-24},{26,-26},{44,6},{-44,34},{-52,-30},{8,40},{-10,48},
+            {74,14},{62,-34},{-184,-60},{-166,-74},{-112,-22},{178,62},{140,24},{176,20},{-4,158},{-48,176},
+            {-140,118},{-90,134},{88,-132},{140,-112}};
+        for(unsigned i=0;i<sizeof trees/sizeof *trees;i++)add(g,OBJECT_WITHERED,trees[i][0],trees[i][1],false,20);
+        return;
+    }
     if(g->mode==STORY||g->mode==SANDBOX){
         /* The four entrance lamps are authored scenery AND spell targets,
            not a second randomly scattered set of duplicate stone lamps. */
@@ -479,16 +489,47 @@ static void source_sprout(Mesh *m,Vec3 p,float bloom){
                             V3(.16f,.05f,.11f),i<2?RGB(242/255.f,160/255.f,192/255.f):RGB(248/255.f,200/255.f,160/255.f),.8f*bloom,1);
     }
 }
+/* The source withered tree is an authored chain, which grows blossom
+ * crowns when the spell changes its bloom value. */
+static Vec3 tree_twist(Vec3 origin,float yaw,float roll,Vec3 v){
+    Vec3 p=V3(cosf(roll)*v.x-sinf(roll)*v.y,sinf(roll)*v.x+cosf(roll)*v.y,v.z);
+    return vadd(origin,rotate_y(p,yaw));
+}
+static void source_withered(Mesh *m,ModelRoot r,float time,float bloom){
+    float sway=.02f*sinf(time*1.3f);
+    Color bark=color_mix(RGB(.30f,.27f,.30f),RGB(.42f,.28f,.22f),bloom);
+    Vec3 root=V3(0,.1f,0),waist=vadd(root,V3(0,1.45f,0));
+    Vec3 crown=tree_twist(waist,0,sway,V3(0,1.4f+.3f*bloom,0));
+    size_t first=m->count;
+    leaf_append_joint_limb(m,r,root,waist,.38f,.27f,true,bark);
+    leaf_append_joint_limb(m,r,waist,crown,.27f,.15f,true,bark);
+    const float y[]={2,2.5f,1.4f},yaw[]={0,2.4f,4.4f},roll[]={-.9f,.8f,.7f},len[]={1.7f,1.5f,1.2f},bend[]={1.1f,-1,0},tip[]={1,.9f,0},radius[]={.15f,.12f,.11f},mid[]={.09f,.08f,.03f};
+    for(int i=0;i<3;i++){
+        Vec3 a=V3(0,y[i],0),b=tree_twist(a,yaw[i],roll[i],V3(0,len[i],0));
+        leaf_append_joint_limb(m,r,a,b,radius[i],mid[i],true,bark);
+        if(tip[i]>0)leaf_append_joint_limb(m,r,b,tree_twist(b,yaw[i],roll[i]+bend[i],V3(0,tip[i],0)),mid[i],.035f,true,bark);
+    }
+    mesh_surface_range(m,first,leaf_surface_preset("wood"),false);mesh_retain_color(m,first,bloom);
+    if(bloom>.02f){
+        const Vec3 at[]={V3(1.1f,2.6f+.4f*bloom,0),V3(.6f,3.1f+.4f*bloom,.6f),V3(0,3.3f+.4f*bloom,-.2f),V3(-.7f,2.3f+.3f*bloom,-.6f)};
+        const Vec3 size[]={V3(.95f,.75f,.95f),V3(.85f,.7f,.85f),V3(1.1f,.85f,1.1f),V3(.7f,.55f,.7f)};
+        const Color c[]={RGB(.914f,.545f,.694f),RGB(.949f,.655f,.765f),RGB(.914f,.545f,.694f),RGB(.972f,.757f,.839f)};
+        for(int i=0;i<4;i++)sprout_part(m,r,"sphere",at[i],V3(0,0,0),vmul(size[i],bloom),c[i],.25f*bloom,1);
+    }
+}
 void model_world_object_pose(Mesh *m,const WorldObject *o,Quat orientation,float time) {
     if (!o->active)
         return;
-    if(matter_model(m,o,orientation,time))return;
+    if(!(o->kind==OBJECT_STONE&&o->shrine)&&matter_model(m,o,orientation,time))return;
     Vec3 p = o->body.pos;
     Color wood = RGB(.32f, .22f, .14f), stone = RGB(.52f, .54f, .48f),
           green = RGB(.30f, .68f, .29f);
     switch (o->kind) {
     case OBJECT_LANTERN:
         model_stone_lantern(m,(ModelRoot){p,0,1},time,o->radiance);
+        break;
+    case OBJECT_WITHERED:
+        source_withered(m,(ModelRoot){p,0,1},time,clampf(o->growth,0,1));
         break;
     case OBJECT_SPROUT:
         source_sprout(m,p,clampf(o->growth,0,1));
@@ -512,6 +553,7 @@ void model_world_object_pose(Mesh *m,const WorldObject *o,Quat orientation,float
                   RGB(.82f, .63f, 1));
         break;
     case OBJECT_STONE:
+        if(o->shrine){model_puzzle_stone(m,(ModelRoot){p,0,1},time);break;}
         mesh_ellipsoid(m, vadd(p, V3(0, .20f, 0)), V3(.32f, .24f, .26f), 0, 16, 8,
                        o->element == FIRE ? RGB(.72f, .37f, .19f) : stone);
         break;
@@ -519,6 +561,7 @@ void model_world_object_pose(Mesh *m,const WorldObject *o,Quat orientation,float
         mesh_tube(m, vadd(p, V3(-.4f, .16f, 0)), vadd(p, V3(.4f, .16f, 0)), .18f, .17f, 14, wood);
         break;
     case OBJECT_WATER:
+        if(o->shrine){model_moon_pool(m,(ModelRoot){V3(p.x,WATER_LEVEL,p.z),0,1},time);break;}
         mesh_ring(m, vadd(p, V3(0, .03f, 0)), 1.5f, .04f, 40, RGB(.35f, .69f, .85f));
         break;
     case OBJECT_EMBER: {

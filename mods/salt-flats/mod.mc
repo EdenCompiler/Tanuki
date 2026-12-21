@@ -6,6 +6,7 @@ mod salt-flats {
  model crystal { tube (18, 0, 18) (0.7, 1.8, 0.03) (0.72, 0.86, 0.91); }
 
  subsystem world {
+   object salt-tree { kind = withered; at = (0,0,-184); movable = false; mass = 20; }
    region salt-flats {
      name = "The Salt Flats";
      description = "A white pan where nothing grows but small, stubborn things, and the sky is very large.";

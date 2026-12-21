@@ -831,6 +831,7 @@ static void step_creatures(Game *g, float dt) {
         Creature *c = &g->creatures[i];
         if (!c->alive)
             continue;
+        if(!g->seed&&c->species==WISP&&c->shrine>0&&c->shrine<=8)continue;
         if (g->mode == TRAINING && c->role == 254)
             continue;
         if (ecology_move(g, c, dt))

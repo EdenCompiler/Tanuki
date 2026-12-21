@@ -5505,7 +5505,7 @@ static void collect_scene_lights(App *a, Vec3 focus) {
             if(xzdist(g->hero.body.pos,p)>=28.f)continue;
             p.y=terrain_height(g->terrain,p.x,p.z)+1.7f;
             float intensity=1.f;
-            if(i>=1&&i<=4&&g->object_count>=4&&g->objects[i-1].kind==OBJECT_LANTERN)
+            if(g->seed&&i>=1&&i<=4&&g->object_count>=4&&g->objects[i-1].kind==OBJECT_LANTERN)
                 intensity=clampf(g->objects[i-1].radiance/.65f,0,1.5f);
             if(p.y>.9f&&intensity>.001f)renderer_add_light(r,p,8.5f,RGBA(.82f*intensity,.51f*intensity,.28f*intensity,0));
         }
@@ -5532,7 +5532,7 @@ static void collect_scene_lights(App *a, Vec3 focus) {
         const WorldObject *o = &g->objects[i];
         if (!o->active || xzdist(o->body.pos, focus) > 26.f)
             continue;
-        if (o->kind == OBJECT_LANTERN && o->radiance > 0.f && (i>=4||trial_active(g)))
+        if (o->kind == OBJECT_LANTERN && o->radiance > 0.f && (!g->seed||i>=4||trial_active(g)))
             renderer_add_light(r,vadd(o->body.pos,V3(0,1.70f,0)),12.f,
                                RGBA(o->radiance,.70f*o->radiance,.35f*o->radiance,0));
         else if (o->kind == OBJECT_EMBER)
@@ -5591,6 +5591,11 @@ static void collect_pigment_zones(App *a,Vec3 focus) {
     }
     renderer_clear_pigment(&a->renderer,blighted,focus);
     if(!blighted||a->game.mode==SANDBOX) return;
+    for(int i=0;i<a->game.object_count;i++){
+        const WorldObject *o=&a->game.objects[i];
+        if(o->active&&o->growth>=1&&(o->kind==OBJECT_WITHERED||o->kind==OBJECT_SPROUT))
+            renderer_add_pigment(&a->renderer,o->body.pos.x,o->body.pos.z,o->kind==OBJECT_WITHERED?7.f:5.f);
+    }
     for(int i=0;i<SHRINE_COUNT;i++)if(a->game.shrine_solved&(1u<<i))
         renderer_add_pigment(&a->renderer,shrine_defs[i].x,shrine_defs[i].z,shrine_defs[i].reach);
     for(int i=0;i<INK_RING_COUNT;i++)if(a->game.ring_cleared&(1u<<i))

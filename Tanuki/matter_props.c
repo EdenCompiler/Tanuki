@@ -44,6 +44,22 @@ void matter_install_world(Game *g){
         {-76,313,{OBJECT_STONE,OBJECT_BARREL}},{109,324,{OBJECT_STONE,OBJECT_STONE}},
         {304,95,{OBJECT_BARREL,OBJECT_CRATE}},{175,-298,{OBJECT_POT,OBJECT_BARREL}},
         {100,-350,{OBJECT_STONE,OBJECT_CRATE}}};
+    if(!g->seed&&(g->mode==STORY||g->mode==SANDBOX)){
+        /* Original ordered search winners for the fixed authored world:
+           retain the source anchor, radius step and angular step rather
+           than baking objects or inventing another RNG sequence. */
+        static const uint8_t radius_step[9][2]={{2,3},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0}};
+        static const uint8_t angle_step[9][2]={{0,12},{0,4},{0,6},{1,8},{0,4},{0,3},{1,3},{0,4},{0,4}};
+        for(unsigned a=0;a<9;a++)for(unsigned k=0;k<2;k++){
+            if(g->object_count>=MAX_OBJECTS-8)return;
+            float d=5.5f+2*radius_step[a][k],angle=angle_step[a][k]*LEAF_TAU/16;
+            Vec3 p=V3(anchors[a].x+d*sinf(angle),0,anchors[a].z+d*cosf(angle));
+            p.y=terrain_height(g->terrain,p.x,p.z);
+            int n=g->object_count++;matter_configure(&g->objects[n],anchors[a].kinds[k],p);
+            g->object_rotation[n]=quat_axis(V3(0,1,0),angle);
+        }
+        return;
+    }
     bool replaced[MAX_OBJECTS]={0};
     for(unsigned a=0;a<sizeof anchors/sizeof anchors[0];a++)for(int k=0;k<2;k++){
         ObjectKind kind=anchors[a].kinds[k];const MatterShape *s=matter_shape(kind);bool found=false;

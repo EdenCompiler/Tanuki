@@ -9,6 +9,12 @@ mod lantern-moth {
  }
 
  subsystem world {
+   object meadow-lamp-west { kind = lantern; at = (-59,0,-10); mass = 5; }
+   object meadow-lamp-east { kind = lantern; at = (-52,0,-9); mass = 5; }
+   object meadow-lamp-north { kind = lantern; at = (-56,0,-1); mass = 5; }
+   object meadow-sprout-west { kind = sprout; at = (-58,0,-12); }
+   object meadow-sprout-east { kind = sprout; at = (-51,0,-11); }
+   object meadow-sprout-north { kind = sprout; at = (-55,0,1); }
    region moth-meadow {
      name = "Moth Meadow";
      description = "The moths remember where the light was.";

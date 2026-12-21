@@ -210,3 +210,20 @@ The authored metallic shader now removes diffuse at metalness 1, uses
 the source GGX shape and linear source lighting with a reconstructed
 sky reflection; exact environment reflection and all remaining
 material maps are still separate parity work.
+
+
+## 0.103 canonical interactive roster
+
+The original living-world seed-zero roster now contains 65 shrine entities,
+22 core withered trees and 18 natural bodies from the nine original
+placement anchors. Source world-body search winner offsets reproduce the
+actual source positions and yaw rather than native random beds; nonzero
+seeds keep the native variation. Verified all 105 XZ anchors within 1 mm,
+with 11.2 cm maximum 3D discrepancy from two terrain triangle samples.
+The eight entrance lanterns are architectural decor, not spellable
+objects. Source shrine wisps are stationary, neutral, and require harmony
+rather than combat defeat. The ModC bundled Meadow has the original six
+lantern/sprout placements; the salt mod provides its original withered tree.
+The full moth perched-state shrine and source wisp visual are still open.
+Native nearest-tree/all-trees address withered trees without conflating them
+with sprouts; bloom updates the actual mesh and local color zone.

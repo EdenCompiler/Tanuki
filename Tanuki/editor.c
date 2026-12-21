@@ -180,10 +180,10 @@ static const GlyphEntry covenant[] = {
     FORM("highest","Find the highest property in a group."),
     FORM("(","Start an arithmetic expression."),FORM(")","End an arithmetic expression."),
     NOUN("self","The caster."), NOUN("nearest-lantern","Nearest lantern."),
-    NOUN("nearest-sprout","Nearest growing plant."), NOUN("nearest-foe","Closest hostile creature."),
+    NOUN("nearest-sprout","Nearest growing plant."), NOUN("nearest-tree","Nearest withered tree."), NOUN("nearest-foe","Closest hostile creature."),
     NOUN("all-foes","All eligible nearby foes."), NOUN("nearest-object","Nearest physical object."),
     NOUN("air","Local atmosphere."), NOUN("nearest-wisp","Nearest wisp."),
-    NOUN("all-lanterns","All nearby lanterns."), NOUN("all-sprouts","All nearby plants."),
+    NOUN("all-lanterns","All nearby lanterns."), NOUN("all-sprouts","All nearby plants."), NOUN("all-trees","All nearby withered trees."),
     NOUN("all-objects","All nearby objects."), NOUN("all-wisps","All nearby wisps."),
     NOUN("current","Current subject in an iteration."), NOUN("weakest-foe","Weakest nearby foe."),
     NOUN("strongest-foe","Strongest nearby foe."),
@@ -295,7 +295,7 @@ static const char *covenant_choices(const char *source,size_t caret) {
     memcpy(line,source+start,len);line[len]=0;
     char a[64]={0},b[64]={0},c[64]={0},d[64]={0},e[64]={0};
     int words=sscanf(line,"%63s %63s %63s %63s %63s",a,b,c,d,e);
-    if(words==2&&!strcmp(b,"of"))return "self nearest-lantern nearest-sprout nearest-foe air nearest-object nearest-wisp all-foes all-lanterns all-sprouts all-objects all-wisps current weakest-foe strongest-foe nearest-natural all-natural nearest-wet all-wet nearest-frozen all-frozen nearest-stunned";
+    if(words==2&&!strcmp(b,"of"))return "self nearest-lantern nearest-sprout nearest-foe air nearest-object nearest-wisp all-foes all-lanterns all-sprouts all-objects all-wisps current weakest-foe strongest-foe nearest-natural all-natural nearest-wet all-wet nearest-frozen all-frozen nearest-stunned nearest-tree all-trees";
     if(words==3&&!strcmp(b,"of"))return "becomes rises falls";
     if(words==4&&!strcmp(b,"of")&&(!strcmp(d,"rises")||!strcmp(d,"falls")))return "by";
     if(words==2&&(!strcmp(a,"send")||!strcmp(a,"draw")))return "with";

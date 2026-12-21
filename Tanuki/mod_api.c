@@ -345,9 +345,10 @@ static bool parse_object(Parser *p,ModRegistry *r,const ModMetadata *m){
     if(r->object_count>=MOD_CONTENT)return error(p,"Object limit");
     ModObject *o=&r->objects[r->object_count];*o=(ModObject){.mass=1};
     if(!qualified(p,o->id,m->id)||!want(p,"{")||!want(p,"kind")||!want(p,"="))return false;
-    const char *kinds[]={"lantern","sprout","stone","log","water","ember","crate","barrel","pot"};
-    int k=0;while(k<9&&strcmp(p->tok,kinds[k]))k++;
-    if(k==9)return error(p,"Unknown object kind");o->kind=k<6?(ObjectKind)k:(ObjectKind)(OBJECT_CRATE+k-6);
+    const char *kinds[]={"lantern","sprout","stone","log","water","ember","crate","barrel","pot","withered"};
+    const ObjectKind types[]={OBJECT_LANTERN,OBJECT_SPROUT,OBJECT_STONE,OBJECT_LOG,OBJECT_WATER,OBJECT_EMBER,OBJECT_CRATE,OBJECT_BARREL,OBJECT_POT,OBJECT_WITHERED};
+    int k=0;while(k<10&&strcmp(p->tok,kinds[k]))k++;
+    if(k==10)return error(p,"Unknown object kind");o->kind=types[k];
     const MatterShape *shape=matter_shape(o->kind);if(shape){o->mass=shape->mass;o->movable=true;}lex(p);
     if(!want(p,";")||!want(p,"at")||!want(p,"="))return false;
     o->at=vec(p,-1780,1780);if(!want(p,";"))return false;

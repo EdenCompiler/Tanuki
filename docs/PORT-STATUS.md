@@ -1245,3 +1245,22 @@ The source-state helpers are renderer-independent in hud_state.c.
   confirms the source metal response; original full sky reflection differs.
 - Source sprout uses two joint limbs, separate almond leaves and drop bud
   plus four petals driven by real bloom state.
+
+
+## v0.103 — Interactive world placement and tree restoration
+- Canonical source shrine/object roster verified against the actual Lisp
+  living-world-start: 65 shrine entities, 22 withered trees, 18 movable
+  bodies with source placement search offsets and orientation. The
+  independent source fixture has 105 anchors. X/Z match under 1 mm; max
+  3D error is 0.112244 m for two differing terrain heights.
+- The original eight entrance lamps are scenery and cannot satisfy a
+  spellable lantern query. Optional bundled mod content restores six
+  Meadow lamp/sprout anchors and the salt-flat tree.
+- Withered trees are real independent targets, with a source joint chain,
+  source bloom crowns and local pigment recovery. ASL supports
+  `growth of nearest-tree becomes 1` and `all-trees`, distinct from sprouts.
+- Moon pools render at water level, and shrine stones have the original
+  rounded carved/moss silhouette rather than generic loose-body geometry.
+  Shrine wisps remain anchored and neutral until calmed, separately from
+  combat wisps. Full mod shrine mechanics, exact terrain sampling and
+  original material/sway implementation remain open.

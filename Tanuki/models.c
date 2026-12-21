@@ -3364,7 +3364,7 @@ static void opening_scenery(Mesh *m, const Terrain *t, Vec3 focus, float range, 
     for (int i = 0; i < 8; ++i) {
         WalkPoint p = opening_lanterns[i];
         Vec3 at = V3(p.x, terrain_height(t, p.x, p.z), p.z);
-        if (i>=4 && at.y > -.8f && xzdist(focus, at) < range + 3)
+        if ((!t->seed||i>=4) && at.y > -.8f && xzdist(focus, at) < range + 3)
             model_opening_lantern(m, (ModelRoot){at, 0, 1});
         float a = opening_monument_angles[i], x = 23 + 10.9f * sinf(a), z = 43 + 10.9f * cosf(a);
         at = V3(x, terrain_height(t, x, z), z);
@@ -3553,6 +3553,29 @@ static void reference_boulder(Mesh *m,ModelRoot root,FloraKind kind,uint32_t key
     else if(kind==FLORA_ICE_ROCK)
         flora_sculpt(m,root,sculpt,V3(0,.5f,0),V3(1.1f,.95f,.95f),source_flora_tint(RGB(.8f,.9f,1),.1f,key),detail,false);
     else flora_sculpt(m,root,sculpt,V3(0,.5f,0),V3(1.15f,.95f,1),source_flora_tint(RGB(.74f,.72f,.8f),.12f,key),detail,true);
+}
+void model_puzzle_stone(Mesh *m,ModelRoot r,float time){
+    size_t first=m->count;
+    ModelRoot turn=r;turn.yaw+=.4f;
+    flora_sculpt(m,turn,SCULPT_ROCK_B,V3(0,.5f,0),V3(.85f,.8f,.8f),RGB(.55f,.54f,.66f),14,true);
+    const Mesh *dome=leaf_unit_mesh_cached("dome"),*tuft=leaf_unit_mesh_cached("tuft"),*ball=leaf_unit_mesh_cached("sphere");
+    if(dome)mesh_append_pose(m,dome,(Transform){model_point(r,V3(0,.98f,.1f)),vmul(V3(.55f,.26f,.50f),r.scale),quat_axis(V3(0,1,0),r.yaw)},RGB(.4f,.62f,.4f));
+    if(tuft)for(int i=0;i<2;i++)mesh_append_pose(m,tuft,(Transform){model_point(r,i?V3(-.3f,.95f,-.1f):V3(.35f,.97f,.15f)),
+        vmul(i?V3(.26f,.32f,.26f):V3(.3f,.38f,.3f),r.scale),quat_axis(V3(0,1,0),r.yaw+(i?2:.5f))},RGB(.42f,.66f,.38f));
+    mesh_surface_range(m,first,leaf_surface_preset("stone"),false);
+    first=m->count;if(ball)mesh_append_pose(m,ball,(Transform){model_point(r,V3(0,.7f,.78f)),vmul(V3(.2f,.2f,.04f),r.scale),quat_axis(V3(0,1,0),r.yaw)},gold);
+    LeafSurface glow=*leaf_surface_preset("glow");glow.emission=clampf(.8f+.3f*sinf(time*2),0,1);mesh_surface_range(m,first,&glow,false);mesh_retain_color(m,first,1);
+}
+void model_moon_pool(Mesh *m,ModelRoot r,float time){
+    const Mesh *ring=leaf_unit_mesh_cached("ring"),*ball=leaf_unit_mesh_cached("sphere");
+    size_t first=m->count;
+    if(ring)for(int i=0;i<2;i++){
+        float size=i?3.3f:4.8f;
+        mesh_append_pose(m,ring,(Transform){model_point(r,V3(0,i?.10f:.08f,0)),vmul(V3(size,1,size),r.scale),quat_axis(V3(0,1,0),r.yaw+(i?time*.4f:0))},RGB(.7f,.85f,1));
+    }
+    if(ball)for(int i=0;i<2;i++){float a=time*.7f+i*LEAF_PI;
+        mesh_append_pose(m,ball,(Transform){model_point(r,V3(4.05f*cosf(a),.5f,4.05f*sinf(a))),vmul(V3(.14f,.14f,.14f),r.scale),quat_axis(V3(0,1,0),0)},RGB(.75f,.88f,1));}
+    LeafSurface glow=*leaf_surface_preset("glow");glow.emission=.9f;mesh_surface_range(m,first,&glow,false);mesh_retain_color(m,first,1);
 }
 static void reference_grass(Mesh *m,Vec3 p,FloraKind kind,uint32_t key){
     key+=500;

@@ -17,6 +17,8 @@ bool model_wildlife(Mesh *m,const Creature *c,ModelRoot root,float t,float gait)
 void model_building(Mesh *m, const Building *b, bool inside);
 void model_tree(Mesh *m, ModelRoot root, Biome biome, uint32_t seed, int detail);
 void model_opening_lantern(Mesh *m, ModelRoot r);
+void model_puzzle_stone(Mesh *,ModelRoot,float time);
+void model_moon_pool(Mesh *,ModelRoot,float time);
 void model_stone_lantern(Mesh *m,ModelRoot r,float time,float lit);
 void model_stone_lantern_roof(Mesh *m,ModelRoot r,Vec3 scale,Color color);
 void model_shrine(Mesh *m, ModelRoot root, float time, int colours);
