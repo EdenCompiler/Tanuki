@@ -1,0 +1,4 @@
+64 emitters -> 29 ordered submissions (54.7% fewer draw calls)
+GLES OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1
+Renderer llvmpipe (LLVM 19.1.7, 256 bits)
+GPU/CPU fallback pixel parity: 0/691200 channel differences, max 0, mean 0.000000

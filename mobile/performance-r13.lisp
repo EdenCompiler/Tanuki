@@ -2,20 +2,6 @@
 ;;;; No screen-size changes; all authoritative world state is retained.
 (in-package :leaf)
 
-(defun sequence-group-by (key-fn sequence)
-  "Stable first-seen grouping, O(n) expected rather than repeated alist walks."
-  (let ((groups (make-hash-table :test #'equal)) (order nil))
-    (map nil (lambda (item)
-               (let* ((key (funcall key-fn item)) (group (gethash key groups)))
-                 (unless group
-                   (setf group (list key) (gethash key groups) group)
-                   (push group order))
-                 (push item (cdr group))))
-         sequence)
-    (loop for group in (nreverse order)
-          do (setf (cdr group) (nreverse (cdr group)))
-          collect group)))
-
 (in-package :tanuki)
 (defun world-of-kind (world kind)
   "Cache ordered kind queries per immutable entity snapshot, never expose shared list spines."

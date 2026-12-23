@@ -60,14 +60,18 @@ receives the running value as its first argument:
   (loop for x in list while (funcall pred x) collect x))
 
 (defun sequence-group-by (key-fn sequence)
-  "Return an alist of (key . items) preserving first-seen key order and item order."
-  (let ((groups '()))
+  "Stable first-seen grouping, O(n) expected rather than repeated alist walks."
+  (let ((groups (make-hash-table :test #'equal)) (order nil))
     (map nil (lambda (item)
-               (let* ((k (funcall key-fn item))
-                      (cell (assoc k groups :test #'equal)))
-                 (if cell (push item (cdr cell)) (push (list k item) groups))))
+               (let* ((key (funcall key-fn item)) (group (gethash key groups)))
+                 (unless group
+                   (setf group (list key) (gethash key groups) group)
+                   (push group order))
+                 (push item (cdr group))))
          sequence)
-    (mapcar (lambda (g) (cons (car g) (reverse (cdr g)))) (reverse groups))))
+    (loop for group in (nreverse order)
+          do (setf (cdr group) (nreverse (cdr group)))
+          collect group)))
 
 ;;; Vectors are mutable in Lisp; these return modified *copies* instead.
 (defun vector-with (vector index value)
@@ -111,31 +115,37 @@ receives the running value as its first argument:
 (defun pmap-has (map key) (nth-value 1 (pmap-get map key)))
 
 (defun node-put (node hash depth key value)
-  "Returns (values new-node added-p)."
-  (let* ((i (pmap-index hash depth)) (slot (svref node i)) (copy (copy-seq node)))
-    (etypecase slot
-      (null (setf (svref copy i) (make-pentry hash (list (cons key value)))) (values copy t))
-      (simple-vector (multiple-value-bind (child added) (node-put slot hash (1+ depth) key value)
-                       (setf (svref copy i) child) (values copy added)))
-      (pentry
-       (cond ((= (pentry-hash slot) hash)
-              (let* ((old (assoc key (pentry-bucket slot) :test #'equal))
-                     (bucket (cons (cons key value)
-                                   (remove key (pentry-bucket slot) :key #'car :test #'equal))))
-                (setf (svref copy i) (make-pentry hash bucket))
-                (values copy (null old))))
-             (t ;; different hash, same slot: push both entries one level down
-              (let ((child (make-array 16 :initial-element nil)))
-                (setf (svref child (pmap-index (pentry-hash slot) (1+ depth))) slot)
-                (setf (svref copy i) (node-put child hash (1+ depth) key value))
-                (values copy t))))))))
+  "Returns (values new-node added-p). Copy only a changed branch."
+  (let* ((i (pmap-index hash depth)) (slot (svref node i)))
+    (labels ((replace-slot (replacement added)
+               (let ((copy (copy-seq node)))
+                 (setf (svref copy i) replacement)
+                 (values copy added))))
+      (etypecase slot
+        (null (replace-slot (make-pentry hash (list (cons key value))) t))
+        (simple-vector
+         (multiple-value-bind (child added) (node-put slot hash (1+ depth) key value)
+           (if (eq child slot) (values node nil) (replace-slot child added))))
+        (pentry
+         (cond ((= (pentry-hash slot) hash)
+                (let ((old (assoc key (pentry-bucket slot) :test #'equal)))
+                  (if (and old (eq old (first (pentry-bucket slot))) (eq key (car old)) (eq value (cdr old)))
+                      (values node nil)
+                      (replace-slot
+                       (make-pentry hash (cons (cons key value)
+                                               (remove key (pentry-bucket slot) :key #'car :test #'equal)))
+                       (null old)))))
+               (t (let ((child (make-array 16 :initial-element nil)))
+                    (setf (svref child (pmap-index (pentry-hash slot) (1+ depth))) slot)
+                    (replace-slot (node-put child hash (1+ depth) key value) t)))))))))
 
 (defun pmap-put (map key value)
-  "A new map with KEY bound to VALUE. MAP is untouched."
+  "A new map with KEY bound to VALUE. A true no-op retains MAP, unchanged."
   (multiple-value-bind (root added)
       (node-put (or (pmap-root map) (make-array 16 :initial-element nil))
                 (pmap-hash key) 0 key value)
-    (%make-pmap root (+ (pmap-count map) (if added 1 0)))))
+    (if (eq root (pmap-root map)) map
+        (%make-pmap root (+ (pmap-count map) (if added 1 0))))))
 
 (defun pmap-remove (map key)
   (if (not (pmap-has map key))
@@ -165,8 +175,8 @@ receives the running value as its first argument:
     acc))
 
 (defun pmap-to-alist (map) (pmap-fold (lambda (acc k v) (acons k v acc)) '() map))
-(defun pmap-keys (map) (mapcar #'car (pmap-to-alist map)))
-(defun pmap-values (map) (mapcar #'cdr (pmap-to-alist map)))
+(defun pmap-keys (map) (pmap-fold (lambda (acc k v) (declare (ignore v)) (cons k acc)) nil map))
+(defun pmap-values (map) (pmap-fold (lambda (acc k v) (declare (ignore k)) (cons v acc)) nil map))
 (defun pmap-from-alist (alist)
   (fold (lambda (m kv) (pmap-put m (car kv) (cdr kv))) (pmap-empty) alist))
 (defun pmap-merge (a b)

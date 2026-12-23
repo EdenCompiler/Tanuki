@@ -1396,3 +1396,10 @@ See [docs/ANDROID.md](docs/ANDROID.md) for true on-demand render chunks, native-
 
 ## Android R12 native runtime edition
 See [docs/ANDROID.md](docs/ANDROID.md) for the ARM64 ECL AOT compiler, reactive menus, native rendering and actual ECL benchmark.
+
+## R28 measured CPU and GPU performance update
+
+[Research, architecture, exact parity tests and benchmarks](docs/R28-PERFORMANCE-RESEARCH.md).
+R28 retains Common Lisp, improves packed road sampling and spatial queries,
+and adds optional GPU-side particle dispatch with a CPU submission fallback.
+On Linux with Mesa, `sh tools/run-cpu.sh` selects software OpenGL rendering.

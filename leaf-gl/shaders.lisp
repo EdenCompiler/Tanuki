@@ -667,7 +667,52 @@
 
 ;;; ===== Particles: every particle is a pure function of (emitter, time, index) ==================================
 
-(define-shader particle-shader
+(defmacro define-particle-programs (&body clauses)
+  "Compile the original particle program and an optional GPU-dispatch
+   variant from the same DSL body. No separate effect formulas to drift."
+  (let* ((vertex (cdr (assoc :vertex clauses)))
+         (fragment (cdr (assoc :fragment clauses)))
+         (fields '(kind origin start duration radius size speed gravity color-a color-b seed))
+         (vm (find 'main vertex :key #'second))
+         (fm (find 'main fragment :key #'second))
+         (v-decls (remove-if (lambda (f) (or (eq f vm)
+                                (and (eq (first f) 'uniform) (member (third f) fields)))) vertex))
+         (f-decls (remove-if (lambda (f) (or (eq f fm)
+                               (and (eq (first f) 'uniform) (eq (third f) 'kind)))) fragment)))
+    `(progn
+       (define-shader particle-shader ,@clauses)
+       (define-shader particle-batch-shader
+         (:vertex ,@v-decls
+           (uniform vec4 particle-records 80) (uniform int emitter-total)
+           (flat-out int particle-kind)
+           (defun main () void
+             (let ((int lo 0) (int hi emitter-total))
+               ;; Prefix lower-bound search: at most five tests for 16
+               ;; descriptors instead of a divergent scan of every emitter.
+               (for (j 0 5)
+                 (when (>= lo hi) (break))
+                 (let ((int mid (/ (+ lo hi) 2)))
+                   (if (< gl-instance-id (int (.x (aref particle-records (* mid 5)))))
+                       (setf hi mid)
+                       (setf lo (+ mid 1)))))
+               (let ((int base (* lo 5))
+                     (int local-particle-id (- gl-instance-id
+                           (if (> lo 0) (int (.x (aref particle-records (* (- lo 1) 5)))) 0))))
+                 (let ((vec4 ctl (aref particle-records base))
+                       (vec4 place (aref particle-records (+ base 1)))
+                       (vec4 motion (aref particle-records (+ base 2)))
+                       (vec4 color-a (aref particle-records (+ base 3)))
+                       (vec4 color-b (aref particle-records (+ base 4))))
+                   (let ((int kind (int (.y ctl))) (float start (.z ctl)) (float duration (.w ctl))
+                         (vec3 origin (.xyz place)) (float radius (.w place))
+                         (float size (.x motion)) (float speed (.y motion))
+                         (float gravity (.z motion)) (float seed (.w motion)))
+                     (setf particle-kind kind)
+                     ,@(subst 'local-particle-id 'gl-instance-id (cddddr vm))))))))
+         (:fragment ,@f-decls (flat-in int particle-kind)
+           (defun main () void ,@(subst 'particle-kind 'kind (cddddr fm))))))))
+
+(define-particle-programs
   (:vertex
    (include noise-chunk)
    (uniform mat4 view-proj) (uniform vec3 cam-right) (uniform vec3 cam-up) (uniform float time)

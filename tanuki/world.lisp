@@ -62,7 +62,19 @@ returns effects, can make them."
                        (setf (gethash entities *world-query-cache*)
                              (sort (pmap-values entities) #'< :key #'entity-id))))
         (sort (pmap-values entities) #'< :key #'entity-id))))
-(defun world-of-kind (world kind) (remove-if-not (lambda (e) (eq (entity-kind e) kind)) (world-entity-list world)))
+(defun world-of-kind (world kind)
+  "Exact stable ID order, with one partition per immutable frame snapshot."
+  (if (null *world-query-cache*)
+      (remove-if-not (lambda (e) (eq (entity-kind e) kind)) (world-entity-list world))
+      (let* ((map (world-entities world))
+             (tables (or (gethash :kind-tables *world-query-cache*)
+                         (setf (gethash :kind-tables *world-query-cache*) (make-hash-table :test #'eq))))
+             (table (or (gethash map tables)
+                        (let ((index (make-hash-table :test #'eq)))
+                          (dolist (e (world-entity-list world)) (push e (gethash (entity-kind e) index)))
+                          (maphash (lambda (k items) (setf (gethash k index) (nreverse items))) index)
+                          (setf (gethash map tables) index)))))
+        (copy-list (gethash kind table)))))
 
 (defun xz-distance (a b) (v3-xz-dist a b))
 

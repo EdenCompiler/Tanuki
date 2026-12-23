@@ -38,14 +38,6 @@
         (let ((f (/ (sqrt d2) half)))
           (* (contact-road-rise r) (- 1f0 (* .30f0 f f))
              (- 1f0 (smoothstep .78f0 1f0 f)))))))
-(defun roadbed-height-offset (x z &optional (grid (roadbed-grid)))
-  ;; No temporary point lists, no repeated ruin protection scan per candidate.
-  (let ((height 0f0) (x (float x 1f0)) (z (float z 1f0)))
-    (declare (type single-float x z height))
-    (dolist (s (gethash (cons (floor x 24f0) (floor z 24f0)) grid))
-      (setf height (max height (r14-road-rise (r14-prepare-road s) x z))))
-    (if (and (plusp height) (roadbed-protected-p x z)) 0f0 height)))
-
 (defun r14-contact-roads (grid lx lz hx hz)
   "Every raised road that might touch the transformed mesh AABB."
   (let* ((ix (floor lx 24f0)) (jx (floor hx 24f0))

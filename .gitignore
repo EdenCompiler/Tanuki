@@ -1,0 +1,20 @@
+# Local compiler caches and generated distributions
+/dist/
+/.qa/
+*.fasl
+*.fasc
+*.o
+*.so
+*.dll
+*.apk
+*.aab
+# Local Android signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pkcs12
+# Local credentials and environment configuration
+.env
+.env.*
+!.env.example

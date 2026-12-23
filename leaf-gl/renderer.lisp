@@ -117,6 +117,20 @@ scene work at larger windows, never stretches the scene's aspect ratio."
                    :ui-buffer (gen-id #'gl-gen-buffers))
     width height)))
 
+(defvar *particle-submit-mode* (if (equal (uiop:getenv "LEAF_CPU_PARTICLES") "1") :cpu :auto)
+  "AUTO uses the optional GPU descriptor shader; CPU keeps the original
+   emitter-by-emitter submission. Bind to :CPU to force safe fallback.")
+
+(defun attach-particle-accelerator (programs)
+  (if (or (pmap-has programs :particle-batch)
+          (equal (uiop:getenv "LEAF_CPU_PARTICLES") "1"))
+      programs
+      (handler-case
+          (pmap-put programs :particle-batch (link-program (particle-batch-shader)))
+        (error (e)
+          (format *error-output* "~&GPU particle batching unavailable; using CPU submission: ~A~%" e)
+          programs))))
+
 (defun complete-mobile-menu-renderer (menu)
   "Promote the existing menu renderer only after a player opens a 3-D mode.
    Keep its font, UI buffers and program, and retain it if shader setup fails."
@@ -125,7 +139,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
       (unless (pmap-has programs (car entry))
         (setf programs (pmap-put programs (car entry) (link-program (cdr entry))))))
     (let ((full (make-targets
-                 (renderer-with menu :programs programs
+                 (renderer-with menu :programs (attach-particle-accelerator programs)
                    :water-mesh (make-disc-mesh :water-disc 48)
                    :shadow (make-shadow-target (profile-shadow-size (renderer-profile menu))))
                  (renderer-width menu) (renderer-height menu))))
@@ -134,7 +148,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
 
 (defun make-gl-renderer (width height &key (profile :quality) (samples (profile-samples profile)) offscreen)
   "Create the full 3-D renderer. Mobile startup uses the menu renderer instead."
-  (let* ((renderer (make-renderer :programs (let ((p (pmap-map-values #'link-program (all-shaders))))
+  (let* ((renderer (make-renderer :programs (let ((p (attach-particle-accelerator (pmap-map-values #'link-program (all-shaders)))))
                                               (if (mobile-lite-p profile)
                                                   (pmap-put p :present (link-program (present-shader))) p))
                                   :samples samples :profile profile :offscreen offscreen
@@ -475,7 +489,7 @@ mesh changes (including LOD and live mod reload), never draw old indices."
   "Kinds drawn as solid dark-or-light shapes rather than added light: curses and smoke."
   (member kind '(:curse :smoke :droplet :iceflake :ink-fleck)))
 
-(defun draw-particles (renderer frame pc)
+(defun draw-particles-cpu (renderer frame pc)
   (let* ((program (use-program (renderer-programs renderer) :particle))
          (view (pass-context-view pc))
          (planes (when *gles* (frustum-planes (pass-context-view-proj pc)))))
@@ -494,6 +508,82 @@ mesh changes (including LOD and live mod reload), never draw old indices."
                             :size (emitter-size e) :speed (emitter-speed e) :gravity (emitter-gravity e)
                             :color-a (emitter-color-a e) :color-b (emitter-color-b e) :seed (emitter-seed e))
       (gl-draw-arrays-instanced +triangle-strip+ 0 4 (emitter-count e))))))
+
+(defconstant +particle-emitter-batch+ 16)
+(defconstant +particle-instance-limit+ 16777216)
+(defun particle-submission-groups (emitters)
+  "Stable contiguous batches: never reorder alpha blends or emitter IDs.
+   A batch holds at most 16 descriptors; cumulative IDs remain exact floats."
+  (let ((groups nil) (group nil) (count 0) (total 0) (alpha nil))
+    (labels ((flush ()
+               (when group (push (nreverse group) groups))
+               (setf group nil count 0 total 0)))
+      (dolist (e emitters)
+        (let ((next-alpha (not (null (emitter-alpha-blended-p (emitter-kind e)))))
+              (n (emitter-count e)))
+          (unless (<= 0 n +particle-instance-limit+)
+            (return-from particle-submission-groups nil))
+          (when (plusp n)
+            (when (or (= count +particle-emitter-batch+)
+                      (> (+ total n) +particle-instance-limit+)
+                      (and group (not (eq alpha next-alpha))))
+              (flush))
+            (setf alpha next-alpha)
+            (incf total n) (incf count) (push e group))))
+      (flush))
+    (nreverse groups)))
+
+(defun pack-particle-descriptors (emitters)
+  "One 80-byte descriptor per emitter, not per particle. GPU selects its
+   emitter and subtracts the prefix to recover the original local ID."
+  (let ((data (make-array (* 20 (length emitters)) :element-type 'single-float))
+        (total 0))
+    (declare (type (simple-array single-float (*)) data) (type fixnum total))
+    (loop for e in emitters for i fixnum from 0 by 20 do
+      (incf total (emitter-count e))
+      (let ((pos (emitter-origin e)))
+        (setf (aref data i) (float total 1f0)
+              (aref data (+ i 1)) (float (emitter-kind-id (emitter-kind e)) 1f0)
+              (aref data (+ i 2)) (emitter-start e)
+              (aref data (+ i 3)) (emitter-duration e)
+              (aref data (+ i 4)) (v3-x pos)
+              (aref data (+ i 5)) (v3-y pos)
+              (aref data (+ i 6)) (v3-z pos)
+              (aref data (+ i 7)) (emitter-radius e)
+              (aref data (+ i 8)) (emitter-size e)
+              (aref data (+ i 9)) (emitter-speed e)
+              (aref data (+ i 10)) (emitter-gravity e)
+              (aref data (+ i 11)) (emitter-seed e))
+        (write-v4! data (+ i 12) (emitter-color-a e))
+        (write-v4! data (+ i 16) (emitter-color-b e))))
+    (values data total)))
+
+(defun draw-particles (renderer frame pc)
+  (let* ((program (and (not (eq *particle-submit-mode* :cpu))
+                       (pmap-get (renderer-programs renderer) :particle-batch)))
+         (planes (when (and program *gles*) (frustum-planes (pass-context-view-proj pc))))
+         (visible (when program
+                    (remove-if-not (lambda (e)
+                     (or (not *gles*) (not (fboundp 'mobile-visible-emitter-p))
+                         (mobile-visible-emitter-p e planes))) (frame-emitters frame))))
+         (groups (and program (particle-submission-groups visible))))
+    (if (or (null groups) (every (lambda (g) (null (cdr g))) groups))
+        (draw-particles-cpu renderer frame pc)
+        (let ((view (pass-context-view pc)))
+          (gl-use-program program)
+          (set-uniforms program :view-proj (pass-context-view-proj pc) :time (frame-time frame) :font-atlas 2
+                        :cam-right (v3 (aref view 0) (aref view 4) (aref view 8))
+                        :cam-up (v3 (aref view 1) (aref view 5) (aref view 9)))
+          (bind-texture-unit 2 (renderer-font-texture renderer))
+          (gl-bind-vertex-array (renderer-empty-vao renderer))
+          (dolist (group groups)
+            (if (emitter-alpha-blended-p (emitter-kind (first group)))
+                (gl-blend-func +src-alpha+ +one-minus-src-alpha+)
+                (gl-blend-func +src-alpha+ +one+))
+            (multiple-value-bind (packed count) (pack-particle-descriptors group)
+              (set-uniform program "particle_records[0]" packed)
+              (set-uniform program "emitter_total" (length group))
+              (gl-draw-arrays-instanced +triangle-strip+ 0 4 count)))))))
 
 (defun draw-scene-pass (renderer frame pc batches)
   (let ((programs (renderer-programs renderer)) (uniforms (pass-context-uniforms pc))

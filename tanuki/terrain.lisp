@@ -262,14 +262,49 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
 (defun roadbed-segments ()
   (or *roadbed-segments* (setf *roadbed-segments* (generate-roadbed-segments))))
 (defvar *roadbed-grid* nil)
+(defun road-cell-kernel (segments)
+  "Compact immutable interleaved road records for the hot
+   height sampler. Keep the original segments for mesh/contact queries."
+  (let ((data (make-array (* 8 (length segments)) :element-type 'single-float)))
+    (declare (type (simple-array single-float (*)) data))
+    (loop for segment in segments for i fixnum from 0 by 8
+          do (destructuring-bind (ax az bx bz half kind mat &optional key stage) segment
+               (declare (ignore mat key))
+               (let* ((ax (float ax 1f0)) (az (float az 1f0))
+                      (dx (- (float bx 1f0) ax)) (dz (- (float bz 1f0) az))
+                      (rise (case stage (1 .046f0) (2 .105f0) (3 .165f0)
+                              (otherwise (case kind (:plaza .19f0) (:main .18f0)
+                                           ((:side :cross) .15f0) (otherwise .12f0))))))
+                 (declare (type single-float ax az dx dz rise))
+                 (setf (aref data i) ax (aref data (+ i 1)) az
+                       (aref data (+ i 2)) dx (aref data (+ i 3)) dz
+                       (aref data (+ i 4)) (+ (* dx dx) (* dz dz))
+                       (aref data (+ i 5)) (float half 1f0)
+                       (aref data (+ i 6)) rise
+                       (aref data (+ i 7)) (if stage 1f0 0f0)))))
+    data))
+
 (defun make-roadbed-grid (segments)
-  (let ((grid (make-hash-table :test #'equal)))
-    (dolist (s segments grid)
+  (let ((grid (make-hash-table :test #'equal))
+        (kernels (make-hash-table :test #'equal)))
+    (dolist (s segments)
       (destructuring-bind (x z xx zz half kind mat &optional key stage) s
         (declare (ignore kind mat key stage))
         (loop for i from (floor (- (min x xx) half 1f0) 24f0) to (floor (+ (max x xx) half 1f0) 24f0) do
           (loop for j from (floor (- (min z zz) half 1f0) 24f0) to (floor (+ (max z zz) half 1f0) 24f0) do
-            (push s (gethash (cons i j) grid))))))))
+            (push s (gethash (cons i j) grid))))))
+    ;; Publish the indexed numeric arrays with the immutable grid. No global
+    ;; mutable memoization, and a new road plan gets its own exact kernels.
+    (maphash (lambda (cell roads)
+               (when (every (lambda (road)
+                              (and (plusp (fifth road))
+                                   (every (lambda (v) (typep v '(or single-float (signed-byte 24))))
+                                          (subseq road 0 5))))
+                            roads)
+                 (setf (gethash cell kernels) (road-cell-kernel roads))))
+             grid)
+    (setf (gethash :packed-road-cells grid) kernels)
+    grid))
 (defun roadbed-grid ()
   (or *roadbed-grid* (setf *roadbed-grid* (make-roadbed-grid (roadbed-segments)))))
 (defun roadbed-protected-p (x z)
@@ -288,10 +323,50 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
                         (otherwise (case kind (:plaza .19f0) (:main .18f0) ((:side :cross) .15f0) (otherwise .12f0))))))
       (if (or (and stage (or (< axial -.0001f0) (> axial 1.0001f0))) (>= f 1f0) (roadbed-protected-p x z)) 0f0
           (* rise (- 1f0 (* .30f0 f f)) (- 1f0 (smoothstep .78f0 1f0 f)))))))
-(defun roadbed-height-offset (x z &optional (grid (roadbed-grid)))
+(defun packed-road-height (data x z)
+  "Exact crowned road sample without boxed arithmetic or temporary point
+   lists. Axial rejection precedes the square root; one protection test is
+   performed by the caller for the whole cell."
+  (declare (type (simple-array single-float (*)) data)
+           (type single-float x z) (optimize (speed 3) (safety 1)))
   (let ((height 0f0))
-    (dolist (s (gethash (cons (floor x 24f0) (floor z 24f0)) grid) height)
-      (setf height (max height (road-segment-rise s x z))))))
+    (declare (type single-float height))
+    (loop for i fixnum from 0 below (length data) by 8
+          for ax single-float = (aref data i)
+          for az single-float = (aref data (+ i 1))
+          for dx single-float = (aref data (+ i 2))
+          for dz single-float = (aref data (+ i 3))
+          for area single-float = (aref data (+ i 4))
+          for half single-float = (aref data (+ i 5))
+          for dot single-float = (+ (* (- x ax) dx) (* (- z az) dz))
+          unless (and (plusp (aref data (+ i 7)))
+                      (let ((axial (/ dot (max .00001f0 area))))
+                        (or (< axial -.0001f0) (> axial 1.0001f0))))
+          do (let* ((t0 (clampf (/ dot (max .0001f0 area)) 0f0 1f0))
+                    (a (- x (+ ax (* t0 dx))))
+                    (b (- z (+ az (* t0 dz))))
+                    (d2 (+ (* a a) (* b b))))
+               (declare (type single-float t0 a b d2))
+               (when (< d2 (* half half))
+                 (let ((f (/ (sqrt d2) half)))
+                   (declare (type single-float f))
+                   (when (< f 1f0)
+                     (setf height (max height (* (aref data (+ i 6))
+                                                 (- 1f0 (* .30f0 f f))
+                                                 (- 1f0 (smoothstep .78f0 1f0 f))))))))))
+    height))
+
+(defun roadbed-height-offset (x z &optional (grid (roadbed-grid)))
+  (let* ((key (cons (floor x 24f0) (floor z 24f0)))
+         (kernels (gethash :packed-road-cells grid))
+         (packed (and (typep x 'single-float) (typep z 'single-float)
+                      kernels (gethash key kernels))))
+    (if packed
+        (let ((height (packed-road-height packed x z)))
+          (if (and (plusp height) (roadbed-protected-p x z)) 0f0 height))
+        (let ((height 0f0))
+          (dolist (s (gethash key grid) height)
+            (setf height (max height (road-segment-rise s x z))))))))
 
 (defun road-culture-material (id)
   (case id (:petalbrook :glyph-paving) (:lotus-landing :boardwalk)
