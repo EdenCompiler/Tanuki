@@ -9,7 +9,7 @@
   "Build only when a low-end profile is first requested. Original sculptures
    remain available and are never mutated; face variants retain eye paint."
   (or *lite-stock-meshes*
-      (leaf::with-baked-mesh-group :low-end
+      (let ((meshes (leaf::with-baked-mesh-group :low-end
       (let ((table (make-hash-table :test #'eq)))
         (dolist (m (tanuki-head-meshes 58 t))
           (setf (gethash (first (mesh-data-key m)) table) m))
@@ -38,7 +38,11 @@
           (dolist (spec '((:boulder-a .62 .46 .55 3) (:boulder-b .78 .34 .6 8) (:boulder-c .5 .6 .5 13)))
             (destructuring-bind (key hx hy hz seed) spec
               (put key (boulder-mesh (list key :lite) hx hy hz seed 12)))))
-        (setf *lite-stock-meshes* table)))))
+        table))))
+        ;; Old mobile archives still contain the seven baked tail poses.
+        ;; Resolve GPU source metadata once without regenerating sculptures.
+        (register-tail-skins (loop for mesh being the hash-values of meshes collect mesh) t)
+        (setf *lite-stock-meshes* meshes))))
 
 (defun lite-tile-batch-p (b)
   (let ((key (batch-key b)))

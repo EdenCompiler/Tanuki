@@ -524,9 +524,11 @@ of the festival painted round the eyes, on the forehead and in whisker lines acr
                                                        (list 1f0 (quat-axis-angle (v3 0 0 1) .36))) :kind :rotation)))))
          (poses (bake-skin-clip base binding clip 9
                                (lambda (i) (intern (format nil "ORGANIC-WING-L-~D" (if (evenp i) (/ i 2) (+ 5 (floor i 2)))) :keyword)))))
-    (loop for m in poses for i from 0
-          for index = (if (evenp i) (/ i 2) (+ 5 (floor i 2)))
-          append (list m (mesh-mirror m :x :key (intern (format nil "ORGANIC-WING-R-~D" index) :keyword))))))
+    (append
+     (loop for m in poses for i from 0
+           for index = (if (evenp i) (/ i 2) (+ 5 (floor i 2)))
+           append (list m (mesh-mirror m :x :key (intern (format nil "ORGANIC-WING-R-~D" index) :keyword))))
+     (list base (mesh-mirror base :x :key :organic-wing-rest-right)))))
 
 (defun organic-wing-key (phase side)
   (let* ((i (max 0 (min 8 (round (+ 4.0 (* 4.0 phase))))))
@@ -684,6 +686,62 @@ of the festival painted round the eyes, on the forehead and in whisker lines acr
         (organic-hare-body) (organic-hare-ear) (organic-bird-body) (organic-hawk-body) (organic-human-head) (organic-garden-tree) (organic-leaf-mesh)
         (organic-hare-body 26 :organic-hare-body-low) (organic-bird-body 22 :organic-bird-body-low) (organic-human-head 25 :organic-human-head-low))))
   "The game's own sculpted meshes, built once at load time. Pure values, like everything else.")
+
+(defun register-tail-skins (meshes &optional lite)
+  "Move the tanuki's three-joint weighted tail bends to vertex shaders.
+   Each old morph sample interpolates toward one skinned extreme; the GPU
+   reproduces both position and *normalized extreme normal* interpolation."
+  (flet ((pose-mesh (i)
+           (find (if lite (list (tanuki-tail-pose-key i) :lite) (tanuki-tail-pose-key i))
+                 meshes :key #'mesh-data-key :test #'equal)))
+    (let ((base (pose-mesh 3)))
+      (when base
+        (let* ((rig (make-skeleton
+                      (list (list :root nil (make-joint-pose))
+                            (list :mid :root (make-joint-pose :translation (v3 0 .025 -.27)))
+                            (list :tip :mid (make-joint-pose :translation (v3 0 .065 -.28))))))
+               (binding (skeleton-bind-mesh rig base (list (v3 0 .025 -.27) (v3 0 .065 -.28) (v3 0 .055 -.25))
+                                            :influences 3 :falloff 3.4 :softness .045))
+               (source (render-skin-source base binding)))
+          (labels ((extreme (sign)
+                     (let ((pose (skeleton-rest-pose rig)))
+                       (setf (aref pose 1) (joint-pose-with (aref pose 1) :rotation (quat-from-euler .08 (* sign .28) 0f0))
+                             (aref pose 2) (joint-pose-with (aref pose 2) :rotation (quat-from-euler .06 (* sign .32) 0f0)))
+                       (skeleton-skin-matrices rig pose))))
+            (let ((left (extreme -1f0)) (right (extreme 1f0)))
+              (dotimes (i +tanuki-tail-poses+)
+                (let ((baked (pose-mesh i)) (w (/ (- i 3) 3f0)))
+                  (when baked
+                    (register-render-skin baked source (if (minusp w) left right) :blend (abs w))))))))))))
+
+(defun register-wing-skins (meshes)
+  "The stock bird and hawk rigs keep their original nine sampled poses.
+   Use a shared rest mesh and two weighted bones on GPU; old mobile caches
+   lacking the new rest assets use their zero-angle pose as the bind mesh."
+  (loop for side in '(:left :right)
+        for sign = (if (eq side :left) 1f0 -1f0)
+        for rest-key = (if (eq side :left) :organic-wing-rest :organic-wing-rest-right)
+        for base = (or (find rest-key meshes :key #'mesh-data-key)
+                       (find (organic-wing-key 0f0 side) meshes :key #'mesh-data-key))
+        when base do
+          (let* ((pivot (v3 (* sign .31f0) 0f0 -.035f0))
+                 (rig (make-skeleton (list (list :wing-root nil (make-joint-pose))
+                                           (list :wing-tip :wing-root (make-joint-pose :translation pivot)))))
+                 (binding (skeleton-bind-mesh rig base
+                            (list pivot (v3- (v3 (* sign .64f0) .02f0 -.15f0) pivot))
+                            :influences 2 :falloff 3.2 :softness .07))
+                 (source (render-skin-source base binding)))
+            (loop for i below 9
+                  for angle = (* sign (+ -.36f0 (* .09f0 i)))
+                  for key = (organic-wing-key (/ (- i 4) 4f0) side)
+                  for baked = (find key meshes :key #'mesh-data-key)
+                  when baked do
+                    (let ((pose (skeleton-rest-pose rig)))
+                      (setf (aref pose 1) (joint-pose-with (aref pose 1) :rotation
+                                                          (quat-axis-angle (v3 0 0 1) angle)))
+                      (register-render-skin baked source (skeleton-skin-matrices rig pose)))))))
+(register-wing-skins +sculpts+)
+(register-tail-skins +sculpts+)
 
 (defvar +serpent-hero-meshes+ nil)
 (defun game-mesh-catalogue ()

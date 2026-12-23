@@ -1,0 +1,53 @@
+
+; file: Tanuki/tanuki/game.lisp
+; in: DEFUN TANUKI::STEP-EXPLORE
+;     (CLRHASH TANUKI::*R15-SIM-COSTS*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-SIM-COSTS*
+
+
+; file: Tanuki/tanuki/view.lisp
+; in: DEFUN TANUKI::ENTITY-BATCHES
+;     (AND (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+
+; file: Tanuki/tanuki/minimap.lisp
+; in: DEFUN TANUKI::ATLAS-LANDMARKS
+;     (IF (AND (NOT TANUKI::OVERVIEW) (MEMBER :LEAF-MOBILE-BUILD *FEATURES*)
+;              (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;         TANUKI::*R15-VIEW-ENTITIES*
+;         (TANUKI::WORLD-ENTITY-LIST TANUKI:WORLD))
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+;     (AND (NOT TANUKI::OVERVIEW) (MEMBER :LEAF-MOBILE-BUILD *FEATURES*)
+;          (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+;
+; caught WARNING:
+;   1 more use of undefined variable TANUKI::*R15-VIEW-ENTITIES*
+
+
+; file: Tanuki/tanuki/combat.lisp
+; in: DEFUN TANUKI::ATTACK-PERMITS
+;     (EQ TANUKI::ALLIES TANUKI::*TACTICAL-ALLIES*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*TACTICAL-ALLIES*
+;
+; compilation unit finished
+;   Undefined functions:
+;     TANUKI::R13-MINIMAP-ILLUSTRATION TANUKI::R14-CONTACT-HEIGHT TANUKI::R14-PACKED-KIND TANUKI::R14-SUPPORT-VERTEX-DEPTH TANUKI::R14-VISUAL-ENTITY-PARTS TANUKI::R15-BUDGETED-FRONTIER TANUKI::R15-FAST-SUPPORT-DEPTH TANUKI::R16-COMBAT-ENTITIES TANUKI::R16-ENTITIES-OF-KINDS TANUKI::R16-SERPENT-PLAYER-PARTS
+;   Undefined variables:
+;     TANUKI::*R15-SIM-COSTS* TANUKI::*R15-VIEW-ENTITIES* TANUKI::*TACTICAL-ALLIES*
+;   caught 6 WARNING conditions
+Open world frames 150 step median 0.000 p90 4.000 ms; view median 4.000 p90 8.000 ms; allocation 2.297 MB/frame
+Arena frames 150 step median 0.000 p90 0.000 ms; view median 4.000 p90 12.000 ms; allocation 0.657 MB/frame

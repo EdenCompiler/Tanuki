@@ -1,5 +1,138 @@
 ;;;; Seeded geography on a canonical 10m grid; exact collision and lazy render chunks.
 (in-package :tanuki)
+;;;; One bounded worker only prepares immutable render data. Simulation's
+;;;; full height field and collider authority remain synchronous; visibility
+;;;; never waits for the worker or substitutes placeholder geometry.
+(defvar *r32-prefetch-enabled* (not (uiop:getenv "LEAF_DISABLE_STREAM_PREFETCH")))
+(defconstant +r32-stream-capacity+ 8)
+(defstruct r32-work key thunk cancelled)
+(defstruct r32-stream
+  (lock #+sb-thread (sb-thread:make-mutex :name "Leaf chunk jobs")
+        #+ecl (mp:make-lock :name "Leaf chunk jobs")
+        #-(or sb-thread ecl) nil)
+  (changed #+sb-thread (sb-thread:make-waitqueue :name "Leaf chunk jobs")
+           #+ecl (mp:make-condition-variable)
+           #-(or sb-thread ecl) nil)
+  process queue active ready stopped
+  (submitted 0) (completed 0) (consumed 0) (misses 0) (errors 0))
+
+(defmacro r32-stream-locked ((state) &body body)
+  #+sb-thread `(sb-thread:with-mutex ((r32-stream-lock ,state)) ,@body)
+  #+ecl `(mp:with-lock ((r32-stream-lock ,state)) ,@body)
+  #-(or sb-thread ecl) `(progn ,@body))
+(defun r32-stream-wake (state)
+  #+sb-thread (sb-thread:condition-broadcast (r32-stream-changed state))
+  #+ecl (mp:condition-variable-broadcast (r32-stream-changed state))
+  #-(or sb-thread ecl) (declare (ignore state)))
+(defun r32-stream-next (state)
+  (r32-stream-locked (state)
+    (loop while (and (null (r32-stream-queue state)) (not (r32-stream-stopped state)))
+          do #+sb-thread (sb-thread:condition-wait (r32-stream-changed state) (r32-stream-lock state))
+             #+ecl (mp:condition-variable-wait (r32-stream-changed state) (r32-stream-lock state))
+             #-(or sb-thread ecl) (return-from r32-stream-next nil))
+    (unless (r32-stream-stopped state)
+      (setf (r32-stream-active state) (pop (r32-stream-queue state))))))
+
+(defun r32-stream-worker (state)
+  (loop for work = (r32-stream-next state) while work do
+    (let ((ok nil) (value nil))
+      (handler-case
+          (setf value (funcall (r32-work-thunk work)) ok t)
+        (error () nil))
+      (r32-stream-locked (state)
+        (setf (r32-stream-active state) nil)
+        (cond ((not ok) (incf (r32-stream-errors state)))
+              ((and (not (r32-work-cancelled work)) (not (r32-stream-stopped state)))
+               (incf (r32-stream-completed state))
+               (push (cons (r32-work-key work) value) (r32-stream-ready state))))))))
+
+(defvar *r32-stream-state* nil)
+(defvar *r32-stream-init-lock*
+  #+sb-thread (sb-thread:make-mutex :name "Leaf stream init")
+  #+ecl (mp:make-lock :name "Leaf stream init")
+  #-(or sb-thread ecl) nil)
+(defmacro r32-stream-init-locked (&body body)
+  #+sb-thread `(sb-thread:with-mutex (*r32-stream-init-lock*) ,@body)
+  #+ecl `(mp:with-lock (*r32-stream-init-lock*) ,@body)
+  #-(or sb-thread ecl) `(progn ,@body))
+(defun r32-ensure-stream ()
+  (when *r32-prefetch-enabled*
+    (or *r32-stream-state*
+        (r32-stream-init-locked
+          (or *r32-stream-state*
+              #+(or sb-thread ecl)
+              (handler-case
+                  (let ((s (make-r32-stream)))
+                    (setf (r32-stream-process s)
+                          #+sb-thread (sb-thread:make-thread (lambda () (r32-stream-worker s)) :name "Leaf terrain prefetch")
+                          #+ecl (mp:process-run-function "Leaf terrain prefetch" (lambda () (r32-stream-worker s))))
+                    (setf *r32-stream-state* s))
+                (error () (setf *r32-prefetch-enabled* nil) nil)))))))
+
+(defun r32-stop-streaming ()
+  "Discard speculative work and join on a session's shutdown, never mid-frame."
+  (r32-stream-init-locked
+    (let ((state *r32-stream-state*))
+      (when state
+        (r32-stream-locked (state)
+          (setf (r32-stream-stopped state) t (r32-stream-queue state) nil (r32-stream-ready state) nil)
+          (r32-stream-wake state))
+        #+sb-thread (sb-thread:join-thread (r32-stream-process state))
+        #+ecl (mp:process-join (r32-stream-process state))
+        (setf *r32-stream-state* nil)))))
+
+(defun r32-prefetch-offer (key thunk)
+  "Nonblocking speculative request. Equal keys include exact world/asset
+   identity; pending + active + ready <= capacity. Old ready payloads evict
+   before newer requests; no queue can accumulate across a teleport."
+  (let ((s (r32-ensure-stream)))
+    (when s
+      (r32-stream-locked (s)
+        (let ((active (r32-stream-active s)))
+          (unless (or (r32-stream-stopped s)
+                      (and active (equal (r32-work-key active) key))
+                      (find key (r32-stream-queue s) :test #'equal :key #'r32-work-key)
+                      (assoc key (r32-stream-ready s) :test #'equal))
+            (let ((busy (+ (length (r32-stream-queue s)) (if active 1 0))))
+              (when (< busy +r32-stream-capacity+)
+                (when (>= (+ busy (length (r32-stream-ready s))) +r32-stream-capacity+)
+                  (setf (r32-stream-ready s) (butlast (r32-stream-ready s))))
+                (setf (r32-stream-queue s)
+                      (nconc (r32-stream-queue s) (list (make-r32-work :key key :thunk thunk))))
+                (incf (r32-stream-submitted s))
+                (r32-stream-wake s)
+                t))))))))
+
+(defun r32-prefetch-take (key)
+  "Take a finished payload, or cancel queued work and compute exactly on the
+   caller. If a worker has started it may finish, but cannot publish stale data."
+  (let ((s *r32-stream-state*))
+    (when s
+      (r32-stream-locked (s)
+        (let ((entry (assoc key (r32-stream-ready s) :test #'equal)))
+          (if entry
+              (progn (setf (r32-stream-ready s) (remove entry (r32-stream-ready s) :test #'eq))
+                     (incf (r32-stream-consumed s))
+                     (values (cdr entry) t))
+              (progn
+                (setf (r32-stream-queue s)
+                      (remove key (r32-stream-queue s) :test #'equal :key #'r32-work-key))
+                (when (and (r32-stream-active s)
+                           (equal key (r32-work-key (r32-stream-active s))))
+                  (setf (r32-work-cancelled (r32-stream-active s)) t))
+                (incf (r32-stream-misses s))
+                (values nil nil))))))))
+
+(defun r32-stream-stats ()
+  (let ((s *r32-stream-state*))
+    (when s
+      (r32-stream-locked (s)
+        (list :queued (length (r32-stream-queue s))
+              :active (if (r32-stream-active s) 1 0) :ready (length (r32-stream-ready s))
+              :submitted (r32-stream-submitted s) :completed (r32-stream-completed s)
+              :consumed (r32-stream-consumed s) :misses (r32-stream-misses s)
+              :errors (r32-stream-errors s))))))
+
 (defvar *world-generation-cell-step* nil)
 (defvar *seeded-terrain-info* (make-hash-table :test #'eq :weakness :key))
 (defvar *generated-template-cache* nil)
@@ -62,45 +195,141 @@
               (make-generated-info :seed seed :base base :height sample
                 :tile-cache (make-hash-table :test #'eq) :scenery-cache (make-hash-table :test #'eq)))
         terrain)))
+(defun r32-generated-tile-payload (terrain b seed)
+  (destructuring-bind (tag cells x z) (batch-key b)
+    (declare (ignore tag))
+    (let* ((cols (1+ (min 32 (- cells x)))) (rows (1+ (min 32 (- cells z))))
+           (full (mesh-data-vertices (terrain-mesh terrain)))
+           (v (make-array (* cols rows +vertex-floats+) :element-type 'single-float))
+           (key (list :terrain-tile cells x z)))
+      (dotimes (r rows)
+        (let ((i (* +vertex-floats+ (+ x (* (+ z r) (1+ cells))))))
+          (replace v full :start1 (* r cols +vertex-floats+) :start2 i
+                     :end2 (+ i (* cols +vertex-floats+)))))
+      (batch-with b :mesh (mesh-data-with (batch-mesh b) :key (list key seed) :vertices v)))))
+
+(defun r32-retain-render-payload (table key value limit)
+  ;; Avoid previous full-cache flush, which discarded even the current frame.
+  ;; Hash iteration order is irrelevant to geometry, only retention.
+  (when (>= (hash-table-count table) limit)
+    (loop for victim being the hash-keys of table do (remhash victim table) (return)))
+  (setf (gethash key table) value))
+
 (defun generated-terrain-tile (terrain b)
   (let ((info (generated-info-of terrain)))
     (if (not info) b
-        (or (gethash b (generated-info-tile-cache info))
-            (destructuring-bind (tag cells x z) (batch-key b)
-              (declare (ignore tag))
-              (let* ((cols (1+ (min 32 (- cells x)))) (rows (1+ (min 32 (- cells z))))
-                     (full (mesh-data-vertices (terrain-mesh terrain)))
-                     (v (make-array (* cols rows +vertex-floats+) :element-type 'single-float))
-                     (key (list :terrain-tile cells x z)))
-                (dotimes (r rows)
-                  (let ((i (* +vertex-floats+ (+ x (* (+ z r) (1+ cells))))))
-                    (replace v full :start1 (* r cols +vertex-floats+) :start2 i
-                                    :end2 (+ i (* cols +vertex-floats+)))))
-                (when (> (hash-table-count (generated-info-tile-cache info)) 48)
-                  (clrhash (generated-info-tile-cache info)))
-                (setf (gethash b (generated-info-tile-cache info))
-                      (batch-with b :mesh (mesh-data-with (batch-mesh b) :key (list key (generated-info-seed info)) :vertices v)))))))))
+        (let ((table (generated-info-tile-cache info)) (seed (generated-info-seed info)))
+          (or (gethash b table)
+              (r32-retain-render-payload
+               table b
+               (or (r32-prefetch-take (list :generated-terrain (terrain-mesh terrain) b))
+                   (r32-generated-tile-payload terrain b seed)) 48))))))
+
+(defun r32-offer-generated-tile (terrain info b)
+  (unless (gethash b (generated-info-tile-cache info))
+    (let ((seed (generated-info-seed info)))
+      (r32-prefetch-offer (list :generated-terrain (terrain-mesh terrain) b)
+                          (lambda () (r32-generated-tile-payload terrain b seed))))))
+
+(defvar *r32-stock-tile-cache* (make-hash-table :test #'eq :weakness :key))
+(defun r32-layout-visible-terrain (terrain pos radius info)
+  (let* ((mesh (terrain-mesh terrain))
+         (seed (and info (generated-info-seed info)))
+         (table (if info (generated-info-tile-cache info)
+                    (or (gethash mesh *r32-stock-tile-cache*)
+                        (setf (gethash mesh *r32-stock-tile-cache*) (make-hash-table :test #'eq)))))
+         (out nil) (ahead nil))
+    (dolist (tile (terrain-render-tiles terrain))
+      (let ((distance (r32-terrain-layout-distance tile pos)))
+        (cond ((<= distance radius)
+               (push (or (gethash tile table)
+                         (r32-retain-render-payload table tile
+                           (or (r32-prefetch-take (list :layout-tile mesh tile))
+                               (r32-terrain-tile-payload mesh tile seed)) (if (member :leaf-mobile-build *features*) 48 96))) out))
+              ((and *r32-prefetch-enabled* (< distance (+ radius 64f0)) (not (gethash tile table)))
+               (push (cons distance tile) ahead)))))
+    (loop for entry in (sort ahead #'< :key #'car) repeat 2
+          do (let ((tile (cdr entry)))
+               (r32-prefetch-offer (list :layout-tile mesh tile)
+                                   (lambda () (r32-terrain-tile-payload mesh tile seed)))))
+    (nreverse out)))
+
 (defun visible-generated-terrain (terrain pos radius)
-  (loop for b in (terrain-render-batches terrain)
-        when (<= (terrain-tile-dist b pos) radius)
-          collect (generated-terrain-tile terrain b)))
+  ;; An intro/export may have requested the whole terrain; release that cache
+  ;; on entering the visibility-streamed view. Base mesh remains authoritative.
+  (setf *r32-all-terrain-payloads* nil)
+  (let ((info (generated-info-of terrain)) (out nil) (ahead nil))
+    (when (and (terrain-render-tiles terrain) (r32-terrain-tile-p (first (terrain-render-tiles terrain))))
+      (return-from visible-generated-terrain (r32-layout-visible-terrain terrain pos radius info)))
+    (dolist (b (terrain-render-batches terrain))
+      (let ((distance (terrain-tile-dist b pos)))
+        (cond ((<= distance radius) (push (generated-terrain-tile terrain b) out))
+              ((and info *r32-prefetch-enabled* (< distance (+ radius 64f0))
+                    (not (gethash b (generated-info-tile-cache info))))
+               (push (cons distance b) ahead)))))
+    (loop for entry in (sort ahead #'< :key #'car)
+          repeat 2 do (r32-offer-generated-tile terrain info (cdr entry)))
+    (nreverse out)))
+
+(defun r32-generated-scenery-payload (b base sample seed)
+  (let ((data (copy-seq (batch-data b))))
+    (loop for k from 0 below (length data) by 24
+          for x = (aref data (+ k 12)) for z = (aref data (+ k 14))
+          do (incf (aref data (+ k 13))
+                   (- (funcall sample x z) (terrain-visual-height base x z))))
+    (batch-with b :key (list (batch-key b) :seed seed) :data data)))
+
 (defun generated-scenery (terrain batches)
-  "Reproject only the visible scenery chunks onto the exact seeded height
-   surface. X/Z and collider identities stay stable; unseen chunks cost no work."
+  "Reproject only visible scenery onto the exact seeded surface. A completed
+   speculative payload is reused; misses use the original exact calculation."
   (let ((info (generated-info-of terrain)))
     (if (not info) batches
-      (loop for b in batches collect
-        (or (gethash b (generated-info-scenery-cache info))
-            (let ((data (copy-seq (batch-data b))) (base (generated-info-base info))
-                  (sample (generated-info-height info)))
-              (loop for k from 0 below (length data) by 24
-                    for x = (aref data (+ k 12)) for z = (aref data (+ k 14))
-                    do (incf (aref data (+ k 13))
-                             (- (funcall sample x z) (terrain-visual-height base x z))))
-              (when (> (hash-table-count (generated-info-scenery-cache info)) 850)
-                (clrhash (generated-info-scenery-cache info)))
-              (setf (gethash b (generated-info-scenery-cache info))
-                    (batch-with b :key (list (batch-key b) :seed (generated-info-seed info)) :data data))))))))
+        (let ((table (generated-info-scenery-cache info)) (base (generated-info-base info))
+              (sample (generated-info-height info)) (seed (generated-info-seed info)))
+          (loop for b in batches collect
+                (or (gethash b table)
+                    (r32-retain-render-payload
+                      table b
+                      (or (r32-prefetch-take (list :generated-scenery (terrain-mesh terrain) b))
+                          (r32-generated-scenery-payload b base sample seed)) 850)))))))
+
+(defvar *r32-scenery-anchor* nil)
+(defun r32-prefetch-generated-scenery (terrain scenery pos profile)
+  "Look one small position cell ahead using existing LOD rules. Recompute the
+   speculative candidate list only on a boundary crossing; offer at most four
+   immutable batches per view. No physics or scenery placement changes."
+  (let ((info (generated-info-of terrain)))
+    (when (and *r32-prefetch-enabled* info (scenery-chunks scenery))
+      (let ((key (list (terrain-mesh terrain) scenery profile (floor (v3-x pos) 4) (floor (v3-z pos) 4)))
+            (table (generated-info-scenery-cache info)))
+        (unless (equal key (car *r32-scenery-anchor*))
+          ;; Do not continuously regenerate candidates while the camera stands
+          ;; still: at most six not-yet-resident batches per 4-metre anchor.
+          (let ((seen (make-hash-table :test #'eq)) (candidates nil))
+            (block candidate-limit
+              (dolist (offset '((6f0 0f0) (-6f0 0f0) (0f0 6f0) (0f0 -6f0)))
+                (destructuring-bind (dx dz) offset
+                  (dolist (b (visible-scenery-batches scenery
+                              (v3 (+ dx (v3-x pos)) (v3-y pos) (+ dz (v3-z pos))) profile))
+                    (unless (or (gethash b table) (gethash b seen))
+                      (setf (gethash b seen) t)
+                      (push b candidates)
+                      (when (>= (length candidates) 6) (return-from candidate-limit nil)))))))
+            (setf *r32-scenery-anchor* (cons key (nreverse candidates)))))
+        (let ((base (generated-info-base info)) (sample (generated-info-height info))
+              (seed (generated-info-seed info)) (offered 0))
+          (loop while (and (cdr *r32-scenery-anchor*) (< offered 4))
+                for b = (pop (cdr *r32-scenery-anchor*))
+                unless (gethash b table) do
+                  (when (r32-prefetch-offer (list :generated-scenery (terrain-mesh terrain) b)
+                                            (let ((batch b))
+                                              (lambda () (r32-generated-scenery-payload batch base sample seed))))
+                    (incf offered))))))))
+
+(defun r32-visible-generated-scenery (terrain scenery pos profile)
+  (prog1 (generated-scenery terrain (visible-scenery-batches scenery pos profile))
+    (r32-prefetch-generated-scenery terrain scenery pos profile)))
+
 (defun generate-seeded-chart (terrain base-chart)
   (let ((chart (copy-seq base-chart)))
     (dotimes (z +chart-cells+ chart)

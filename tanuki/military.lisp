@@ -100,8 +100,8 @@
   (let* ((w (game-world g)) (pp (player-pos (game-player g))) (clock (world-clock w))
          (reg (game-registry g)) (terrain (game-terrain g)) (colliders (ruin-colliders g))
          (foes (living-foes reg w)))
-    (dolist (e (world-of-kind w :civic-soldier))
-      (when (and (military-soldier-active-p w e) (< (xz-distance pp (entity-pos e)) 92f0))
+    (dolist (e (world-entities-near w '(:civic-soldier) pp 92f0 t))
+      (when (military-soldier-active-p w e)
         (let* ((id (entity-prop e :village)) (index (entity-prop e :soldier-index 0))
                (p (entity-pos e)) (target (and (military-alert-p w id) (< (xz-distance pp p) 24f0) :player))
                (foe (unless target (or (find-if (lambda (f) (and (foe-alive-p f) (< (xz-distance (entity-pos f) p) 13f0))) foes)
@@ -186,11 +186,36 @@
     (limb shin :profile :muscle :from knee :to ankle :radius .068 :radius-end .056 :color (if armored metal wood) :surface :timber)
     (part boot :parent ankle :mesh :egg :at (0 -.045 .065) :scale (.089 .065 .139) :color wood)))
 
+(defvar *military-pose-sharing* t)
+(defvar *military-pose-cache* (pmap-empty))
+(defun shared-military-parts (root human theme style armored armed walk)
+  "Remote noncombat troops share complete local poses. 1/128 radian bins
+   move the ankle by less than three millimeters compared with exact gait.
+   Identity-root prototypes remain immutable; each soldier's placement,
+   appearance, weapon and ground contacts remain independent."
+  (let* ((bucket (round (* walk 128f0)))
+         (key (list human theme style armored armed bucket))
+         (local (or (pmap-get *military-pose-cache* key)
+                    (let ((pose (military-soldier-rig (mat4-identity) human theme style armored armed
+                                                      (/ bucket 128f0) 0f0)))
+                      (setf *military-pose-cache*
+                            (pmap-put (if (< (pmap-count *military-pose-cache*) 512)
+                                          *military-pose-cache* (pmap-empty)) key pose))
+                      pose))))
+    (mapcar (lambda (part)
+              (let ((inst (model-part-inst part)))
+                (model-part-with part :inst
+                  (draw-inst-with inst :matrix (mat4-mul root (draw-inst-matrix inst)))))) local)))
+
 (defun military-entity-parts (g e root)
   (let* ((w (game-world g)) (id (entity-prop e :village)) (strike (entity-prop e :mil-strike))
          (clock (world-clock w))
          (swing (if strike (smoothstep 0f0 1f0 (/ (- clock (- (getf strike :at) .42f0)) .42f0)) 0f0))
          (walk (if strike 0f0 (* .28 (sin (+ (* clock 8f0) (entity-id e)))))))
     (when (military-soldier-active-p w e)
-      (military-soldier-rig root (eq (village-culture id) :human) (fifth (village-by-id id))
-                             (fifth (military-profile id)) (military-armored-p w e) (military-armed-p w e) walk swing))))
+      (let ((human (eq (village-culture id) :human)) (theme (fifth (village-by-id id)))
+            (style (fifth (military-profile id))) (armored (military-armored-p w e)) (armed (military-armed-p w e)))
+        (if (and *military-pose-sharing* (not strike) (not (military-alert-p w id))
+                 (> (xz-distance (entity-pos e) (player-pos (game-player g))) 18f0))
+            (shared-military-parts root human theme style armored armed walk)
+            (military-soldier-rig root human theme style armored armed walk swing))))))

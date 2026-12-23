@@ -1,0 +1,55 @@
+
+; file: /workspace/scratch/e047d2e4c63d/tanuki-r32/bin/../mobile/performance-r15.lisp
+; in: DEFUN R15-BUDGETED-FRONTIER
+;     (AND (BOUNDP 'LEAF-MOBILE::*R12-NATIVE-ACTIVE*)
+;          LEAF-MOBILE::*R12-NATIVE-ACTIVE*)
+;
+; caught WARNING:
+;   undefined variable: LEAF-MOBILE::*R12-NATIVE-ACTIVE*
+;
+; compilation unit finished
+;   Undefined function:
+;     R22-MARK-STAGE
+;   Undefined variable:
+;     LEAF-MOBILE::*R12-NATIVE-ACTIVE*
+;   caught 1 WARNING condition
+
+; file: /workspace/scratch/e047d2e4c63d/tanuki-r32/bin/../mobile/performance-r15.lisp
+; in: DEFUN R15-CONTACT-PLANE
+;     (TANUKI::STREAM-TERRAIN-P TANUKI::TERRAIN TANUKI::*MOBILE-STREAM*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*MOBILE-STREAM*
+
+;     (AND TANUKI::*MOBILE-STREAM*
+;          (TANUKI::STREAM-TERRAIN-P TANUKI::TERRAIN TANUKI::*MOBILE-STREAM*))
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*MOBILE-STREAM*
+;
+; compilation unit finished
+;   Undefined functions:
+;     R14-CONTACT-ROADS R14-RUIN-OVERLAP-P STREAM-TERRAIN-P
+;   Undefined variable:
+;     *MOBILE-STREAM*
+;   caught 2 WARNING conditions
+SKIN 32 poses 89150 vertices, max position 0.000000125 normal 0.000000256
+REMOTE gait largest joint offset 0.01080 m; exact segment lengths
+CROWD 512 x 12 poses: exact 68.00 ms 110743840 bytes -> shared 16.00 ms 33008960 bytes (73 prototypes)
+RENDER 0/691200 different channels, max 0 mean 0.000000
+UPLOADS CPU (:MESH-UPLOADS 44 :STREAM-UPLOADS 45 :PARTIAL-STREAM-UPLOADS 0
+             :UPLOAD-BYTES 10699536 :SCENE-BATCHES 45 :SHADOW-BATCHES 0
+             :CULLED-OPAQUE 0 :SCENE-TRIANGLES 2136716 :SHADOW-TRIANGLES 0
+             :RESIDENT-MESHES 44 :RESIDENT-BATCHES 45 :VISIBLE-INSTANCES 539
+             :CPU-SUBMIT-MS 592.016 :CPU-VISIBILITY-MS 16.001 :CPU-RESIDENCY-MS
+             16.0 :CPU-SHADOW-MS 0.0 :CPU-SCENE-MS 504.013 :CPU-POST-MS 56.002
+             :CPU-UI-MS 0.0) GPU (:MESH-UPLOADS 24 :STREAM-UPLOADS 45
+                                  :PARTIAL-STREAM-UPLOADS 0 :UPLOAD-BYTES
+                                  5925072 :SCENE-BATCHES 45 :SHADOW-BATCHES 0
+                                  :CULLED-OPAQUE 0 :SCENE-TRIANGLES 2136716
+                                  :SHADOW-TRIANGLES 0 :RESIDENT-MESHES 24
+                                  :RESIDENT-BATCHES 45 :VISIBLE-INSTANCES 539
+                                  :CPU-SUBMIT-MS 528.013 :CPU-VISIBILITY-MS 0.0
+                                  :CPU-RESIDENCY-MS 4.0 :CPU-SHADOW-MS 0.0
+                                  :CPU-SCENE-MS 520.012 :CPU-POST-MS 4.001
+                                  :CPU-UI-MS 0.0)

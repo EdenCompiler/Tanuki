@@ -1,0 +1,6 @@
+.qa/r32-final-world-0.png: player 0.02040 0.12000 7.97578; entities 773, batches 672
+.qa/r32-final-world-60.png: player 4.35495 0.00000 2.82962; entities 773, batches 655
+.qa/r32-final-world-120.png: player 5.88264 0.00000 1.47811; entities 773, batches 663
+.qa/r32-final-arena-0.png: player 96.00000 1.20000 145.96834; entities 4, batches 311
+.qa/r32-final-arena-60.png: player 96.00000 1.20000 139.23784; entities 4, batches 306
+.qa/r32-final-arena-120.png: player 96.00000 1.20000 139.22743; entities 4, batches 313

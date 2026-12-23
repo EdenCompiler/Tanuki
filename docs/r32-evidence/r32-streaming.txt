@@ -1,0 +1,12 @@
+Exact stock/seeded tiles 434; async stats (:QUEUED 0 :ACTIVE 0 :READY 0
+                                           :SUBMITTED 13 :COMPLETED 10
+                                           :CONSUMED 10 :MISSES 7 :ERRORS 0)
+Bounded 100-job flood: (:QUEUED 7 :ACTIVE 1 :READY 0 :SUBMITTED 21 :COMPLETED
+                        10 :CONSUMED 10 :MISSES 7 :ERRORS 0)
+Exact texture cache, distinct same-name recipes; cold 0.000 ms, warm 0.000 ms.
+Exact stock geometry memoization: cold 32.000 ms, warm 0.000 ms, payload 2388360 B, hits 1.
+Actual stock terrain (720 cells): eager 44.000 ms 37.14 MiB tile buffers; compact layout 0.000 ms 0.053 MiB shared indices (source collision mesh unchanged).
+Actual game-frame traversal: 318 exact tiles, (:QUEUED 0 :ACTIVE 0 :READY 4
+                                               :SUBMITTED 11 :COMPLETED 11
+                                               :CONSUMED 7 :MISSES 39 :ERRORS 0)
+R32 STREAMING CHECKS PASSED.

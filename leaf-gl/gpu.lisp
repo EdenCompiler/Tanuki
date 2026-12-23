@@ -85,10 +85,37 @@
   "(set-uniforms id :time 1.5 :view-proj matrix ...) on the program that is in use."
   (loop for (key value) on plist by #'cddr do (set-uniform program (uniform-name key) value)))
 
+(defvar *skin-submit-mode* (if (equal (uiop:getenv "LEAF_CPU_SKINNING") "1") :cpu :auto))
+(defvar *bound-leaf-program* nil)
+(defun skinned-program-name (name)
+  (case name (:toon :skin-toon) (:shadow :skin-shadow) (:outline :skin-outline)))
+(defun skin-programs-available-p (programs)
+  (and (not (eq *skin-submit-mode* :cpu)) (pmap-has programs :skin-toon)))
+(defun attach-skin-accelerator (programs)
+  "Only publish the accelerated path if all three passes linked. Fall back
+   to original baked geometry when a driver rejects one shader."
+  (if (or (eq *skin-submit-mode* :cpu) (pmap-has programs :skin-toon))
+      programs
+      (let ((new nil) (specs (all-shaders)))
+        (handler-case
+            (progn
+              (dolist (name '(:toon :shadow :outline))
+                (let ((spec (skinning-shader-spec (pmap-get specs name))))
+                  (unless spec (error "Missing GPU skin chunk"))
+                  (push (cons (skinned-program-name name) (link-program spec)) new)))
+              (reduce (lambda (p entry) (pmap-put p (car entry) (cdr entry))) new :initial-value programs))
+          (error (e)
+            (dolist (entry new) (gl-delete-program (cdr entry)))
+            (format *error-output* "~&GPU skinning unavailable; retaining baked CPU poses: ~A~%" e)
+            programs)))))
 (defun use-program (programs name)
-  (let ((id (pmap-get programs name)))
+  (let ((id (or (and (skin-programs-available-p programs)
+                     (skinned-program-name name)
+                     (pmap-get programs (skinned-program-name name)))
+                (pmap-get programs name))))
     (unless id (error "No such shader program: ~S" name))
     (gl-use-program id)
+    (setf *bound-leaf-program* id)
     id))
 
 (defun pack-v4s (v4s count)

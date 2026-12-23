@@ -6,10 +6,8 @@
          (clock (world-clock w))
          (last (world-flag w :mobile-global-update -1f0))
          (local-soldiers (and (not (active-arena w))
-                              (some (lambda (e)
-                                      (and (military-soldier-active-p w e)
-                                           (< (xz-distance (entity-pos e) (player-pos (game-player g))) 92f0)))
-                                    (world-of-kind w :civic-soldier)))))
+                              (some (lambda (e) (military-soldier-active-p w e))
+                                    (world-entities-near w '(:civic-soldier) (player-pos (game-player g)) 92f0 t)))))
     (when local-soldiers (setf g (military-live-step g dt)))
     ;; Civic turn processing catches up each missed turn using the original
     ;; clock-based implementation; no trades, population or wars are dropped.

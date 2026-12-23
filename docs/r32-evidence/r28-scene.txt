@@ -1,0 +1,49 @@
+
+; file: baseline/tanuki/game.lisp
+; in: DEFUN TANUKI::STEP-EXPLORE
+;     (CLRHASH TANUKI::*R15-SIM-COSTS*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-SIM-COSTS*
+
+
+; file: baseline/tanuki/view.lisp
+; in: DEFUN TANUKI::ENTITY-BATCHES
+;     (AND (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+
+; file: baseline/tanuki/minimap.lisp
+; in: DEFUN TANUKI::ATLAS-LANDMARKS
+;     (IF (AND (NOT TANUKI::OVERVIEW) (MEMBER :LEAF-MOBILE-BUILD *FEATURES*)
+;              (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;         TANUKI::*R15-VIEW-ENTITIES*
+;         (TANUKI::WORLD-ENTITY-LIST TANUKI:WORLD))
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+;     (AND (NOT TANUKI::OVERVIEW) (MEMBER :LEAF-MOBILE-BUILD *FEATURES*)
+;          (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+;
+; caught WARNING:
+;   1 more use of undefined variable TANUKI::*R15-VIEW-ENTITIES*
+;
+; compilation unit finished
+;   Undefined functions:
+;     LEAF-GL::MOBILE-VISIBLE-EMITTER-P TANUKI::R13-MINIMAP-ILLUSTRATION TANUKI::R14-CONTACT-HEIGHT TANUKI::R14-PACKED-KIND TANUKI::R14-SUPPORT-VERTEX-DEPTH TANUKI::R14-VISUAL-ENTITY-PARTS TANUKI::R15-BUDGETED-FRONTIER TANUKI::R15-FAST-SUPPORT-DEPTH TANUKI::R16-COMBAT-ENTITIES TANUKI::R16-ENTITIES-OF-KINDS TANUKI::R16-SERPENT-PLAYER-PARTS
+;   Undefined variables:
+;     TANUKI::*R15-SIM-COSTS* TANUKI::*R15-VIEW-ENTITIES*
+;   caught 5 WARNING conditions
+r28-world-0.png: player 0.02040 0.12000 7.97578; entities 773, batches 672
+r28-world-60.png: player 4.35495 0.00000 2.82962; entities 773, batches 655
+r28-world-120.png: player 5.88264 0.00000 1.47811; entities 773, batches 663
+r28-arena-0.png: player 96.00000 1.20000 145.96834; entities 4, batches 311
+r28-arena-60.png: player 96.00000 1.20000 139.23784; entities 4, batches 306
+r28-arena-120.png: player 96.00000 1.20000 139.22743; entities 4, batches 313

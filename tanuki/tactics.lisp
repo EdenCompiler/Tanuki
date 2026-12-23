@@ -28,9 +28,13 @@
           (t (foe-reach def))))))
 
 (defun tactical-allies-near (e radius)
-  (remove-if-not (lambda (a) (and (/= (entity-id a) (entity-id e))
-                                   (< (xz-distance (entity-pos e) (entity-pos a)) radius)))
-                 *tactical-allies*))
+  ;; Combat uses a packed immutable view for crowds; small encounters can
+  ;; traverse the list directly without spending time constructing columns.
+  (if *tactical-columns*
+      (delete (entity-id e) (ecs-near *tactical-columns* (entity-pos e) radius t) :key #'entity-id)
+      (remove-if-not (lambda (a) (and (/= (entity-id a) (entity-id e))
+                                     (< (xz-distance (entity-pos e) (entity-pos a)) radius)))
+                     *tactical-allies*)))
 
 (defun tactical-predicted-point (pp seconds &optional (limit 2.2))
   (let* ((vel (if *combat-observation* (combat-observation-velocity *combat-observation*) (v3 0 0 0)))

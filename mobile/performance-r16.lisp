@@ -61,15 +61,17 @@
                     (push e result)))))
           (maphash (lambda (id e) (declare (ignore id)) (when e (push e insertions))) changes)
           (merge 'list (nreverse result) (sort insertions #'< :key #'entity-id) #'< :key #'entity-id)))))
-(defun world-entity-list (world)
+(defun r16-world-sorted-entities (world)
+  ;; Private canonical index; the public API always returns a copy.
   (let ((map (world-entities world)))
-    (copy-list
-     (multiple-value-bind (value present) (gethash map *r16-snapshot-index*)
-       (if present value
-           (setf (gethash map *r16-snapshot-index*)
-                 (if *world-query-cache*
-                     (r16-resolve-world-index map *world-query-cache*)
-                     (sort (pmap-values map) #'< :key #'entity-id))))))))
+    (multiple-value-bind (value present) (gethash map *r16-snapshot-index*)
+      (if present value
+          (setf (gethash map *r16-snapshot-index*)
+                (if *world-query-cache*
+                    (r16-resolve-world-index map *world-query-cache*)
+                    (sort (pmap-values map) #'< :key #'entity-id)))))))
+(defun world-entity-list (world)
+  (copy-list (r16-world-sorted-entities world)))
 
 (defun r16-kind-table (map)
   (or (gethash map *r16-snapshot-kinds*)
@@ -162,14 +164,7 @@
   (loop for e in (r16-combat-entities registry world)
         when (and (registry-foe registry (entity-kind e)) (foe-alive-p e)) collect e))
 (defun nearby-with (g prop range)
-  "Same nearest entity/tie-break as the original but reject distance first."
-  (let* ((pos (player-pos (game-player g))) (w (game-world g)) (best nil) (d range))
-    (dolist (e (world-entity-list w) best)
-      (let ((dist (xz-distance (entity-pos e) pos)))
-        (when (and (<= dist d) (or (null best) (< dist d))
-                   (entity-prop e prop) (not (entity-prop e :civic-planned))
-                   (civic-resident-present-p w e))
-          (setf best e d dist))))))
+  (world-nearest-property (game-world g) prop (player-pos (game-player g)) range))
 ;;;; Exact world-space movement using reusable local serpent pose samples.
 ;;;; Only peaceful grounded locomotion uses cached animation poses. Attacks,
 ;;;; evasion, casting, talk and airborne motion use the original full rig.

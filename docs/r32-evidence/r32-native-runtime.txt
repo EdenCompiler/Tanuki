@@ -1,0 +1,16 @@
+;;; Loading #P"toolchain/ecl/host/lib/ecl-26.5.5/asdf.fas"
+R14 compiling render
+;;;
+;;; Compiling .qa/r12-native/render.lisp for target aarch64-unknown-linux-android.
+;;; OPTIMIZE levels: Safety=0, Space=0, Speed=3, Debug=0
+;;;
+;;; Finished compiling .qa/r12-native/render.lisp.
+;;;
+R14 compiling scene
+;;;
+;;; Compiling .qa/r12-native/scene.lisp for target aarch64-unknown-linux-android.
+;;; OPTIMIZE levels: Safety=0, Space=0, Speed=3, Debug=0
+;;;
+;;; Finished compiling .qa/r12-native/scene.lisp.
+;;;
+R12 native runtime ready.

@@ -1,0 +1,37 @@
+;;;; Incremental R28 -> R32 portable Android compiler.
+;;;; The selected paths are supplied explicitly, so release packaging can
+;;;; verify which source files were rebuilt rather than silently mix versions.
+(require :asdf)
+(unless (string= (lisp-implementation-version) "26.5.5")
+  (error "Requires ECL 26.5.5, matching the packaged Android runtime."))
+(pushnew :android *features*)
+(pushnew :leaf-mobile-build *features*)
+(ext:install-bytecodes-compiler)
+(setf *print-case* :upcase)
+(defparameter *modules-dir* (truename "dist/android/precompiled/"))
+(defun read-release-data (path)
+  (with-open-file (in path)
+    (let ((*read-eval* nil)) (read in))))
+(defparameter *mapping* (read-release-data "mobile/r32-module-map.sexp"))
+(defparameter *requested* (read-release-data "dist/android/recompile-paths.sexp"))
+(defparameter *recompile*
+  (loop for source in *requested*
+        for entry = (rassoc source *mapping* :test #'string=)
+        unless entry do (error "Source ~A has no R28 module mapping; full precompile required." source)
+        collect entry))
+(defparameter *compiled* nil)
+(dolist (file (getf (read-release-data (merge-pathnames "manifest.sexp" *modules-dir*)) :modules))
+  (let ((source (cdr (assoc file *recompile* :test #'string=)))
+        (path (merge-pathnames file *modules-dir*)))
+    (when source
+      (format t "~&RECOMPILE ~A => ~A~%" source file) (finish-output)
+      (multiple-value-bind (result warnings failure) (compile-file source :output-file path)
+        (declare (ignore warnings))
+        (when (or failure (not result)) (error "Compilation failed: ~A" source)))
+      (push file *compiled*))
+    (load path :verbose nil :print nil)))
+(assert (= (length *compiled*) (length *requested*)))
+(with-open-file (out "dist/android/recompiled-modules.txt" :direction :output :if-exists :supersede)
+  (dolist (name (reverse *compiled*)) (write-line name out)))
+(format t "~&R32: ~D portable modules rebuilt and loaded successfully.~%" (length *compiled*))
+(ext:quit)

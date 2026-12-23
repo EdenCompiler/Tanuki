@@ -2,22 +2,23 @@
 ;;;; ink restoration, weather tint and VFX; avoid expensive fragment work.
 (in-package :leaf-gl)
 (define-glsl-chunk phone-vertex
-  (include instanced-inputs sway-chunk)
+  (include instanced-inputs sway-chunk skinning-identity)
   (uniform mat4 view-proj)
   (out vec3 v-world) (out vec3 v-normal) (out vec4 v-color)
   (out vec4 v-params) (out vec2 v-uv) (out vec3 v-local)
   (defun main () void
-    (let ((vec4 wp (* (mat4 a-m0 a-m1 a-m2 a-m3) (vec4 a-pos 1.0)))
+    (let ((vec3 pos (skin-position a-pos)) (vec3 normal (skin-normal a-normal)))
+    (let ((vec4 wp (* (mat4 a-m0 a-m1 a-m2 a-m3) (vec4 pos 1.0)))
           (vec3 x (.xyz a-m0)) (vec3 y (.xyz a-m1)) (vec3 z (.xyz a-m2)))
       (when (> (abs (.z a-params)) .001)
-        (setf wp (apply-sway wp (.y a-pos) (.z a-params))))
+        (setf wp (apply-sway wp (.y pos) (.z a-params))))
       ;; Affine normal from cofactors; avoids a general matrix inverse.
-      (let ((vec3 n (+ (* (cross y z) (.x a-normal)) (* (cross z x) (.y a-normal)) (* (cross x y) (.z a-normal)))))
+      (let ((vec3 n (+ (* (cross y z) (.x normal)) (* (cross z x) (.y normal)) (* (cross x y) (.z normal)))))
         (setf v-normal (normalize (+ (* n (if (< (dot x (cross y z)) 0.0) -1.0 1.0)) (vec3 .000001)))))
       (setf v-world (.xyz wp)) (setf v-color (* a-color a-vcolor))
       (setf v-params a-params) (setf v-uv a-uv)
-      (setf v-local a-pos)
-      (setf gl-position (* view-proj wp)))))
+      (setf v-local pos)
+      (setf gl-position (* view-proj wp))))))
 
 (define-glsl-chunk phone-light
   (uniform vec3 camera-pos) (uniform vec3 fog-color) (uniform float fog-density)

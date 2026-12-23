@@ -1,0 +1,65 @@
+;;; Loading #P"toolchain/ecl/host/lib/ecl-26.5.5/asdf.fas"
+RECOMPILE leaf/mobile-cache.lisp => module-013.fasc
+;;; Compiling leaf/mobile-cache.lisp.
+;;; Compiling #<input stream leaf/mobile-cache.lisp 0x7f2d4a93a8f0>.
+RECOMPILE leaf/organic.lisp => module-022.fasc
+;;; Compiling leaf/organic.lisp.
+;;; Compiling #<input stream leaf/organic.lisp 0x7f2d4af5ddc0>.
+RECOMPILE leaf/texture.lisp => module-030.fasc
+;;; Compiling leaf/texture.lisp.
+;;; Compiling #<input stream leaf/texture.lisp 0x7f2d4a673000>.
+RECOMPILE leaf-gl/ffi.lisp => module-105.fasc
+;;; Compiling leaf-gl/ffi.lisp.
+;;; Compiling #<input stream leaf-gl/ffi.lisp 0x7f2d49cda6e0>.
+RECOMPILE leaf-gl/shaders.lisp => module-110.fasc
+;;; Compiling leaf-gl/shaders.lisp.
+;;; Compiling #<input stream leaf-gl/shaders.lisp 0x7f2d4af46420>.
+RECOMPILE leaf-gl/gpu.lisp => module-112.fasc
+;;; Compiling leaf-gl/gpu.lisp.
+;;; Compiling #<input stream leaf-gl/gpu.lisp 0x7f2d49275000>.
+RECOMPILE leaf-gl/visibility.lisp => module-113.fasc
+;;; Compiling leaf-gl/visibility.lisp.
+;;; Compiling #<input stream leaf-gl/visibility.lisp 0x7f2d493726e0>.
+RECOMPILE leaf-gl/renderer.lisp => module-114.fasc
+;;; Compiling leaf-gl/renderer.lisp.
+;;; Compiling #<input stream leaf-gl/renderer.lisp 0x7f2d4ac6e000>.
+RECOMPILE tanuki/sculpts.lisp => module-124.fasc
+;;; Compiling tanuki/sculpts.lisp.
+;;; Compiling #<input stream tanuki/sculpts.lisp 0x7f2d4a5756e0>.
+RECOMPILE tanuki/world.lisp => module-127.fasc
+;;; Compiling tanuki/world.lisp.
+;;; Compiling #<input stream tanuki/world.lisp 0x7f2d4aa440b0>.
+RECOMPILE tanuki/terrain.lisp => module-138.fasc
+;;; Compiling tanuki/terrain.lisp.
+;;; Compiling #<input stream tanuki/terrain.lisp 0x7f2d49190a50>.
+RECOMPILE tanuki/combat.lisp => module-152.fasc
+;;; Compiling tanuki/combat.lisp.
+;;; Compiling #<input stream tanuki/combat.lisp 0x7f2d4a575000>.
+RECOMPILE tanuki/cultures.lisp => module-178.fasc
+;;; Compiling tanuki/cultures.lisp.
+;;; Compiling #<input stream tanuki/cultures.lisp 0x7f2d416462c0>.
+RECOMPILE tanuki/frontier.lisp => module-183.fasc
+;;; Compiling tanuki/frontier.lisp.
+;;; Compiling #<input stream tanuki/frontier.lisp 0x7f2d49f74160>.
+RECOMPILE tanuki/tactics.lisp => module-188.fasc
+;;; Compiling tanuki/tactics.lisp.
+;;; Compiling #<input stream tanuki/tactics.lisp 0x7f2d41da6580>.
+RECOMPILE tanuki/military.lisp => module-201.fasc
+;;; Compiling tanuki/military.lisp.
+;;; Compiling #<input stream tanuki/military.lisp 0x7f2d49f740b0>.
+RECOMPILE tanuki/ecosystem.lisp => module-205.fasc
+;;; Compiling tanuki/ecosystem.lisp.
+;;; Compiling #<input stream tanuki/ecosystem.lisp 0x7f2d41ce6f20>.
+RECOMPILE tanuki/game.lisp => module-217.fasc
+;;; Compiling tanuki/game.lisp.
+;;; Compiling #<input stream tanuki/game.lisp 0x7f2d42988630>.
+RECOMPILE tanuki/low-end.lisp => module-236.fasc
+;;; Compiling tanuki/low-end.lisp.
+;;; Compiling #<input stream tanuki/low-end.lisp 0x7f2d4301a8f0>.
+RECOMPILE tanuki/view.lisp => module-237.fasc
+;;; Compiling tanuki/view.lisp.
+;;; Compiling #<input stream tanuki/view.lisp 0x7f2d43f56bb0>.
+RECOMPILE tanuki/world-generator.lisp => module-251.fasc
+;;; Compiling tanuki/world-generator.lisp.
+;;; Compiling #<input stream tanuki/world-generator.lisp 0x7f2d42200160>.
+R32: 21 portable modules rebuilt and loaded successfully.

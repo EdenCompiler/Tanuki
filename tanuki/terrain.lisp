@@ -139,32 +139,83 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
                         (lerpf (site-height s) h (smoothstep (site-radius s) reach (sqrt (+ (* dx dx) (* dz dz))))))))
                 (if (and (> size 2500f0) (> r 660f0)) (lerpf base (continent-height x z) (smoothstep 660f0 780f0 r)) base) (gethash (cons (floor x width) (floor z width)) cells)))))))))
 
-(defun tile-terrain-mesh (mesh cells &optional (tile-cells 32))
-  "Copy indexed grid tiles with shared, exact boundary vertices. No cracks or changed terrain."
-  (let ((source (mesh-data-vertices mesh)) (stride (1+ cells)) (tiles nil))
+(defstruct r32-terrain-tile
+  cells x z width height min-x min-z max-x max-z indices)
+
+(defun r32-grid-tile-indices (w h)
+  (let* ((cols (1+ w))
+         (idx (make-array (* w h 6) :element-type '(unsigned-byte 32))) (o 0))
+    (dotimes (row h idx)
+      (dotimes (col w)
+        (let ((a (+ col (* row cols))))
+          (setf (aref idx o) a (aref idx (+ o 1)) (+ a cols)
+                (aref idx (+ o 2)) (1+ a) (aref idx (+ o 3)) (1+ a)
+                (aref idx (+ o 4)) (+ a cols) (aref idx (+ o 5)) (+ a cols 1))
+          (incf o 6))))))
+
+(defun r32-terrain-grid-layout (mesh cells &optional (tile-cells 32))
+  "Compact tile bounds and shared index templates; no render vertices copied.
+   The entire exact source terrain remains available for collision and seeds."
+  (let ((source (mesh-data-vertices mesh)) (stride (1+ cells))
+        (shared (make-hash-table :test #'equal)) (tiles nil))
     (loop for z from 0 below cells by tile-cells do
       (loop for x from 0 below cells by tile-cells
             for w = (min tile-cells (- cells x)) for h = (min tile-cells (- cells z))
-            do (let* ((cols (1+ w))
-                      (v (make-array (* cols (1+ h) +vertex-floats+) :element-type 'single-float))
-                      (idx (make-array (* w h 6) :element-type '(unsigned-byte 32)))
-                      (o 0) (key (list :terrain-tile cells x z)))
-                 (loop for row from 0 to h
-                       for start = (* +vertex-floats+ (+ x (* (+ z row) stride)))
-                       do (replace v source :start1 (* row cols +vertex-floats+) :start2 start
-                                   :end2 (+ start (* cols +vertex-floats+))))
-                 (dotimes (row h)
-                   (dotimes (col w)
-                     (let ((a (+ col (* row cols))))
-                       (dolist (ix (list a (+ a cols) (1+ a) (1+ a) (+ a cols) (+ a cols 1)))
-                         (setf (aref idx o) ix) (incf o)))))
-                 (push (batch-of key (make-mesh-data :key key :vertices v :indices idx) :terrain
-                                 (list (make-draw-inst))) tiles))))
+            for first = (* +vertex-floats+ (+ x (* z stride)))
+            for last = (* +vertex-floats+ (+ x w (* (+ z h) stride)))
+            for dim = (cons w h)
+            do (push (make-r32-terrain-tile :cells cells :x x :z z :width w :height h
+                       :min-x (aref source first) :min-z (aref source (+ first 2))
+                       :max-x (aref source last) :max-z (aref source (+ last 2))
+                       :indices (or (gethash dim shared)
+                                    (setf (gethash dim shared) (r32-grid-tile-indices w h))))
+                     tiles)))
     (nreverse tiles)))
 
+(defun r32-terrain-tile-payload (mesh tile &optional seed)
+  "Copy the exact vertex lanes, including normals, UV, colour, shared edges.
+   Index storage is read-only and identical for equal tile dimensions."
+  (let* ((cols (1+ (r32-terrain-tile-width tile)))
+         (rows (1+ (r32-terrain-tile-height tile)))
+         (cells (r32-terrain-tile-cells tile)) (stride (1+ cells))
+         (x (r32-terrain-tile-x tile)) (z (r32-terrain-tile-z tile))
+         (source (mesh-data-vertices mesh))
+         (v (make-array (* cols rows +vertex-floats+) :element-type 'single-float))
+         (key (list :terrain-tile cells x z)))
+    (dotimes (row rows)
+      (let ((start (* +vertex-floats+ (+ x (* (+ z row) stride)))))
+        (replace v source :start1 (* row cols +vertex-floats+) :start2 start
+                   :end2 (+ start (* cols +vertex-floats+)))))
+    (batch-of key (make-mesh-data :key (if seed (list key seed) key) :vertices v
+                                  :indices (r32-terrain-tile-indices tile))
+              :terrain (list (make-draw-inst)))))
+
+(defun r32-terrain-layout-distance (tile pos)
+  (let ((dx (max 0f0 (- (r32-terrain-tile-min-x tile) (v3-x pos))
+                    (- (v3-x pos) (r32-terrain-tile-max-x tile))))
+        (dz (max 0f0 (- (r32-terrain-tile-min-z tile) (v3-z pos))
+                    (- (v3-z pos) (r32-terrain-tile-max-z tile)))))
+    (sqrt (+ (* dx dx) (* dz dz)))))
+
+(defun tile-terrain-mesh (mesh cells &optional (tile-cells 32))
+  "Eager export/testing path; exact indexed tiles with shared edge vertices."
+  (mapcar (lambda (tile) (r32-terrain-tile-payload mesh tile))
+          (r32-terrain-grid-layout mesh cells tile-cells)))
+
+(defvar *r32-all-terrain-payloads* nil)
 (defun terrain-render-batches (terrain)
-  (or (terrain-render-tiles terrain)
-      (list (batch-of :terrain (terrain-mesh terrain) :terrain (list (make-draw-inst))))))
+  "Explicit all-tiles request, used by exporters and the opening cinematic.
+   Ordinary gameplay streams visible tiles using the compact layout."
+  (let ((tiles (terrain-render-tiles terrain)) (mesh (terrain-mesh terrain)))
+    (cond ((and tiles (r32-terrain-tile-p (first tiles)))
+           (if (eq mesh (car *r32-all-terrain-payloads*))
+               (cdr *r32-all-terrain-payloads*)
+               (let ((seed (and (consp (mesh-data-key mesh))
+                                (eq (first (mesh-data-key mesh)) :generated-land) (second (mesh-data-key mesh)))))
+                 (cdr (setf *r32-all-terrain-payloads*
+                            (cons mesh (mapcar (lambda (tile) (r32-terrain-tile-payload mesh tile seed)) tiles)))))))
+          (tiles tiles)
+          (t (list (batch-of :terrain mesh :terrain (list (make-draw-inst))))))))
 
 (defparameter +wayfarer-formations+
   ;; (x z type base crown). The two larger outer formations reuse exactly
@@ -428,7 +479,7 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
                        (max (+ (funcall surface x z) (roadbed-height-offset x z))
                             (or (ruin-floor-level-at x z) most-negative-single-float)))))
     (make-terrain :height-fn physics-fn :visual-height-fn surface :sites sites :regions regions :size (float size 1.0)
-                  :mesh mesh :render-tiles (tile-terrain-mesh mesh cells))))
+                  :mesh mesh :render-tiles (r32-terrain-grid-layout mesh cells))))
 
 (defun travel-crag-near-p (x z)
   (loop for (cx cz kind) in +wayfarer-formations+

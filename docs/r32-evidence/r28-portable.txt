@@ -1,0 +1,14 @@
+;;; Loading #P"toolchain/ecl/host/lib/ecl-26.5.5/asdf.fas"
+Road parity: 60000 comparisons, 0 differing floats, max absolute error 0.0e+0
+R27 roads: 1274.23 ms, 0.000 MB (SBCL counter), checksum 5240.6313
+R28 roads: 855.45 ms, 0.000 MB (SBCL counter), checksum 5240.6313
+Spatial parity: 3502 queries including negative, spill, large keys and exact boundaries.
+409600 immutable no-op updates: 2089.23 ms, 0.000 MB (SBCL counter), checksum 4096
+Persistent map and grouping invariants passed.
+64 emitters -> 29 ordered submissions (54.7% fewer draw calls)
+Failed to create /home/agent/.cache/mesa_shader_cache for shader cache (Read-only file system)---disabling.
+Failed to create /home/agent/.cache/mesa_shader_cache_db for shader cache (Read-only file system)---disabling.
+GLES OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1
+Renderer llvmpipe (LLVM 19.1.7, 256 bits)
+GPU/CPU fallback pixel parity: 0/691200 channel differences, max 0, mean 0.000000
+R28 ECL mobile portable checks passed.

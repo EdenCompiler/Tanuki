@@ -293,3 +293,46 @@
                      collect (loop for j below segments for a = (* +tau+ (/ j (float segments 1f0)))
                                    collect (v3 (+ cx (* rx (sin a))) y (+ cz (* rz (cos a))))))
                :caps t) key)))
+
+;;; Render-only skeletal metadata keeps the original baked CPU geometry
+;;; authoritative for support contacts, frustum bounds and CPU fallback.
+;;; Identity, not a public mesh name, identifies each registered source.
+(export-api render-skin-pose render-skin-pose-p render-skin-pose-source
+            render-skin-pose-palette render-skin-pose-blend render-skin-source render-skin-source-mesh render-skin-source-attributes
+            register-render-skin render-skin-for-mesh)
+
+(defstruct (render-skin-source (:constructor %render-skin-source))
+  mesh attributes)
+(defstruct (render-skin-pose (:constructor %render-skin-pose))
+  source palette (blend 1f0 :type single-float))
+(defvar *render-skin-poses* (make-hash-table :test #'eq))
+
+(defun render-skin-source (base binding)
+  "Pack four joint indices and four weights as vertex attributes. ES3's
+   minimum 256 vec4 vertex uniform slots allows our bounded 16-bone palette."
+  (when (and (<= 1 (skin-binding-bone-count binding) 16)
+             (= (* 4 (mesh-vertex-count base))
+                (length (skin-binding-indices binding))
+                (length (skin-binding-weights binding))))
+    (let* ((indices (skin-binding-indices binding)) (weights (skin-binding-weights binding))
+           (data (make-array (* 2 (length indices)) :element-type 'single-float)))
+      (dotimes (i (mesh-vertex-count base))
+        (dotimes (j 4)
+          (setf (aref data (+ (* i 8) j)) (float (aref indices (+ (* i 4) j)) 1f0)
+                (aref data (+ (* i 8) 4 j)) (aref weights (+ (* i 4) j)))))
+      (%render-skin-source :mesh base :attributes data))))
+
+(defun register-render-skin (baked source matrices &key (blend 1f0))
+  "Associate a CPU-posed reference mesh with a shared GPU rest asset.
+   Invalid or oversized rigs keep the baked path without changing simulation."
+  (when (and source (<= 1 (length matrices) 16)
+             (equalp (mesh-data-indices baked) (mesh-data-indices (render-skin-source-mesh source)))
+             (= (mesh-vertex-count baked) (mesh-vertex-count (render-skin-source-mesh source)))
+             (every (lambda (m) (> (mat4-handedness m) 1f-8)) matrices))
+    (let ((palette (make-array (* 32 (length matrices)) :element-type 'single-float)))
+      (loop for m across (coerce matrices 'vector) for offset from 0 by 32
+            do (replace palette m :start1 offset)
+               (replace palette (mat4-transpose (mat4-inverse m)) :start1 (+ offset 16)))
+      (setf (gethash baked *render-skin-poses*)
+            (%render-skin-pose :source source :palette palette :blend (clampf blend 0f0 1f0))))))
+(defun render-skin-for-mesh (mesh) (gethash mesh *render-skin-poses*))

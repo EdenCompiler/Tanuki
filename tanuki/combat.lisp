@@ -19,17 +19,40 @@
 
 (in-package :tanuki)
 
+(defvar *tactical-columns* nil)
+(defvar *tactical-allies* nil)
+
 ;;; --- Reading foes ----------------------------------------------------------------------------------------------------------
 
 (defun foe-phase (e) (entity-prop e :phase :idle))
 (defun phase-age (e time) (- time (entity-prop e :phase-at 0.0)))
 (defun entity-foe (registry e) (registry-foe registry (entity-kind e)))
+(defun combat-entities (registry world)
+  "Only registered enemies and projectile/pickup classes participate in combat.
+   Share the ordered selection within a frame, even if hero/flags change."
+  (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-combat-entities))
+      (r16-combat-entities registry world)
+      (if *world-query-cache*
+          (let* ((cache (or (gethash :combat-entities *world-query-cache*)
+                            (setf (gethash :combat-entities *world-query-cache*) (make-hash-table :test #'eq))))
+                 (map (world-entities world))
+                 (foes (registry-foes registry))
+                 (prior (gethash map cache)))
+            (if (and prior (eq (car prior) foes)) (cdr prior)
+                (let ((entities (world-of-kinds world (append '(:blob :moon-shot :drop :kakko) (pmap-keys foes)))))
+                  (setf (gethash map cache) (cons foes entities))
+                  entities)))
+          (world-of-kinds world (append '(:blob :moon-shot :drop :kakko) (pmap-keys (registry-foes registry)))))))
+
 (defun living-foes (registry world)
-  (remove-if-not (lambda (e) (and (entity-foe registry e) (foe-alive-p e))) (world-entity-list world)))
+  (remove-if-not (lambda (e) (and (entity-foe registry e) (foe-alive-p e))) (combat-entities registry world)))
 
 (defun entity-with-props (entity plist)
-  (fold (lambda (e kv) (entity-with-prop e (car kv) (cdr kv))) entity
-        (loop for (k v) on plist by #'cddr collect (cons k v))))
+  "Apply one immutable component patch, creating only one entity record."
+  (let ((before (entity-props entity)))
+    (let ((props before))
+      (loop for (k v) on plist by #'cddr do (setf props (pmap-put props k v)))
+      (if (eq props before) entity (entity-with entity :props props)))))
 
 (defun direction-to (from to)
   "(values ux uz distance yaw) from FROM toward TO on the ground plane."
@@ -431,10 +454,10 @@ collected on touch and fade after 40 seconds."
        (member (tactical-role registry e) '(:melee :ranged))
        (<= (xz-distance (entity-pos e) pp) (tactical-reach registry e))))
 
-(defun attack-permits (registry world pp)
-  "Two melee commitments and one ranged/support commitment. Waiters flank or
-   seek a better firing lane. Bosses and custom authored duels are independent."
-  (let* ((*tactical-allies* (living-foes registry world)) (time (world-clock world)))
+(defun attack-permits (registry world pp &optional (allies (living-foes registry world)))
+  "Two melee commitments and one ranged/support commitment. Keep the original
+   stable sorting/priority evaluation contract; avoid rebuilding the roster."
+  (let* ((*tactical-allies* (copy-list allies)) (*tactical-columns* nil) (time (world-clock world)))
     (loop for role in '(:melee :ranged) for budget in '(2 1)
           for foes = (remove-if-not (lambda (e) (eq (tactical-role registry e) role)) *tactical-allies*)
           for active = (count-if (lambda (e) (member (foe-phase e) '(:windup :strike))) foes)
@@ -454,22 +477,22 @@ collected on touch and fade after 40 seconds."
                         (foe-walk e def (/ wx n) (/ wz n) (* 0.68 (foe-speed def)) dt terrain colliders))))))
 
 (defvar *combat-observation* nil)
-(defvar *tactical-allies* nil)
 (defun combat-step (registry world pp time dt terrain colliders &key observation)
   "PURE: every foe, blob and pickup takes one step. Returns the new world."
-  (when (and (member :leaf-mobile-build *features*) (fboundp 'r16-combat-entities)
-             (null (r16-combat-entities registry world)))
-    (return-from combat-step world))
-  (let* ((*combat-observation* observation) (*tactical-allies* (living-foes registry world))
+  (let ((combatants (combat-entities registry world)))
+    (when (null combatants) (return-from combat-step world))
+    (let* ((*combat-observation* observation)
+           (*tactical-allies* (remove-if-not (lambda (e) (and (entity-foe registry e) (foe-alive-p e))) combatants))
+           (*tactical-columns* (when (>= (length *tactical-allies*) 8)
+                                (pack-entity-columns *tactical-allies*)))
          (*foe-arena-boundaries* (when (magic-balanced-p world)
                                   (loop for arena in (world-of-kind world :arena)
                                         when (eq (entity-prop arena :state) :active)
                                         collect (cons (entity-prop arena :encounter)
                                                       (list (v3-x (entity-pos arena)) (v3-z (entity-pos arena)) (entity-prop arena :radius 9.0))))))
-         (permits (attack-permits registry world pp))
+         (permits (attack-permits registry world pp *tactical-allies*))
          (effects (append (orphan-effects registry world time) (burn-effects registry world time)
-                         (loop for e in (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-combat-entities))
-                                         (r16-combat-entities registry world) (world-entity-list world))
+                         (loop for e in combatants
                        append (case (entity-kind e)
                                 (:blob (ai-annotate-blob-effects e (blob-effects e pp time dt colliders)))
                                 (:moon-shot (moon-shot-effects registry world e time dt terrain colliders))
@@ -479,7 +502,7 @@ collected on touch and fade after 40 seconds."
                                      (physics-foe-effects world e (entity-foe registry e)
                                       (ai-foe-step registry world e pp time dt terrain colliders permits)
                                       dt terrain colliders))))))))
-    (apply-effects registry world effects)))
+      (apply-effects registry world effects))))
 
 ;;; --- What the tanuki's blows do -----------------------------------------------------------------------------------
 

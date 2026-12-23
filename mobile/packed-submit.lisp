@@ -22,6 +22,26 @@
 (defun r19-submit-group (renderer batches &optional program uniform value-fn)
   "Conventional draws, packed in native memory. The non-native branch has
    exactly the previous uniform and draw behavior."
+  ;; Native packed commands have one scalar uniform only. Bone palettes are
+  ;; per-batch; preserve ordered runs of unaffected native commands and send
+  ;; skinned draws through the ordinary palette-aware renderer.
+  (when (and (skin-programs-available-p (renderer-programs renderer))
+             (some (lambda (b) (render-skin-for-mesh (batch-mesh b))) batches))
+    (let ((run nil))
+      (labels ((flush-run ()
+                 (when run
+                   (r19-submit-group renderer (nreverse run) program uniform value-fn)
+                   (setf run nil))))
+        (dolist (b batches)
+          (if (render-skin-for-mesh (batch-mesh b))
+              (progn
+                (flush-run)
+                (when uniform (set-uniform program uniform (funcall value-fn b)))
+                (draw-batch renderer b)
+                (incf *r19-submitted-draws*))
+              (push b run)))
+        (flush-run)))
+    (return-from r19-submit-group nil))
   (let ((pointers (r19-dispatch-available-p)))
     (if (not pointers)
         (dolist (b batches)

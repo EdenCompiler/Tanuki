@@ -14,7 +14,7 @@
 
 (defconstant +shadow-size+ 2048)
 
-(define-record gpu-mesh (vbo 0) (ebo 0) (index-count 0) (source nil))
+(define-record gpu-mesh (vbo 0) (ebo 0) (index-count 0) (source nil) (skin-buffer 0))
 (define-record gpu-batch (vao 0) (instance-buffer 0) (data nil) (index-count 0) (mesh-key nil) (mesh-vbo 0) (mesh-generation nil) (capacity 0))
 
 (define-record renderer (:export t)
@@ -62,6 +62,9 @@ scene work at larger windows, never stretches the scene's aspect ratio."
     (uniform sampler2d source)
     (defun main () void (setf frag-color (vec4 (.rgb (texture source v-uv)) 1.0)))))
 
+(defvar *direct-single-sample-output* t
+  "Alias offscreen LDR output and interface when no multisample resolve is needed.")
+
 (defun make-targets (renderer width height)
   (multiple-value-bind (sw sh) (profile-render-size (renderer-profile renderer) width height)
   (let* (         (half-w (max 1 (floor sw 2))) (half-h (max 1 (floor sh 2)))
@@ -70,9 +73,14 @@ scene work at larger windows, never stretches the scene's aspect ratio."
          (scene (make-scene-target sw sh (renderer-samples renderer)))
          (final (and (renderer-offscreen renderer)
                      (make-color-target width height :internal +rgba8+ :type +unsigned-byte+ :label "final")))
-         (interface (if (mobile-lite-p (renderer-profile renderer))
-                        (make-color-target width height :internal +rgba8+ :type +unsigned-byte+ :label "mobile interface")
-                        (make-interface-target width height (profile-ui-samples (renderer-profile renderer) width height)))))
+         (ui-samples (profile-ui-samples (renderer-profile renderer) width height))
+         (interface (cond
+                      ;; Composite and UI can share the final texture when
+                      ;; exactly one sample suffices. No extra pixel copy.
+                      ((and *direct-single-sample-output* final (= ui-samples 1)) final)
+                      ((mobile-lite-p (renderer-profile renderer))
+                       (make-color-target width height :internal +rgba8+ :type +unsigned-byte+ :label "mobile interface"))
+                      (t (make-interface-target width height ui-samples)))))
     (renderer-with renderer
       :width width :height height
       :scene scene
@@ -139,7 +147,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
       (unless (pmap-has programs (car entry))
         (setf programs (pmap-put programs (car entry) (link-program (cdr entry))))))
     (let ((full (make-targets
-                 (renderer-with menu :programs (attach-particle-accelerator programs)
+                 (renderer-with menu :programs (attach-skin-accelerator (attach-particle-accelerator programs))
                    :water-mesh (make-disc-mesh :water-disc 48)
                    :shadow (make-shadow-target (profile-shadow-size (renderer-profile menu))))
                  (renderer-width menu) (renderer-height menu))))
@@ -148,7 +156,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
 
 (defun make-gl-renderer (width height &key (profile :quality) (samples (profile-samples profile)) offscreen)
   "Create the full 3-D renderer. Mobile startup uses the menu renderer instead."
-  (let* ((renderer (make-renderer :programs (let ((p (attach-particle-accelerator (pmap-map-values #'link-program (all-shaders)))))
+  (let* ((renderer (make-renderer :programs (let ((p (attach-skin-accelerator (attach-particle-accelerator (pmap-map-values #'link-program (all-shaders))))))
                                               (if (mobile-lite-p profile)
                                                   (pmap-put p :present (link-program (present-shader))) p))
                                   :samples samples :profile profile :offscreen offscreen
@@ -179,7 +187,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
 
 ;;; --- Uploading meshes and batches (cached by key; re-uploaded only when the data object changes) ---------
 
-(defun upload-mesh (mesh)
+(defun upload-mesh (mesh &optional skin-source)
   (let ((vbo (gen-id #'gl-gen-buffers)) (ebo (gen-id #'gl-gen-buffers))
         (vertices (mesh-data-vertices mesh)) (indices (mesh-data-indices mesh)))
     (gl-bind-vertex-array 0)
@@ -187,7 +195,14 @@ scene work at larger windows, never stretches the scene's aspect ratio."
     (cffi:with-pointer-to-vector-data (p vertices) (gl-buffer-data +array-buffer+ (* 4 (length vertices)) p +static-draw+))
     (gl-bind-buffer +element-array-buffer+ ebo)
     (cffi:with-pointer-to-vector-data (p indices) (gl-buffer-data +element-array-buffer+ (* 4 (length indices)) p +static-draw+))
-    (make-gpu-mesh :vbo vbo :ebo ebo :index-count (length indices) :source mesh)))
+    (let ((skin-buffer 0))
+      (when skin-source
+        (let ((attributes (render-skin-source-attributes skin-source)))
+          (setf skin-buffer (gen-id #'gl-gen-buffers))
+          (gl-bind-buffer +array-buffer+ skin-buffer)
+          (cffi:with-pointer-to-vector-data (p attributes)
+            (gl-buffer-data +array-buffer+ (* 4 (length attributes)) p +static-draw+))))
+      (make-gpu-mesh :vbo vbo :ebo ebo :index-count (length indices) :source mesh :skin-buffer skin-buffer))))
 
 (defun stream-buffer (buffer data capacity)
   "Reuse allocation for shrinking/changing streams and grow geometrically.
@@ -206,6 +221,56 @@ Zero-length draws are valid; do not hand GL an empty-array pointer."
 (defun upload-instances (buffer data &optional (capacity 0))
   (stream-buffer buffer data capacity))
 
+(defvar *incremental-instance-upload* t
+  "Enable bounded dirty spans in persistent instance buffers. Disable to
+   compare the original complete-upload path.")
+
+(defun changed-instance-span (old data)
+  "Return the smallest changed contiguous float span in DATA, END exclusive.
+   Shrinking an unchanged prefix requires no upload; draw count controls size."
+  (declare (type (simple-array single-float (*)) old data))
+  (let* ((n (length data)) (shared (min n (length old)))
+         (start 0) (end n))
+    (declare (type fixnum n shared start end))
+    (loop while (and (< start shared) (= (aref old start) (aref data start)))
+          do (incf start))
+    (when (= start n) (return-from changed-instance-span (values 0 0)))
+    ;; Growing DATA necessarily changes the new tail. Otherwise unchanged
+    ;; suffix bytes retain their original positions in the persistent buffer.
+    (when (<= n shared)
+      (loop while (and (> end start)
+                       (= (aref old (1- end)) (aref data (1- end))))
+            do (decf end)))
+    (values start end)))
+
+(defun update-instance-stream (gpu data)
+  "Keep the same GPU allocation for a small dirty span, else retain the
+   original full upload (including GLES buffer renaming for large changes).
+   Returns capacity, bytes transferred and whether a partial upload was used.
+   The previous data object remains available until the caller commits DATA."
+  (let* ((old (gpu-batch-data gpu))
+         (capacity (gpu-batch-capacity gpu))
+         (buffer (gpu-batch-instance-buffer gpu))
+         (bytes (* 4 (length data))))
+    (cond ((eq old data) (values capacity 0 nil))
+          ((not *incremental-instance-upload*)
+           (if (equalp old data) (values capacity 0 nil)
+               (values (upload-instances buffer data capacity) bytes nil)))
+          (t (multiple-value-bind (start end) (changed-instance-span old data)
+               (let ((offset (* 4 start)) (dirty-bytes (* 4 (- end start))))
+                 (cond ((zerop dirty-bytes) (values capacity 0 nil))
+                       ;; Avoid a GL call solely to save a few dozen bytes.
+                       ;; For a predominantly changed buffer, use the
+                       ;; existing backend upload strategy instead.
+                       ((and (<= bytes capacity) (>= bytes 768)
+                             (<= (* 4 dirty-bytes) bytes))
+                        (gl-bind-buffer +array-buffer+ buffer)
+                        (cffi:with-pointer-to-vector-data (p data)
+                          (gl-buffer-sub-data +array-buffer+ offset dirty-bytes
+                                              (cffi:inc-pointer p offset)))
+                        (values capacity dirty-bytes t))
+                       (t (values (upload-instances buffer data capacity) bytes nil)))))))))
+
 (defun same-mesh-source-p (a b)
   (or (eq a b)
       (and a b (equalp (mesh-data-vertices a) (mesh-data-vertices b))
@@ -219,6 +284,11 @@ Zero-length draws are valid; do not hand GL an empty-array pointer."
     (loop for (index size offset) in '((0 3 0) (1 3 12) (2 2 24) (9 4 32))
           do (gl-enable-vertex-attrib-array index)
              (gl-vertex-attrib-pointer index size +gl-float+ 0 (* 4 +vertex-floats+) (cffi:make-pointer offset)))
+    (when (plusp (gpu-mesh-skin-buffer gpu-mesh))
+      (gl-bind-buffer +array-buffer+ (gpu-mesh-skin-buffer gpu-mesh))
+      (loop for (index offset) in '((10 0) (11 16))
+            do (gl-enable-vertex-attrib-array index)
+               (gl-vertex-attrib-pointer index 4 +gl-float+ 0 32 (cffi:make-pointer offset))))
     (let ((capacity (upload-instances instances data)))
     (loop for (index size offset) in '((3 4 0) (4 4 16) (5 4 32) (6 4 48) (7 4 64) (8 4 80))
           do (gl-enable-vertex-attrib-array index)
@@ -257,7 +327,7 @@ Zero-length draws are valid; do not hand GL an empty-array pointer."
                      (gethash spec *mobile-albedo-cache*))))
     (if cached (apply #'make-image-texture cached)
         (make-image-texture (texture-spec-width spec) (texture-spec-height spec)
-                            (render-texture-spec spec)))))
+                            (leaf::cached-render-texture-spec spec)))))
 (defun active-surface-textures (renderer surface)
   ;; Low-tier fragment shaders never sample normal or ORM maps.
   (let ((all (surface-textures surface)))
@@ -288,9 +358,13 @@ Zero-length draws are valid; do not hand GL an empty-array pointer."
 mesh changes (including LOD and live mod reload), never draw old indices."
   (let ((r (sync-textures renderer batches))
         (sources (make-hash-table :test #'equal)) (mesh-uploads 0)
-        (stream-uploads 0) (uploaded-bytes 0))
+        (stream-uploads 0) (partial-stream-uploads 0) (uploaded-bytes 0))
     (dolist (batch batches)
-      (let* ((mesh (batch-mesh batch)) (base (mesh-data-key mesh))
+      (let* ((pose (and (eq (batch-material batch) :toon) (skin-programs-available-p (renderer-programs r))
+                         (render-skin-for-mesh (batch-mesh batch))))
+             (skin-source (and pose (render-skin-pose-source pose)))
+             (mesh (if skin-source (render-skin-source-mesh skin-source) (batch-mesh batch)))
+             (base (if skin-source (list :skinned (mesh-data-key mesh)) (mesh-data-key mesh)))
              (seen (gethash base sources))
              ;; A frame may have two revisions of one public mesh key,
              ;; e.g. independently posed procedural models. Give variants a
@@ -302,29 +376,37 @@ mesh changes (including LOD and live mod reload), never draw old indices."
         (unless seen (setf (gethash base sources) mesh))
         (unless (and old (same-mesh-source-p (gpu-mesh-source old) mesh))
           (when old (free-gpu-mesh old))
-          (setf old (upload-mesh mesh)
+          (setf old (upload-mesh mesh skin-source)
                 r (renderer-with r :meshes (pmap-put (renderer-meshes r) mesh-key old)))
           (incf mesh-uploads)
-          (incf uploaded-bytes (* 4 (+ (length (mesh-data-vertices mesh)) (length (mesh-data-indices mesh))))))
+          (incf uploaded-bytes (* 4 (+ (length (mesh-data-vertices mesh)) (length (mesh-data-indices mesh))
+                                       (if skin-source (length (render-skin-source-attributes skin-source)) 0)))))
         (cond ((or (null existing) (not (equal (gpu-batch-mesh-key existing) mesh-key))
                    (not (eq (gpu-batch-mesh-generation existing) old)))
                (when existing (free-gpu-batch existing))
                (setf r (renderer-with r :batches (pmap-put (renderer-batches r) (batch-key batch)
                                                          (upload-batch old (batch-data batch) mesh-key))))
                (incf stream-uploads) (incf uploaded-bytes (* 4 (length (batch-data batch)))))
-              ((or (eq (gpu-batch-data existing) (batch-data batch)) (equalp (gpu-batch-data existing) (batch-data batch))) nil)
-              (t (let ((capacity (upload-instances (gpu-batch-instance-buffer existing) (batch-data batch) (gpu-batch-capacity existing))))
-                   (setf r (renderer-with r :batches (pmap-put (renderer-batches r) (batch-key batch)
-                         (gpu-batch-with existing :data (batch-data batch) :capacity capacity)))))
-                 (incf stream-uploads) (incf uploaded-bytes (* 4 (length (batch-data batch))))))))
-    (renderer-with r :stats (list :mesh-uploads mesh-uploads :stream-uploads stream-uploads :upload-bytes uploaded-bytes))))
+              ((eq (gpu-batch-data existing) (batch-data batch)) nil)
+              (t (multiple-value-bind (capacity transferred partial) (update-instance-stream existing (batch-data batch))
+                   (when (or (plusp transferred)
+                             (/= (length (gpu-batch-data existing)) (length (batch-data batch))))
+                     (setf r (renderer-with r :batches (pmap-put (renderer-batches r) (batch-key batch)
+                           (gpu-batch-with existing :data (batch-data batch) :capacity capacity)))))
+                   (when (plusp transferred) (incf stream-uploads))
+                   (when partial (incf partial-stream-uploads))
+                   (incf uploaded-bytes transferred))))))
+    (renderer-with r :stats (list :mesh-uploads mesh-uploads :stream-uploads stream-uploads
+                                  :partial-stream-uploads partial-stream-uploads :upload-bytes uploaded-bytes))))
 
 (defun free-gpu-batch (gpu)
   (delete-id #'gl-delete-vertex-arrays (gpu-batch-vao gpu))
   (delete-id #'gl-delete-buffers (gpu-batch-instance-buffer gpu)))
 (defun free-gpu-mesh (gpu)
   (delete-id #'gl-delete-buffers (gpu-mesh-vbo gpu))
-  (delete-id #'gl-delete-buffers (gpu-mesh-ebo gpu)))
+  (delete-id #'gl-delete-buffers (gpu-mesh-ebo gpu))
+  (when (plusp (gpu-mesh-skin-buffer gpu))
+    (delete-id #'gl-delete-buffers (gpu-mesh-skin-buffer gpu))))
 
 (defun trim-resources (r active)
   "Render-thread-owned residency: no GPU object used by this frame is
@@ -420,13 +502,14 @@ mesh changes (including LOD and live mod reload), never draw old indices."
          (width (target-width (renderer-scene renderer))) (height (target-height (renderer-scene renderer))))
     (multiple-value-bind (projection view) (camera-projection-view camera (/ (float width 1f0) height))
       (let* ((view-proj (mat4-mul projection view))
+             (inv-view-proj (mat4-inverse view-proj))
              (light-vp (compute-light-matrix atmosphere (camera-target camera) (target-width (renderer-shadow renderer))))
              (lights (nearest-lights frame (case (renderer-profile renderer) (:low-end 2) (:performance 4) (t 8)))) (zones (frame-zones frame)))
         (make-pass-context
-         :projection projection :view view :view-proj view-proj :inv-view-proj (mat4-inverse view-proj)
+         :projection projection :view view :view-proj view-proj :inv-view-proj inv-view-proj
          :light-view-proj light-vp :eye (camera-eye camera) :width width :height height
          :uniforms
-         (list :view-proj view-proj :inv-view-proj (mat4-inverse view-proj) :light-view-proj light-vp
+         (list :view-proj view-proj :inv-view-proj inv-view-proj :light-view-proj light-vp
                :camera-pos (camera-eye camera) :time (frame-time frame) :render-tier (profile-tier (renderer-profile renderer))
                :sun-dir (atmosphere-sun-dir atmosphere) :sun-color (rgb3 (atmosphere-sun-color atmosphere))
                :ambient-color (rgb3 (atmosphere-ambient atmosphere))
@@ -451,7 +534,13 @@ mesh changes (including LOD and live mod reload), never draw old indices."
   (let ((gpu (pmap-get (renderer-batches renderer) (batch-key batch))))
     (when (and gpu (plusp (batch-count batch)))
       (gl-bind-vertex-array (gpu-batch-vao gpu))
-      (gl-draw-elements-instanced +triangles+ (gpu-batch-index-count gpu) +unsigned-int+ (cffi:null-pointer) (batch-count batch)))))
+      (let ((pose (and (plusp (gpu-mesh-skin-buffer (gpu-batch-mesh-generation gpu)))
+                       (render-skin-for-mesh (batch-mesh batch)))))
+        (when pose
+          (set-uniforms *bound-leaf-program* :skin-active 1 :skin-blend (render-skin-pose-blend pose)
+                        :skin-palette (render-skin-pose-palette pose)))
+        (gl-draw-elements-instanced +triangles+ (gpu-batch-index-count gpu) +unsigned-int+ (cffi:null-pointer) (batch-count batch))
+        (when pose (set-uniforms *bound-leaf-program* :skin-active 0))))))
 
 (defun bind-surface (renderer program surface)
   "Hand SURFACE's numbers to the toon PROGRAM and bind its texture maps."
@@ -469,8 +558,32 @@ mesh changes (including LOD and live mod reload), never draw old indices."
 
 ;;; --- Pass 1: shadows ---------------------------------------------------------------------------------------------------
 
+(defvar *reuse-shadow-pass* t)
+(defvar *shadow-content-cache* (make-hash-table :test #'eq :weakness :key))
+(defvar *shadow-pass-reused* nil)
+
+(defun shadow-content-same-p (prior matrix batches)
+  "Exact source identity test for immutable shadow geometry. Includes order;
+   no animation or light change is hidden by an approximate pose comparison."
+  (and prior (equalp (car prior) matrix)
+       (loop for old in (cdr prior) for new in batches
+             always (and (eq (batch-mesh old) (batch-mesh new))
+                         (eq (batch-data old) (batch-data new))
+                         (= (batch-count old) (batch-count new))
+                         (eq (batch-material old) (batch-material new))))
+       (= (length (cdr prior)) (length batches))))
+
 (defun draw-shadow-pass (renderer pc batches)
-  (bind-target (renderer-shadow renderer))
+  (let* ((target (renderer-shadow renderer))
+         (matrix (pass-context-light-view-proj pc)))
+    (setf *shadow-pass-reused*
+          (and *reuse-shadow-pass*
+               (shadow-content-same-p (gethash target *shadow-content-cache*) matrix batches)))
+    (when *shadow-pass-reused* (return-from draw-shadow-pass nil))
+    ;; Reset validity before issuing commands. A failed draw cannot leave a
+    ;; cache record promising an intact shadow target on the next render.
+    (remhash target *shadow-content-cache*)
+    (bind-target target)
   (gl-enable +depth-test+) (gl-depth-mask 1) (gl-clear +depth-buffer-bit+)
   (gl-enable +cull-face+) (gl-cull-face +back+)
   (gl-enable +polygon-offset-fill+) (gl-polygon-offset 2f0 4f0)
@@ -478,7 +591,9 @@ mesh changes (including LOD and live mod reload), never draw old indices."
     (set-uniforms program :view-proj (pass-context-light-view-proj pc))
     (dolist (batch batches)
       (when (member (batch-material batch) '(:toon :terrain)) (draw-batch renderer batch))))
-  (gl-disable +polygon-offset-fill+))
+    (gl-disable +polygon-offset-fill+)
+    (when *reuse-shadow-pass*
+      (setf (gethash target *shadow-content-cache*) (cons matrix batches)))))
 
 ;;; --- Pass 2: the scene ------------------------------------------------------------------------------------------------------
 
@@ -738,7 +853,9 @@ tessellation and buffer uploads; changing pages reuse reserved storage."
    incompatible with a framebuffer blit. Desktop retains its normal resolve."
   (let ((w (renderer-width renderer)) (h (renderer-height renderer))
         (present (pmap-get (renderer-programs renderer) :present)))
-    (cond ((and present (plusp (target-texture (renderer-interface renderer))))
+    (cond ((= (target-fbo (renderer-interface renderer)) (renderer-final-fbo renderer))
+           nil) ; output already complete; never sample a texture attached for drawing
+          ((and present (plusp (target-texture (renderer-interface renderer))))
            (gl-bind-framebuffer +framebuffer+ (renderer-final-fbo renderer))
            (gl-viewport 0 0 w h)
            (gl-disable +depth-test+) (gl-disable +cull-face+) (gl-disable +blend+)
@@ -822,5 +939,6 @@ tessellation and buffer uploads; changing pages reuse reserved storage."
               :visible-instances (loop for b in scene sum (batch-count b))
               :cpu-submit-ms (ms started finished)
               :cpu-visibility-ms (ms started selected) :cpu-residency-ms (ms selected resident)
+              :shadow-pass-reused *shadow-pass-reused*
               :cpu-shadow-ms (ms resident shadow-end) :cpu-scene-ms (ms shadow-end scene-end)
               :cpu-post-ms (ms scene-end post-end) :cpu-ui-ms (ms post-end finished)))))))

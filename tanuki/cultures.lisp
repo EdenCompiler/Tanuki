@@ -1,18 +1,53 @@
 ;;;; cultures.lisp — procedural body rigs and culture-specific architecture.
 (in-package :tanuki)
 
+;;; Crowd gait cache is immutable and bounded: background view lanes can
+;;; publish independently without modifying another lane's records. Near,
+;;; talking and gesturing characters retain their exact individual gait.
+(defvar *resident-gait-sharing* t)
+(defvar *distant-resident-gait* nil)
+(defvar *resident-gait-cache* (pmap-empty))
+(defun resident-gait-sample (clock moving appearance activity)
+  (let* ((distance (getf appearance :walk-distance (* clock 1.4)))
+         (phase (* +tau+ (/ distance 1.35)))
+         (share (and *resident-gait-sharing*
+                     (not (member activity '(:speaking :listening :social :work)))
+                     (or (zerop moving) *distant-resident-gait*)))
+         ;; Remote characters retain 96 independent locomotion phases.
+         ;; Idle legs are identical regardless of distance accumulated.
+         (gait (if share
+                   (if (zerop moving) 0f0
+                       (* (/ +tau+ 96f0) (mod (round (* (/ phase +tau+) 96f0)) 96)))
+                   phase))
+         (step (* moving (sin gait)))
+         (bob (+ (* .032 moving (abs (sin gait))) (secondary-wave clock .009 2.0)))
+         (key (and share (list moving gait bob)))
+         (cached (and key (pmap-get *resident-gait-cache* key))))
+    (or cached
+        (let* ((foot-l (stride-target (/ gait +tau+) .62 .24 .105 moving))
+               (foot-r (stride-target (+ (/ gait +tau+) .5) .62 .24 .105 moving))
+               (hip-l (v3 .13 (+ .83 bob) 0)) (hip-r (v3 -.13 (+ .83 bob) 0))
+               (target-l (v3 .13 (+ .10 (v3-y foot-l)) (v3-z foot-l)))
+               (target-r (v3 -.13 (+ .10 (v3-y foot-r)) (v3-z foot-r)))
+               ;; Solve each leg exactly once; both values belong to the
+               ;; same solve, so a clamped ankle and its knee never diverge.
+               (pose (multiple-value-bind (knee-l ankle-l)
+                         (solve-two-bone-ik hip-l target-l (v3 .13 .44 .8) .40 .40)
+                       (multiple-value-bind (knee-r ankle-r)
+                           (solve-two-bone-ik hip-r target-r (v3 -.13 .44 .8) .40 .40)
+                         (vector step bob hip-l hip-r knee-l knee-r ankle-l ankle-r)))))
+          (when key
+            (setf *resident-gait-cache*
+                  (pmap-put (if (< (pmap-count *resident-gait-cache*) 192)
+                                *resident-gait-cache* (pmap-empty)) key pose)))
+          pose))))
+
 (define-model frontier-human-rig (clock moving theme role appearance activity)
-  (:let ((gait (* +tau+ (/ (getf appearance :walk-distance (* clock 1.4)) 1.35)))
-         (step (* moving (sin gait))) (bob (+ (* .032 moving (abs (sin gait))) (secondary-wave clock .009 2.0)))
-         (foot-l (stride-target (/ gait +tau+) .62 .24 .105 moving))
-         (foot-r (stride-target (+ (/ gait +tau+) .5) .62 .24 .105 moving))
-         (hip-l (v3 .13 (+ .83 bob) 0)) (hip-r (v3 -.13 (+ .83 bob) 0))
-         (ankle-l (v3 .13 (+ .10 (v3-y foot-l)) (v3-z foot-l)))
-         (ankle-r (v3 -.13 (+ .10 (v3-y foot-r)) (v3-z foot-r)))
-         (knee-l (solve-two-bone-ik hip-l ankle-l (v3 .13 .44 .8) .40 .40))
-         (knee-r (solve-two-bone-ik hip-r ankle-r (v3 -.13 .44 .8) .40 .40))
-         (ankle-l (nth-value 1 (solve-two-bone-ik hip-l ankle-l (v3 .13 .44 .8) .40 .40)))
-         (ankle-r (nth-value 1 (solve-two-bone-ik hip-r ankle-r (v3 -.13 .44 .8) .40 .40)))
+  (:let ((gait-pose (resident-gait-sample clock moving appearance activity))
+         (step (aref gait-pose 0)) (bob (aref gait-pose 1))
+         (hip-l (aref gait-pose 2)) (hip-r (aref gait-pose 3))
+         (knee-l (aref gait-pose 4)) (knee-r (aref gait-pose 5))
+         (ankle-l (aref gait-pose 6)) (ankle-r (aref gait-pose 7))
          (speech (if (eq activity :speaking) 1.0 0.0))
          (listen (if (member activity '(:listening :social)) 1.0 0.0))
          (gesture (* speech (+ .35 (* .25 (sin (* clock 3.9))))))

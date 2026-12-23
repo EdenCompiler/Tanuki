@@ -48,7 +48,11 @@ mandala is open, and with :talk when the tanuki is talking to it."
     (when model
       (if (and cached (eq (first cached) model) (eq (second cached) (game-terrain g)))
           (copy-list (third cached))
-          (let ((parts (funcall model
+          (let* ((*distant-resident-gait*
+                   (and stock (eq kind :frontier-folk)
+                        (eq (game-mode g) :explore)
+                        (> (xz-distance (entity-pos e) (player-pos (game-player g))) 18f0)))
+                 (parts (funcall model
                                 (if (and stock (member kind '(:lantern :stone :plinth :sprout :wisp :pool
                                     :fragment :withered :accord-lantern :ocean-landing :frontier-house
                                     :frontier-stall :village-gate :village-garden :village-hall :village-well
@@ -1131,7 +1135,7 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
                 :batches (append (visible-generated-terrain terrain (player-pos (game-player g))
                                                                (if (member :leaf-mobile-build *features*) 380f0 555f0))
                                  (civic-scenery-batches g
-                                   (generated-scenery terrain (visible-scenery-batches (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g)))))
+                                   (r32-visible-generated-scenery terrain (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g))))
                                  (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g)))
                                  (entity-batches g)
                                  (railway-train-batches g)

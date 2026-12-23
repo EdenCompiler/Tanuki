@@ -156,18 +156,57 @@
       (incf (.z r) (* sway height (cos (+ (* time 1.3) (* (.x wp) 0.4))) 0.08))
       (return r))))
 
+;;; The identity chunk is also the literal marker used to generate optional
+;;; skinned variants, keeping all fragment stages identical across both paths.
+(define-glsl-chunk skinning-identity
+  (defun skin-position ((vec3 p)) vec3 (return p))
+  (defun skin-normal ((vec3 n)) vec3 (return n)))
+(define-glsl-chunk skinning-active
+  (in 10 vec4 a-bone-joints) (in 11 vec4 a-bone-weights)
+  (uniform int skin-active) (uniform float skin-blend) (uniform vec4 skin-palette 128)
+  (defun skin-vector ((vec3 v) (int normal-offset) (float homogeneous)) vec3
+    (let ((vec3 result (vec3 0.0)))
+      (for (i 0 4)
+        (when (> (aref a-bone-weights i) 0.0)
+          (let ((int base (+ (* 8 (int (aref a-bone-joints i))) normal-offset)))
+            (let ((mat4 joint (mat4 (aref skin-palette base)
+                                    (aref skin-palette (+ base 1))
+                                    (aref skin-palette (+ base 2))
+                                    (aref skin-palette (+ base 3)))))
+              (incf result (* (aref a-bone-weights i) (.xyz (* joint (vec4 v homogeneous)))))))))
+      (return result)))
+  (defun skin-position ((vec3 p)) vec3
+    (return (if (== skin-active 0) p
+                (+ p (* skin-blend (- (skin-vector p 0 1.0) p))))))
+  (defun skin-normal ((vec3 n)) vec3
+    (return (if (== skin-active 0) n
+                (normalize (+ n (* skin-blend (- (normalize (skin-vector n 4 0.0)) n))))))))
+
+(defun skinning-shader-spec (spec)
+  "Substitute a generated vertex chunk; no duplicated material/lighting code."
+  (let* ((identity (glsl-program-source '((include skinning-identity))))
+         (active (glsl-program-source '((include skinning-active))))
+         (identity (subseq identity (1+ (position #\Newline identity))))
+         (active (subseq active (1+ (position #\Newline active))))
+         (source (shader-spec-vertex spec))
+         (offset (search identity source)))
+    (when offset
+      (shader-spec-with spec :vertex
+        (concatenate 'string (subseq source 0 offset) active
+                     (subseq source (+ offset (length identity))))))))
+
 (define-glsl-chunk instanced-vertex
-  (include instanced-inputs sway-chunk)
+  (include instanced-inputs sway-chunk skinning-identity)
   (uniform mat4 view-proj)
   (out vec3 v-world) (out vec3 v-normal) (out vec4 v-color) (out vec4 v-params) (out vec2 v-uv) (out vec3 v-local) (out vec3 v-mapnormal)
   (defun main () void
-    (let ((mat4 model (mat4 a-m0 a-m1 a-m2 a-m3)))
-      (let ((vec4 wp (apply-sway (* model (vec4 a-pos 1.0)) (.y a-pos) (.z a-params))))
+    (let ((mat4 model (mat4 a-m0 a-m1 a-m2 a-m3)) (vec3 pos (skin-position a-pos)) (vec3 normal (skin-normal a-normal)))
+      (let ((vec4 wp (apply-sway (* model (vec4 pos 1.0)) (.y pos) (.z a-params))))
         (let ((vec3 dims (max (vec3 .0001) (vec3 (length (.xyz a-m0)) (length (.xyz a-m1)) (length (.xyz a-m2))))))
-          (setf v-local (* a-pos dims))
-          (setf v-mapnormal (normalize (/ a-normal dims))))
+          (setf v-local (* pos dims))
+          (setf v-mapnormal (normalize (/ normal dims))))
         (setf v-world (.xyz wp))
-        (setf v-normal (normalize (* (transpose (inverse (mat3 model))) a-normal)))
+        (setf v-normal (normalize (* (transpose (inverse (mat3 model))) normal)))
         (setf v-color (* a-color a-vcolor))
         (setf v-params a-params)
         (setf v-uv a-uv)
@@ -369,9 +408,9 @@
             (setf gl-position (* view-proj (vec4 v-world 1.0)))))))))
 
 (define-shader shadow-shader
-  (:vertex (include instanced-inputs) (uniform mat4 view-proj)
+  (:vertex (include instanced-inputs skinning-identity) (uniform mat4 view-proj)
            (defun main () void
-             (setf gl-position (* view-proj (* (mat4 a-m0 a-m1 a-m2 a-m3) (vec4 a-pos 1.0))))))
+             (setf gl-position (* view-proj (* (mat4 a-m0 a-m1 a-m2 a-m3) (vec4 (skin-position a-pos) 1.0))))))
   (:fragment (defun main () void)))
 
 (define-shader toon-shader
@@ -425,13 +464,13 @@
 
 (define-shader outline-shader
   (:vertex
-   (include instanced-inputs sway-chunk)
+   (include instanced-inputs sway-chunk skinning-identity)
    (uniform mat4 view-proj) (uniform vec2 viewport) (uniform float outline-px)
    (out vec3 v-world)
    (defun main () void
-     (let ((mat4 model (mat4 a-m0 a-m1 a-m2 a-m3)))
-       (let ((vec4 wp (apply-sway (* model (vec4 a-pos 1.0)) (.y a-pos) (.z a-params)))
-             (vec3 nw (normalize (* (transpose (inverse (mat3 model))) a-normal))))
+     (let ((mat4 model (mat4 a-m0 a-m1 a-m2 a-m3)) (vec3 pos (skin-position a-pos)) (vec3 normal (skin-normal a-normal)))
+       (let ((vec4 wp (apply-sway (* model (vec4 pos 1.0)) (.y pos) (.z a-params)))
+             (vec3 nw (normalize (* (transpose (inverse (mat3 model))) normal))))
          (let ((vec4 cp (* view-proj wp)) (vec4 cn (* view-proj (vec4 nw 0.0))))
            (let ((vec2 dir (normalize (+ (.xy cn) 0.00001))))
              (incf (.xy cp) (* dir (/ (* outline-px 2.0) viewport) (.w cp)))

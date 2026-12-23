@@ -1,0 +1,27 @@
+;;; Loading #P"toolchain/ecl/host/lib/ecl-26.5.5/asdf.fas"
+Failed to create /home/agent/.cache/mesa_shader_cache for shader cache (Read-only file system)---disabling.
+Failed to create /home/agent/.cache/mesa_shader_cache_db for shader cache (Read-only file system)---disabling.
+GLES renderer: llvmpipe (LLVM 19.1.7, 256 bits)
+Touch frame 0: (:MESH-UPLOADS 72 :STREAM-UPLOADS 125 :PARTIAL-STREAM-UPLOADS 0
+                :UPLOAD-BYTES 1276840 :SCENE-BATCHES 125 :SHADOW-BATCHES 0
+                :CULLED-OPAQUE 81 :SCENE-TRIANGLES 131442 :SHADOW-TRIANGLES 0
+                :RESIDENT-MESHES 72 :RESIDENT-BATCHES 125 :VISIBLE-INSTANCES
+                600 :CPU-SUBMIT-MS 1505.536 :CPU-VISIBILITY-MS 391.413
+                :CPU-RESIDENCY-MS 24.177 :CPU-SHADOW-MS 0.001 :CPU-SCENE-MS
+                962.254 :CPU-POST-MS 56.884 :CPU-UI-MS 70.807)
+Touch frame 15: (:MESH-UPLOADS 1 :STREAM-UPLOADS 36 :PARTIAL-STREAM-UPLOADS 1
+                 :UPLOAD-BYTES 36532 :SCENE-BATCHES 120 :SHADOW-BATCHES 0
+                 :CULLED-OPAQUE 93 :SCENE-TRIANGLES 127986 :SHADOW-TRIANGLES 0
+                 :RESIDENT-MESHES 76 :RESIDENT-BATCHES 131 :VISIBLE-INSTANCES
+                 619 :CPU-SUBMIT-MS 23.769 :CPU-VISIBILITY-MS 2.912
+                 :CPU-RESIDENCY-MS 2.849 :CPU-SHADOW-MS 0.001 :CPU-SCENE-MS
+                 14.591 :CPU-POST-MS 3.018 :CPU-UI-MS 0.398)
+Touch frame 31: (:MESH-UPLOADS 0 :STREAM-UPLOADS 29 :PARTIAL-STREAM-UPLOADS 1
+                 :UPLOAD-BYTES 9412 :SCENE-BATCHES 115 :SHADOW-BATCHES 0
+                 :CULLED-OPAQUE 107 :SCENE-TRIANGLES 120276 :SHADOW-TRIANGLES 0
+                 :RESIDENT-MESHES 77 :RESIDENT-BATCHES 140 :VISIBLE-INSTANCES
+                 501 :CPU-SUBMIT-MS 21.56 :CPU-VISIBILITY-MS 2.86
+                 :CPU-RESIDENCY-MS 2.51 :CPU-SHADOW-MS 0.0 :CPU-SCENE-MS 14.479
+                 :CPU-POST-MS 1.298 :CPU-UI-MS 0.413)
+PASS touch input, original gameplay, 32 GLES mobile frames with no GL errors.
+PASS actual magic editor opens through the mobile touch interface.

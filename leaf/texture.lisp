@@ -172,6 +172,43 @@ STRENGTH 1 is a gentle relief; 3 is a deep one."
               (bake w h (lambda (u v) (values (funcall o u v) (funcall r u v) (funcall m u v) 1f0))))))))
 
 
+;;; CPU bytecode asset output is exact; a bounded cache survives a GL
+;;; context recreation without retaining any GL object. Separate spec objects
+;;; never share pixels merely because their textual keys happen to match.
+(defvar *compiled-texture-cache* (make-hash-table :test #'eq))
+(defvar *compiled-texture-order* nil)
+(defvar *compiled-texture-bytes* 0)
+(defvar *compiled-texture-hits* 0)
+(defvar *compiled-texture-budget* (if (member :leaf-mobile-build *features*) (* 4 1024 1024) (* 16 1024 1024)))
+
+(defun clear-compiled-texture-cache ()
+  (clrhash *compiled-texture-cache*)
+  (setf *compiled-texture-order* nil *compiled-texture-bytes* 0 *compiled-texture-hits* 0))
+
+(defun cached-render-texture-spec (spec)
+  "Renderer-owned immutable pixel payload cache. Direct public render-texture-spec
+   calls still evaluate their recipe and return a fresh writable vector."
+  (if (uiop:getenv "LEAF_DISABLE_ASSET_CACHE")
+      (render-texture-spec spec)
+      (or (let ((pixels (gethash spec *compiled-texture-cache*)))
+            (when pixels
+              (incf *compiled-texture-hits*)
+              (setf *compiled-texture-order* (cons spec (remove spec *compiled-texture-order* :test #'eq)))
+              pixels))
+          (let* ((pixels (render-texture-spec spec)) (n (length pixels)))
+            (when (<= n *compiled-texture-budget*)
+              (loop while (and *compiled-texture-order*
+                               (> (+ *compiled-texture-bytes* n) *compiled-texture-budget*))
+                    for victim = (car (last *compiled-texture-order*))
+                    do (decf *compiled-texture-bytes* (length (gethash victim *compiled-texture-cache*)))
+                       (remhash victim *compiled-texture-cache*)
+                       (setf *compiled-texture-order* (butlast *compiled-texture-order*)))
+              (setf (gethash spec *compiled-texture-cache*) pixels)
+              (push spec *compiled-texture-order*)
+              (incf *compiled-texture-bytes* n))
+            pixels))))
+
+
 (export-api field-antialias)
 (defun field-antialias (field texel-width &optional (samples 4))
   "Box-filter a scalar procedural field over one texel using a small

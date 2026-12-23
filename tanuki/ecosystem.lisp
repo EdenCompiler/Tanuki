@@ -28,9 +28,7 @@
   ;; Only the declared wildlife kinds can match. The indexed group retains
   ;; the original entity-id ordering and still applies the sapience filter.
   (remove-if-not #'eco-wild-p
-    (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-entities-of-kinds))
-        (r16-entities-of-kinds w (mapcar #'first +eco-species+))
-        (world-entity-list w))))
+    (world-of-kinds w (mapcar #'first +eco-species+))))
 (defun eco-habitats (w) (world-flag w :eco-habitats))
 (defun eco-habitat (w id) (cdr (assoc id (eco-habitats w))))
 (defun eco-habitat-center (h) (v3 (getf h :x) 0 (getf h :z)))
@@ -370,14 +368,14 @@
     (loop for q in candidates for ordinal fixnum from 0
           for p = (entity-pos q)
           do (push (cons ordinal q)
-                   (gethash (cons (floor (v3-x p) 38f0) (floor (v3-z p) 38f0)) grid)))
+                   (gethash (leaf::spatial-cell-key (floor (v3-x p) 38f0) (floor (v3-z p) 38f0)) grid)))
     grid))
 
 (defun eco-near-candidates (grid w e)
   (let* ((p (entity-pos e)) (x (v3-x p)) (z (v3-z p)) (matches nil))
     (loop for i from (floor (- x 38f0) 38f0) to (floor (+ x 38f0) 38f0) do
       (loop for j from (floor (- z 38f0) 38f0) to (floor (+ z 38f0) 38f0) do
-        (dolist (entry (gethash (cons i j) grid))
+        (dolist (entry (gethash (leaf::spatial-cell-key i j) grid))
           ;; Original predicate used the snapshot location, then fetched the
           ;; latest entity value. Keep precisely that distinction.
           (when (< (xz-distance (entity-pos (cdr entry)) p) 38f0)
@@ -392,8 +390,11 @@
       (let* ((e (world-entity w (entity-id snapshot)))
              (distance (if e (xz-distance pp (entity-pos e)) 1e6))
              (near (and (not accelerated) e (< distance 82f0)))
-             (cadence (if (and (member :leaf-mobile-build *features*) near (> distance 18f0))
-                          (if (< distance 40f0) .12f0 .25f0) dt))
+             (cadence (if (and near (not (member (entity-prop e :eco-state) '(:hunt :hunt-player :flee :flank))))
+                          (if (member :leaf-mobile-build *features*)
+                              (world-motion-cadence distance dt 18f0 40f0 .12f0 .25f0)
+                              (world-motion-cadence distance dt 40f0 60f0 .08f0 .12f0))
+                          dt))
              (elapsed (if e (- now (entity-prop e :wild-last (- now 1f0))) 0f0)))
         (when (and e (or accelerated (and near (or (= cadence dt) (>= elapsed cadence)))
                          (> elapsed (+ .9f0 (* .17f0 (mod (entity-id e) 5))))))

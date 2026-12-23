@@ -1,0 +1,38 @@
+;;; Loading #P"toolchain/ecl/host/lib/ecl-26.5.5/asdf.fas"
+NATIVE COMPILING math
+;;;
+;;; Compiling .qa/native-objects/math.lisp for target aarch64-unknown-linux-android.
+;;; OPTIMIZE levels: Safety=0, Space=0, Speed=3, Debug=0
+;;;
+;;; Finished compiling .qa/native-objects/math.lisp.
+;;;
+NATIVE COMPILING models
+;;;
+;;; Compiling .qa/native-objects/models.lisp for target aarch64-unknown-linux-android.
+;;; OPTIMIZE levels: Safety=0, Space=0, Speed=3, Debug=0
+;;;
+;;; Finished compiling .qa/native-objects/models.lisp.
+;;;
+NATIVE COMPILING scene
+;;;
+;;; Compiling .qa/native-objects/scene.lisp for target aarch64-unknown-linux-android.
+;;; OPTIMIZE levels: Safety=0, Space=0, Speed=3, Debug=0
+;;;
+;;; Style warning:
+;;;   in file scene.lisp, position 54359
+;;;   at (DEFUN ENTITY-BATCHES ...)
+;;;   ! Variable *R14-CAMERA* was undefined. Compiler assumes it is a global.
+;;; Style warning:
+;;;   in file scene.lisp, position 54359
+;;;   at (DEFUN ENTITY-BATCHES ...)
+;;;   ! Variable *R15-VIEW-ENTITIES* was undefined. Compiler assumes it is a global.
+;;; Finished compiling .qa/native-objects/scene.lisp.
+;;;
+NATIVE COMPILING sim
+;;;
+;;; Compiling .qa/native-objects/sim.lisp for target aarch64-unknown-linux-android.
+;;; OPTIMIZE levels: Safety=0, Space=0, Speed=3, Debug=0
+;;;
+;;; Finished compiling .qa/native-objects/sim.lisp.
+;;;
+NATIVE HOT CODE READY

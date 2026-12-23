@@ -48,30 +48,38 @@ returns effects, can make them."
   (kills 0 :type fixnum))
 
 (defun entity-prop (entity key &optional default) (values (pmap-get (entity-props entity) key default)))
-(defun entity-with-prop (entity key value) (entity-with entity :props (pmap-put (entity-props entity) key value)))
+(defun entity-with-prop (entity key value)
+  (let* ((before (entity-props entity)) (after (pmap-put before key value)))
+    (if (eq before after) entity (entity-with entity :props after))))
 (defun entity-ref (entity) (make-ref :id (entity-id entity)))
 
 ;;; --- Queries (all pure) ---------------------------------------------------------------------------------
 
 (defun world-entity (world id) (values (pmap-get (world-entities world) id)))
 (defvar *world-query-cache* nil)
+(defun world-sorted-entities (world)
+  "Private read-only list: internal queries do not copy the immutable index."
+  (if (and (member :leaf-mobile-build *features*) (fboundp 'r16-world-sorted-entities))
+      (r16-world-sorted-entities world)
+      (let ((entities (world-entities world)))
+        (if *world-query-cache*
+            (or (gethash entities *world-query-cache*)
+                (setf (gethash entities *world-query-cache*)
+                      (sort (pmap-values entities) #'< :key #'entity-id)))
+            (sort (pmap-values entities) #'< :key #'entity-id)))))
 (defun world-entity-list (world)
-  (let ((entities (world-entities world)))
-    (if *world-query-cache*
-        (copy-list (or (gethash entities *world-query-cache*)
-                       (setf (gethash entities *world-query-cache*)
-                             (sort (pmap-values entities) #'< :key #'entity-id))))
-        (sort (pmap-values entities) #'< :key #'entity-id))))
+  (if *world-query-cache* (copy-list (world-sorted-entities world))
+      (sort (pmap-values (world-entities world)) #'< :key #'entity-id)))
 (defun world-of-kind (world kind)
   "Exact stable ID order, with one partition per immutable frame snapshot."
   (if (null *world-query-cache*)
-      (remove-if-not (lambda (e) (eq (entity-kind e) kind)) (world-entity-list world))
+      (remove-if-not (lambda (e) (eq (entity-kind e) kind)) (world-sorted-entities world))
       (let* ((map (world-entities world))
              (tables (or (gethash :kind-tables *world-query-cache*)
                          (setf (gethash :kind-tables *world-query-cache*) (make-hash-table :test #'eq))))
              (table (or (gethash map tables)
                         (let ((index (make-hash-table :test #'eq)))
-                          (dolist (e (world-entity-list world)) (push e (gethash (entity-kind e) index)))
+                          (dolist (e (world-sorted-entities world)) (push e (gethash (entity-kind e) index)))
                           (maphash (lambda (k items) (setf (gethash k index) (nreverse items))) index)
                           (setf (gethash map tables) index)))))
         (copy-list (gethash kind table)))))
@@ -100,26 +108,169 @@ returns effects, can make them."
         ((listp kind) (format nil "~{~(~A~)~^ or ~}" kind))
         (t (string-downcase (symbol-name kind)))))
 
+;;; --- Dense, immutable ECS read model -------------------------------------------------------------
+;;; The authoritative entity PMAP is retained for mods, snapshots, saves and
+;;; rewind. The transient ECS view projects positions into structure-of-arrays,
+;;; keyed by immutable map identity. No entity objects are mutated. Queries
+;;; never scan boxed vectors or allocate a list of every entity in the world.
+(defstruct (entity-columns (:constructor %make-entity-columns (entities ids xs ys zs)))
+  (entities #() :type simple-vector :read-only t)
+  (ids (make-array 0 :element-type 'fixnum) :type (simple-array fixnum (*)) :read-only t)
+  (xs (make-array 0 :element-type 'single-float) :type (simple-array single-float (*)) :read-only t)
+  (ys (make-array 0 :element-type 'single-float) :type (simple-array single-float (*)) :read-only t)
+  (zs (make-array 0 :element-type 'single-float) :type (simple-array single-float (*)) :read-only t))
+
+(defun world-of-kinds (world kinds)
+  "Return matching entities in stable ID order, not a shared list."
+  (cond ((null kinds) nil)
+        ((null (cdr kinds)) (world-of-kind world (car kinds)))
+        ((and (member :leaf-mobile-build *features*) (fboundp 'r16-entities-of-kinds))
+         (r16-entities-of-kinds world (remove-duplicates kinds :test #'eq)))
+        (*world-query-cache*
+         (sort (loop for kind in (remove-duplicates kinds :test #'eq)
+                     nconc (world-of-kind world kind)) #'< :key #'entity-id))
+        (t (remove-if-not (lambda (e) (member (entity-kind e) kinds)) (world-entity-list world)))))
+
+(defun pack-entity-columns (entities)
+  "Pack one ID-ordered immutable selection. Hot component arrays are reusable
+   for distance and visibility kernels, with entity records available as needed."
+  (let* ((n (length entities))
+         (es (make-array n))
+         (ids (make-array n :element-type 'fixnum))
+         (xs (make-array n :element-type 'single-float))
+         (ys (make-array n :element-type 'single-float))
+         (zs (make-array n :element-type 'single-float)))
+    (declare (type simple-vector es)
+             (type (simple-array fixnum (*)) ids)
+             (type (simple-array single-float (*)) xs ys zs))
+    (loop for e in entities for i fixnum from 0 for p = (entity-pos e)
+          do (setf (aref es i) e (aref ids i) (entity-id e)
+                   (aref xs i) (v3-x p) (aref ys i) (v3-y p) (aref zs i) (v3-z p)))
+    (%make-entity-columns es ids xs ys zs)))
+
+(defun world-columns (world &optional kinds)
+  "Frame-local ECS view. KINDS NIL means all; otherwise a list of kinds.
+   A new immutable snapshot cannot accidentally read an older snapshot's data."
+  (flet ((build () (pack-entity-columns (if kinds (world-of-kinds world kinds) (world-sorted-entities world)))))
+    (if (null *world-query-cache*) (build)
+        (let* ((tables (or (gethash :ecs-columns *world-query-cache*)
+                           (setf (gethash :ecs-columns *world-query-cache*) (make-hash-table :test #'eq))))
+               (map (world-entities world))
+               (by-kind (or (gethash map tables)
+                            (setf (gethash map tables) (make-hash-table :test #'equal)))))
+          (or (gethash kinds by-kind)
+              (setf (gethash (copy-list kinds) by-kind) (build)))))))
+
+(declaim (inline ecs-xz-distance))
+(defun ecs-xz-distance (x z px pz)
+  (declare (type single-float x z px pz) (optimize (speed 3) (safety 1)))
+  (let ((dx (- x px)) (dz (- z pz)))
+    (sqrt (+ (* dx dx) (* dz dz)))))
+
+(defun ecs-map-near-f32 (columns pos range function strict)
+  "Typed fast path for the common single-float game-space range."
+  (let ((xs (entity-columns-xs columns)) (zs (entity-columns-zs columns))
+        (es (entity-columns-entities columns))
+        (px (v3-x pos)) (pz (v3-z pos)))
+    (declare (type simple-vector es)
+             (type (simple-array single-float (*)) xs zs)
+             (type single-float px pz range)
+             (optimize (speed 3) (safety 1)))
+    (dotimes (i (length es))
+      (let ((dist (ecs-xz-distance (aref xs i) (aref zs i) px pz)))
+        (declare (type single-float dist))
+        (when (if strict (< dist range) (<= dist range))
+          (funcall function (aref es i) dist))))))
+(defun ecs-map-near (columns pos range function &optional strict)
+  "Call FUNCTION for each near entity in ID order, passing exact distance.
+   Does not allocate temporary lists or per-candidate vectors."
+  (if (typep range 'single-float)
+      (ecs-map-near-f32 columns pos range function strict)
+      ;; Do not coerce a rational or double-precision mod-authored radius.
+      (let ((es (entity-columns-entities columns)))
+        (dotimes (i (length es))
+          (let* ((e (aref es i)) (dist (xz-distance (entity-pos e) pos)))
+            (when (if strict (< dist range) (<= dist range))
+              (funcall function e dist)))))))
+(defun ecs-near (columns pos range &optional strict)
+  (let ((result nil))
+    (ecs-map-near columns pos range (lambda (entity dist) (declare (ignore dist)) (push entity result)) strict)
+    (nreverse result)))
+
+(defun world-entities-near (world kinds pos range &optional strict)
+  "Spatially relevant entities, retaining stable ID order. KINDS NIL means all."
+  (ecs-near (world-columns world kinds) pos range strict))
+
+(defun world-nearest-property (world prop pos range)
+  "Single nearest entity; no sorted list or per-candidate allocations.
+   Radius rejection precedes property and civic checks. Equal distances
+   select the smallest ID, matching the original sorted entity list."
+  (let ((best nil) (limit range) (px (v3-x pos)) (pz (v3-z pos))
+        (columns nil))
+    (declare (type single-float px pz))
+    ;; For one query, visit the PMAP directly. When multiple nearest-property
+    ;; queries share an unchanged frame snapshot, amortize the dense index.
+    (when *world-query-cache*
+      (let* ((map (world-entities world))
+             (counts (or (gethash :ecs-nearest-counts *world-query-cache*)
+                         (setf (gethash :ecs-nearest-counts *world-query-cache*) (make-hash-table :test #'eq)))))
+        (when (> (incf (gethash map counts 0)) 2)
+          (setf columns (world-columns world)))))
+    (flet ((consider (e dist)
+             (when (and (<= dist limit)
+                        (or (null best) (< dist limit) (< (entity-id e) (entity-id best)))
+                        (entity-prop e prop) (not (entity-prop e :civic-planned))
+                        (civic-resident-present-p world e))
+               (setf best e limit dist))))
+      (if columns
+          (ecs-map-near columns pos range #'consider)
+          (pmap-fold (lambda (acc id e)
+                       (declare (ignore acc id))
+                       (let ((p (entity-pos e)))
+                         (consider e (ecs-xz-distance (v3-x p) (v3-z p) px pz)))
+                       nil)
+                     nil (world-entities world))))
+    best))
+
+(declaim (inline world-motion-cadence))
+(defun world-motion-cadence (distance dt full-radius mid-radius mid-period far-period)
+  "At close range keep fixed-tick simulation. Beyond it use elapsed-time
+   integration at a coarse rate; callers keep combat and critical interactions
+   at full cadence regardless of distance."
+  (cond ((<= distance full-radius) dt)
+        ((< distance mid-radius) mid-period)
+        (t far-period)))
+
 (defun world-in-reach (world kind pos range &key (pending nil) (registry nil))
   "Entities of KIND (see KIND-MATCHER; REGISTRY is needed for :FOE) within RANGE on the ground
 plane of POS, nearest first. With PENDING (a prop name) only those whose prop is not yet set."
+  ;; Custom predicates keep the original calling contract, including order.
   (let* ((matches (kind-matcher registry kind))
+         (candidates (cond ((or (functionp kind) (null kind)) (world-entity-list world))
+                           ((eq kind :foe)
+                            (if registry (world-entities-near world (pmap-keys (registry-foes registry)) pos range)
+                                (world-entity-list world)))
+                           (t (world-entities-near world (if (listp kind) kind (list kind)) pos range))))
          (found (remove-if-not (lambda (e) (and (funcall matches e)
                                                 (<= (xz-distance (entity-pos e) pos) range)
                                                 (or (null pending) (not (entity-prop e pending)))))
-                               (world-entity-list world))))
+                               candidates)))
     (sort found #'< :key (lambda (e) (xz-distance (entity-pos e) pos)))))
 
 ;;; --- Updates (each returns a new world) -----------------------------------------------------------------
 
-(defun world-put (world entity) (world-with world :entities (pmap-put (world-entities world) (entity-id entity) entity)))
+(defun world-put (world entity)
+  (let* ((before (world-entities world))
+         (after (pmap-put before (entity-id entity) entity)))
+    (if (eq before after) world (world-with world :entities after))))
 
 (defun world-add (world kind pos &rest props)
   "(values new-world new-id). PROPS is a plist."
   (let* ((id (world-next-id world))
          (entity (make-entity :id id :kind kind :pos pos
-                              :props (fold (lambda (m kv) (pmap-put m (car kv) (cdr kv))) (pmap-empty)
-                                           (loop for (k v) on props by #'cddr collect (cons k v))))))
+                              :props (let ((map (pmap-empty)))
+                                       (loop for (k v) on props by #'cddr do (setf map (pmap-put map k v)))
+                                       map))))
     (let ((next (world-with (world-put world entity) :next-id (1+ id))))
       (values (if (eq kind :world-body)
                   (world-set-flag next :body-index (cons id (world-flag next :body-index))) next)
@@ -139,7 +290,9 @@ plane of POS, nearest first. With PENDING (a prop name) only those whose prop is
 (defun world-flag (world key &optional default) (values (pmap-get (world-flags world) key default)))
 (defun creative-world-p (w) (and w (world-flag w :creative)))
 (defun creative-infinite-ink-p (w) (and (creative-world-p w) (world-flag w :creative-infinite-ink)))
-(defun world-set-flag (world key value) (world-with world :flags (pmap-put (world-flags world) key value)))
+(defun world-set-flag (world key value)
+  (let* ((before (world-flags world)) (after (pmap-put before key value)))
+    (if (eq before after) world (world-with world :flags after))))
 (defun world-push-event (world event) (world-with world :events (cons event (world-events world))))
 (defparameter +vfx-limit+ 72 "The most visual effects alive at once: the oldest give way.")
 

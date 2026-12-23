@@ -1,6 +1,6 @@
 (in-package :leaf)
 ;;; Mobile geometry pack: a lazy, named cache of deterministic stock meshes.
-;;; Desktop continues to evaluate the same recipes. Runtime/generated mods,
+;;; Desktop memoizes the compiled stock recipes. Runtime/generated mods,
 ;;; world state and effects still run through the original model DSL.
 (defvar *mobile-bake-groups* (make-hash-table :test #'equal))
 (defvar *mobile-baking* (equal (uiop:getenv "LEAF_BAKE_MESHES") "1"))
@@ -58,7 +58,61 @@
              (setf (gethash (car entry) table) (decode (cdr entry)))))
          table))
       (otherwise (error "Invalid Leaf mesh cache")))))
-(defun mobile-baked (key thunk)
+(defvar *compiled-mesh-groups* (make-hash-table :test #'eq))
+(defvar *compiled-mesh-group-order* nil)
+(defvar *compiled-mesh-group-bytes* 0)
+(defvar *compiled-mesh-group-budget* (* 64 1024 1024))
+(defvar *compiled-mesh-group-hits* 0)
+(defvar *compiled-mesh-group-misses* 0)
+
+(defun compiled-mesh-group-size (value)
+  "Count unique immutable vertex/index payload bytes in a baked recipe."
+  (let ((seen (make-hash-table :test #'eq)))
+    (labels ((walk (x)
+               (cond ((gethash x seen) 0)
+                     ((mesh-data-p x)
+                      (setf (gethash x seen) t)
+                      (* 4 (+ (length (mesh-data-vertices x))
+                              (length (mesh-data-indices x)))))
+                     ((consp x)
+                      (setf (gethash x seen) t)
+                      (+ (walk (car x)) (walk (cdr x))))
+                     ((hash-table-p x)
+                      (setf (gethash x seen) t)
+                      (loop for v being the hash-values of x sum (walk v)))
+                     (t 0))))
+      (walk value))))
+
+(defun clear-compiled-mesh-groups ()
+  (clrhash *compiled-mesh-groups*)
+  (setf *compiled-mesh-group-order* nil *compiled-mesh-group-bytes* 0
+        *compiled-mesh-group-hits* 0 *compiled-mesh-group-misses* 0))
+
+(defun compile-stock-mesh-group (recipe thunk)
+  "Each callsite has an identity; a new definition or colliding mod name cannot
+   recover a previous recipe. Only immutable stock payloads enter this cache."
+  (if (or (null recipe) (uiop:getenv "LEAF_DISABLE_ASSET_CACHE"))
+      (funcall thunk)
+      (multiple-value-bind (entry found) (gethash recipe *compiled-mesh-groups*)
+        (if found
+            (progn (incf *compiled-mesh-group-hits*)
+                   (setf *compiled-mesh-group-order* (cons recipe (remove recipe *compiled-mesh-group-order* :test #'eq)))
+                   (cdr entry))
+            (let* ((result (funcall thunk)) (bytes (compiled-mesh-group-size result)))
+              (incf *compiled-mesh-group-misses*)
+              (when (and (plusp bytes) (<= bytes *compiled-mesh-group-budget*))
+                (loop while (and *compiled-mesh-group-order*
+                                 (> (+ *compiled-mesh-group-bytes* bytes) *compiled-mesh-group-budget*))
+                      for victim = (car (last *compiled-mesh-group-order*))
+                      do (decf *compiled-mesh-group-bytes* (car (gethash victim *compiled-mesh-groups*)))
+                         (remhash victim *compiled-mesh-groups*)
+                         (setf *compiled-mesh-group-order* (butlast *compiled-mesh-group-order*)))
+                (setf (gethash recipe *compiled-mesh-groups*) (cons bytes result))
+                (push recipe *compiled-mesh-group-order*)
+                (incf *compiled-mesh-group-bytes* bytes))
+              result)))))
+
+(defun mobile-baked (key thunk &optional recipe)
   "Read a named stock geometry group or run its original Lisp generator."
   (cond (*mobile-baking*
          (let ((result (funcall thunk))) (setf (gethash key *mobile-bake-groups*) result) result))
@@ -69,6 +123,6 @@
                                             (read-mesh-cache path) (make-hash-table :test #'equal)))))
          (multiple-value-bind (value found) (gethash key *mobile-cache-groups*)
            (if found value (funcall thunk))))
-        (t (funcall thunk))))
+        (t (compile-stock-mesh-group recipe thunk))))
 (defmacro with-baked-mesh-group (key &body body)
-  `(mobile-baked ,key (lambda () ,@body)))
+  `(mobile-baked ,key (lambda () ,@body) ',(gensym "ASSET-RECIPE-")))

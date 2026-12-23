@@ -1,5 +1,7 @@
 # Tanuki and the Quoted Moon
 
+**R32 — Leaf performance:** adaptive GPU uploads and visibility, dense ECS queries, crowd poses, GPU skinning, bounded asynchronous world streaming and deterministic asset caches. See [Godframe-inspired optimization release](docs/R32-GODFRAME-OPTIMIZATIONS.md).
+
 **The Living World:** the public New Game is a finite-ink free-play sandbox, with autonomous border conflict, six patron religions, real offerings, optional exploration and larger district-based houses. See [The Living World](docs/THE-LIVING-WORLD.md).
 
 **Rail and Rune:** industrial human towns, continuous railways and station travel; enchanted fantasy animal villages. Leaf 0.6 adds precise reusable gears, modeled masonry and fluted architectural parts. See [Rail and Rune](docs/RAIL-AND-RUNE.md) and [Leaf 0.6](docs/LEAF-ENGINE-0.6.md).

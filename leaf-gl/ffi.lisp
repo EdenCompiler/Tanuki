@@ -72,6 +72,7 @@
   (gl-get-shader-info-log "glGetShaderInfoLog" :void (shader :uint) (max :int) (length :pointer) (log :pointer))
   (gl-delete-shader "glDeleteShader" :void (shader :uint))
   (gl-create-program "glCreateProgram" :uint)
+  (gl-delete-program "glDeleteProgram" :void (program :uint))
   (gl-attach-shader "glAttachShader" :void (program :uint) (shader :uint))
   (gl-link-program "glLinkProgram" :void (program :uint))
   (gl-get-program-iv "glGetProgramiv" :void (program :uint) (pname :uint) (params :pointer))

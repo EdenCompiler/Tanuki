@@ -47,6 +47,7 @@ This is where the pure game meets the disk: after every step the requests the ga
                           :title "Tanuki and the Quoted Moon" :width width :height height
                           :icon (game-window-icon asset-root)
                           :capture-mouse (lambda (g) (and capture-mouse (eq (game-mode g) :explore))))
+        (r32-stop-streaming)
         (game-audio-close)))))
 
 ;;; --- Standalone builds -------------------------------------------------------------------------------------------------

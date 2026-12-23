@@ -1,0 +1,46 @@
+Source cache: 253 changed files, 0 stale modules invalidated.
+
+; file: baseline/tanuki/game.lisp
+; in: DEFUN TANUKI::STEP-EXPLORE
+;     (CLRHASH TANUKI::*R15-SIM-COSTS*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-SIM-COSTS*
+
+
+; file: baseline/tanuki/view.lisp
+; in: DEFUN TANUKI::ENTITY-BATCHES
+;     (AND (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+
+; file: baseline/tanuki/minimap.lisp
+; in: DEFUN TANUKI::ATLAS-LANDMARKS
+;     (IF (AND (NOT TANUKI::OVERVIEW) (MEMBER :LEAF-MOBILE-BUILD *FEATURES*)
+;              (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;         TANUKI::*R15-VIEW-ENTITIES*
+;         (TANUKI::WORLD-ENTITY-LIST TANUKI:WORLD))
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+;     (AND (NOT TANUKI::OVERVIEW) (MEMBER :LEAF-MOBILE-BUILD *FEATURES*)
+;          (BOUNDP 'TANUKI::*R15-VIEW-ENTITIES*) TANUKI::*R15-VIEW-ENTITIES*)
+;
+; caught WARNING:
+;   undefined variable: TANUKI::*R15-VIEW-ENTITIES*
+
+;
+; caught WARNING:
+;   1 more use of undefined variable TANUKI::*R15-VIEW-ENTITIES*
+;
+; compilation unit finished
+;   Undefined functions:
+;     LEAF-GL::MOBILE-VISIBLE-EMITTER-P TANUKI::R13-MINIMAP-ILLUSTRATION TANUKI::R14-CONTACT-HEIGHT TANUKI::R14-PACKED-KIND TANUKI::R14-SUPPORT-VERTEX-DEPTH TANUKI::R14-VISUAL-ENTITY-PARTS TANUKI::R15-BUDGETED-FRONTIER TANUKI::R15-FAST-SUPPORT-DEPTH TANUKI::R16-COMBAT-ENTITIES TANUKI::R16-ENTITIES-OF-KINDS TANUKI::R16-SERPENT-PLAYER-PARTS
+;   Undefined variables:
+;     TANUKI::*R15-SIM-COSTS* TANUKI::*R15-VIEW-ENTITIES*
+;   caught 5 WARNING conditions
+Open world frames 150 step median 0.000 p90 4.000 ms; view median 4.000 p90 8.000 ms; allocation 2.984 MB/frame
+Arena frames 150 step median 0.000 p90 0.000 ms; view median 4.000 p90 12.000 ms; allocation 0.653 MB/frame

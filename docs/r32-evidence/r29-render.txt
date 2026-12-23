@@ -1,0 +1,9 @@
+Source cache: 1 changed files, 1 stale modules invalidated.
+Hierarchy: 2400 ordered visibility parity checks, 3403776 aggregate leaves skipped; sample parent-tests 121, leaf-tests 24, skips 1428
+Visibility NIL 200 passes 24.00 ms
+Visibility T 200 passes 4.00 ms
+Incremental instance upload 4 bytes vs 12288 legacy, same VAO and pixel-identical output.
+Identical shadow pass reused, changed immutable geometry invalidated.
+Single-sample direct output: pixel-identical RGB, removes one 1921x1080 RGBA8 target (8.3 MB) and full copy.
+Tanuki actual route: 13 frame parity checks, forced hierarchy skipped 3994 leaves; 260 passes leaf-only 16.00 ms, adaptive 24.00 ms.
+3 real-world frames identical with all R29 draw-work reductions on/off.

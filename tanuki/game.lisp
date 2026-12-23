@@ -256,11 +256,8 @@ earning words), otherwise the ones that have been restored."
 ;;; --- Things within arm's reach -------------------------------------------------------------------------------
 
 (defun nearby-with (g prop range)
-  "The nearest entity that has PROP set, within RANGE paces of the tanuki (or NIL)."
-  (let ((pos (player-pos (game-player g))))
-    (first (sort (remove-if-not (lambda (e) (and (entity-prop e prop) (not (entity-prop e :civic-planned)) (civic-resident-present-p (game-world g) e) (<= (xz-distance (entity-pos e) pos) range)))
-                                (world-entity-list (game-world g)))
-                 #'< :key (lambda (e) (xz-distance (entity-pos e) pos))))))
+  "Nearest eligible property, without sorting or building a world-sized list."
+  (world-nearest-property (game-world g) prop (player-pos (game-player g)) range))
 
 (defun nearby-npc (g) (nearby-with g :npc 3.4))
 (defun npc-display-name (g nid)
