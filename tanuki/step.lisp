@@ -65,7 +65,8 @@ held back (see DUEL-TIME-SCALE and DUEL-INPUT)."
                           (:photo (step-photo g input dt))
                           (:menu (step-menu g input dt)))))
            (stepped (earned-combat-magic-step game stepped dt))
-           (next (road-game-sync (pilgrimage-tick (ruin-tick (trial-tick game (demo-tick (duel-tick (coach-tick (check-shrines stepped)))) dt))))))
+           (next (campaign-tick (if (campaign-atlas-remote-p (game-world stepped)) stepped
+                     (road-game-sync (pilgrimage-tick (ruin-tick (trial-tick game (demo-tick (duel-tick (coach-tick (check-shrines stepped)))) dt))))))))
       (if (and (world-notes (game-world next))
                (not (eq (world-notes (game-world game)) (world-notes (game-world next)))))
           (game-with next :note-at time)

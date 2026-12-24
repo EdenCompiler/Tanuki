@@ -75,7 +75,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
     (format nil "~D-~2,'0D-~2,'0D ~2,'0D:~2,'0D" y mo d h m)))
 
 (defun slot-short (header)
-  (format nil "~D/~D shrines  ~A  Seed ~A" (getf header :shrines 0) (getf header :shrine-total 0) (format-playtime (getf header :time 0.0)) (world-seed-text (getf header :world-seed 0))))
+  (format nil "~D/~D shrines  ~A  ~A" (getf header :shrines 0) (getf header :shrine-total 0) (format-playtime (getf header :time 0.0)) (or (getf header :atlas-region-title) "The Quoted Valley")))
 
 (defun slot-long (header)
   (format nil "~A.  ~D of ~D scraps of lore.  ~(~A~) difficulty.  Saved ~A."
@@ -104,7 +104,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
     (list (make-menu-row :label "Continue" :enabled (and newest t)
                          :hint (if newest (format nil "~A: ~A" (slot-label (car newest)) (slot-long (cdr newest))) "No saved game yet.")
                          :action (lambda (g) (game-request g (list :load (car (newest-slot g))))))
-          (make-menu-row :label "New Game" :hint "Begin your own life in the living world." :action #'open-world-generator)
+          (make-menu-row :label "New Game" :hint "Begin the authored open-world campaign." :action #'open-new-game)
           (make-menu-row :label "Load Game" :enabled (and (game-slots g) t) :hint "Choose one of your saved worlds."
                          :action (lambda (g) (push-screen g :load)))
           (practice-row) (extras-row g) (settings-row)
@@ -192,7 +192,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
 
 (defun adventure-pause-rows (g)
   (list (make-menu-row :label "Resume" :action #'menu-resume)
-        (make-menu-row :label "World Seed" :value (world-seed-text (generated-world-seed (game-terrain g))) :hint "Share this seed to reproduce the world." :action (lambda (g) (game-say g (format nil "World seed: ~A" (world-seed-text (generated-world-seed (game-terrain g)))) 5f0)))
+        (make-menu-row :label "Continental Atlas" :value (campaign-atlas-title (campaign-atlas-region-id (game-world g))) :hint "The authored 480 x 480 km continental atlas; road journeys load regional districts." :action (lambda (g) (push-screen g :campaign-atlas)))
         (make-menu-row :label "Save Game" :hint "Write the game to one of three slots." :action (lambda (g) (push-screen g :save)))
         (make-menu-row :label "Load Game" :hint "Go back to a saved game." :action (lambda (g) (push-screen g :load)))
         (make-menu-row :label "Civilizations" :hint "Live populations, borders, resources and growth." :action (lambda (g) (push-screen g :civilizations)))
@@ -225,7 +225,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
   (append (loop for (difficulty . plist) in +difficulties+
                 collect (let ((difficulty difficulty))
                           (make-menu-row :label (string-capitalize (symbol-name difficulty)) :hint (getf plist :doc)
-                                         :action (lambda (g) (choose-character-before g (lambda (g) (cond ((and *chapter-release* *living-sandbox-release*) (living-world-start g difficulty)) (*chapter-release* (pilgrimage-start g difficulty)) (t (game-reset g :difficulty difficulty :intro t)))))))))
+                                         :action (lambda (g) (choose-character-before g (lambda (g) (cond ((and *chapter-release* *living-sandbox-release*) (campaign-start g difficulty)) (*chapter-release* (pilgrimage-start g difficulty)) (t (game-reset g :difficulty difficulty :intro t)))))))))
           (append (unless *chapter-release* (list (race-choice-row g))) (list (back-row)))))
 
 ;;; Moon Arena — standalone challenge selection, loadouts and scores.
@@ -546,7 +546,7 @@ its record against you."
 (defun unrestricted-menu-rows (g)
   "All developer menu rows, including unfinished modes."
   (ecase (menu-screen g)
-    (:title (title-rows g)) (:world-generator (world-generator-rows g)) (:pause (pause-rows g)) (:character-room (character-room-rows g)) (:rail-travel (railway-menu-rows g)) (:ocean-travel (ocean-rows g)) (:religion (religion-menu-rows g)) (:war-front (war-front-menu-rows g)) (:world-affairs (world-affairs-rows g)) (:world-chronicle (world-chronicle-rows g)) (:history-index (history-index-rows g)) (:history-timeline (history-timeline-rows g)) (:history-town (history-town-rows g)) (:history-legends (history-legends-rows g))
+    (:title (title-rows g)) (:world-generator (world-generator-rows g)) (:campaign-atlas (campaign-atlas-rows g)) (:pause (pause-rows g)) (:character-room (character-room-rows g)) (:rail-travel (railway-menu-rows g)) (:ocean-travel (ocean-rows g)) (:religion (religion-menu-rows g)) (:war-front (war-front-menu-rows g)) (:world-affairs (world-affairs-rows g)) (:world-chronicle (world-chronicle-rows g)) (:history-index (history-index-rows g)) (:history-timeline (history-timeline-rows g)) (:history-town (history-town-rows g)) (:history-legends (history-legends-rows g))
     (:civilizations (civilization-rows g)) (:civilization-detail (civilization-detail-rows g)) (:city-districts (city-rows g)) (:life-census (life-roster-rows g)) (:ecosystem (eco-menu-rows g)) (:eco-habitat (eco-detail-rows g))
     (:creative-tools (creative-tools-rows g)) (:creative-spawn (creative-spawn-rows g)) (:creative-travel (creative-travel-rows g))
     (:witness-choice (witness-choice-rows g)) (:witness-complete (witness-demo-complete-rows g))

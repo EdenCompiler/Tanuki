@@ -1,15 +1,16 @@
 # Tanuki and the Quoted Moon
 
-A real-time magical sandbox written in Common Lisp, powered by the custom Leaf engine. Discover Glyphcraft and the Margin Loom, explore a changing world of settlements and wildlife, build spells, fight in arenas, and play as Tanuki or Serpent.
+A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## Current development: R38 — Predictive Foundry
+## R42 — The Unfinished Covenant (campaign preview)
 
-- **Native compiler:** typed f32 kernels compile to x86-64 or ARM64 with exact IEEE floating-point operations; contiguous record SIMD avoids speculative padding lanes. The ordinary Common Lisp paths remain available.
-- **Asset compiler:** lossless shared geometry banks, with v6 adaptive predictive compression and exact native decoding.
-- **Mobile:** orphaned HUD buffer uploads, cached base HUD, native spatial filtering and detailed stage timings.
-- **Tooling:** project-owned tools are Common Lisp; no Python runtime/build-script requirement.
+- **One canonical world:** ten explorable 3.6 × 3.6 km terrain districts connected by fourteen authored roads. The continental atlas spans 480 × 480 km; travel loads regional districts rather than rendering the entire continent as a continuous dense terrain. This is geographic extent, not 230,400 km² of continuous walkable detail.
+- **Campaign:** regional witnesses, non-linear investigation, magical puzzles, encounters, faction choices, covenant laws and the final confrontation. Settlement life continues alongside your adventure.
+- **Character-led dialogue:** distinct authored voices, personal topics, player responses, persistent memories, ordinary citizens' work and relationships, and regional circumstances.
+- **World colour:** restore real terrain/material pigments through quest actions; locally healed territory persists across travel and saves.
+- **Engine:** R40 streamed geometry budgets and R41 direct packed instance submission, scenery selection caching, and native Android audio remain available.
 
-See [R38 compiler and build guide](docs/R38-PREDICTIVE-FOUNDRY.md) and [full player and engine reference](docs/PLAYER-AND-ENGINE-GUIDE.md) for controls, architecture, examples and prior releases.
+Read [the campaign guide](docs/R42-CAMPAIGN.md), [worldbuilding research and design](docs/R42-WORLDBUILDING-RESEARCH.md), [R40 geometry budget](docs/R40-GEOMETRY-BUDGET.md), and [R41 performance/audio](docs/R41-PERFORMANCE-AND-ANDROID-AUDIO.md).
 
 ## Run and test
 

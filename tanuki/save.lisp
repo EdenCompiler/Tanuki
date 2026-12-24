@@ -86,7 +86,7 @@
 (defun save-header (g stamp)
   "What the Load screen shows about a save. STAMP is a universal time."
   (let ((registry (game-registry g)) (world (game-world g)) (quest (current-quest g)))
-    (list :stamp stamp :world-seed (world-flag world :world-seed 0) :time (game-time g) :shrines (length (game-solved g)) :shrine-total (length (registry-shrine-order registry))
+    (list :stamp stamp :atlas-region (campaign-atlas-region-id world) :atlas-region-title (campaign-atlas-title (campaign-atlas-region-id world)) :world-seed 0 :time (game-time g) :shrines (length (game-solved g)) :shrine-total (length (registry-shrine-order registry))
           :lore (length (world-found world)) :lore-total (length (registry-fragments registry))
           :difficulty (difficulty-of world) :chapter (cond ((living-world-p world) "The Living World") ((and *chapter-release* (pilgrimage-p world)) (if (pilgrimage-complete-p world) "Chapter I complete" (if quest (format nil "Chapter I: ~A" (quest-title quest)) "Chapter I"))) (quest (quest-title quest)) ((demo-p world) "The Lantern Accord complete") (t "The sentence is whole"))
           :mods (registry-mods registry))))
@@ -140,13 +140,13 @@ Signals SAVE-ERROR when DATA is not a save this version understands."
   (when (> (second data) +save-version+)
     (error 'save-error :message (format nil "that save is from a newer version (~D)" (second data))))
   (let* ((fields (cddr data)) (world (migrate-world (game-registry g) (decode-world (getf fields :world)) (second data)))
-         (g (seeded-world-game g (world-flag world :world-seed 0)))
-         (world (skill-restore-old-tree (heritage-ensure-sites (game-registry g) world)))
-         (world (if (civic-growth-p world) (life-initialize world) world))
+         (g (campaign-atlas-install-map g (campaign-atlas-region-id world)))
+         (world (skill-restore-old-tree (if (campaign-atlas-remote-p world) world (heritage-ensure-sites (game-registry g) world))))
+         (world (if (and (not (campaign-atlas-remote-p world)) (civic-growth-p world)) (life-initialize world) world))
          (time (float (getf fields :time 0.0) 1.0))
          (pos (ruin-recover-position (game-terrain g) (decode-value (getf (getf fields :player) :pos)))) (yaw (float (getf (getf fields :player) :yaw 0.0) 1.0))
          (rig (getf fields :rig)))
-    (game-with g :registry (if (pilgrimage-p world) (pilgrimage-registry (game-registry g) (hero-race world)) (game-registry g)) :mode :explore :scene '() :queue '() :menu 0 :tab 0 :casts '() :snapshot nil :editor (make-editor) :coach nil :duel nil :trial nil
+    (game-with g :registry (cond ((and (fboundp 'campaign-p) (campaign-p world)) (campaign-registry (game-registry g))) ((pilgrimage-p world) (pilgrimage-registry (game-registry g) (hero-race world))) (t (game-registry g))) :mode :explore :scene '() :queue '() :menu 0 :tab 0 :casts '() :snapshot nil :editor (make-editor) :coach nil :duel nil :trial nil
                  :pace :normal :beat 0.0 :shake 0.0 :toast "" :toast-until -1.0 :hurt-at -10.0
                  :time time :selected-race (hero-race world) :world (world-with world :time time) :solved (getf fields :solved)
                  :cast-count (getf fields :cast-count 0)

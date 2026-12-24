@@ -66,6 +66,7 @@
    (:file "primer")       ; Cho's ladder: clues, the shape and the answer for a player stuck at a shrine
    (:file "reputation")
    (:file "relationships")  ; resident bonds, favors and branching faction choices
+   (:file "dialogue-personality") ; authored motives, fears, voice and remembered speech acts
    (:file "cultures")
    (:file "animal-rigs") ; biped, quadruped and serpentine resident models
    (:file "architecture") ; procedural house grammars and cultural kit
@@ -104,6 +105,7 @@
    (:file "caravans")
    (:file "witness")      ; regional supply, reputation, atomic trade
    (:file "pilgrimage")
+   (:file "campaign")
    (:file "creative")     ; isolated creative mode, debug tools and flight
    (:file "game")         ; the game state and the step of each mode
    (:file "coach")        ; the tutorial's coach: watches the player and moves from step to step

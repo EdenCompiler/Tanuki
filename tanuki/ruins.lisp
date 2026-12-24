@@ -22,6 +22,7 @@
 (defun ruin-id (d) (getf d :id))
 (defun ruin-point (d x z) (v3 (+ (getf d :x) x) 0 (+ (getf d :z) z)))
 (defun ruin-near (g &optional (margin 0.0))
+  (when (and (fboundp 'campaign-atlas-remote-p) (campaign-atlas-remote-p (game-world g))) (return-from ruin-near nil))
   (let ((p (player-pos (game-player g))))
     (find-if (lambda (d) (and (<= (abs (- (v3-x p) (getf d :x))) (+ 14.0 margin))
                              (<= (abs (- (v3-z p) (getf d :z))) (+ 23.0 margin)))) +ruins+)))

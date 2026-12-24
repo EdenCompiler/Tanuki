@@ -381,6 +381,32 @@ oldest ones if there are more than +VFX-LIMIT+."
                                  :size (float size 1.0) :life (float life 1.0) :hue hue :text text
                                  :seed (float (mod (+ (* 31 (round x)) (* 17 (round z)) (length text)) 97) 1.0))))
 
+;;;; Permanent campaign pigment recovery. Region coordinates are local to the
+;;;; active authored atlas sector; the atlas travel system stores zones separately.
+(defun campaign-color-state (world region)
+  "NIL for untouched, an integer for recovered sites, or :COMPLETE for a healed region."
+  (world-flag world (list :campaign-color region)))
+(defun campaign-restore-color (world region x z radius &key complete)
+  "Commit a quest's pigment recovery once. Uses existing spatial colour shaders
+and saved world zones, not a screen filter or a global saturation slider."
+  (check-type region keyword)
+  (assert (and (realp radius) (> radius 0)))
+  (let* ((key (list :campaign-color region))
+         (old (campaign-color-state world region))
+         (site (list :campaign-pigment region (float x 1f0) (float z 1f0) (float radius 1f0))))
+    (if (and (world-flag world site) (or (not complete) (eq old :complete)))
+        world
+        (let* ((w (world-set-flag (world-add-zone world x z radius) site t))
+               (progress (if (or complete (eq old :complete)) :complete (1+ (if (integerp old) old 0))))
+               (w (world-set-flag w key progress)))
+          (world-flourish
+           (world-flourish w :shock x z :size (min 30f0 (* .35f0 radius)) :hue :gold :life 2.5)
+           :pillar x z :size 3f0 :hue :leaf :life 2.2)))))
+(defun campaign-chromatic-mode-p (world)
+  (or (world-flag world :campaign) (world-flag world :campaign-active)
+      (world-flag world :campaign-atlas-region)
+      (and (fboundp 'campaign-p) (campaign-p world))))
+
 (defun world-take-events (world) "(values events-oldest-first world-without-them)" (values (reverse (world-events world)) (world-with world :events '())))
 (defun world-remove (world id)
   (let* ((old (world-entity world id)) (w (world-with world :entities (pmap-remove (world-entities world) id))))

@@ -164,6 +164,7 @@
         (setf w (civic-write w id s))))))
 
 (defun road-game-sync (g)
+  (when (and (fboundp 'campaign-atlas-remote-p) (campaign-atlas-remote-p (game-world g))) (return-from road-game-sync g))
   (let* ((w (game-world g)) (terrain (game-terrain g))
          (plan (if (civic-growth-p w) (civic-road-plan w) :legacy))
          (new (terrain-with-road-plan terrain plan)))

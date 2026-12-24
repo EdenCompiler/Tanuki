@@ -9,7 +9,8 @@
   (and (= (length s) 15) (starts "module-" s) (ends ".fasc" s) (every #'digit-char-p (subseq s 7 10))))
 (defun restore-baseline (apk force reuse-launcher)
   (let* ((hash (sha256 apk))
-         (release (cond ((string= hash "92f6fb020b1b51a5cee55be9ed79941adf64e0db2074edfc852492f48a70fc2f") 40)
+         (release (cond ((string= hash "1c49af22ea186c5d98980b3a892c97ab70fad61de63f16bfbee1913b4db9293b") 41)
+                        ((string= hash "92f6fb020b1b51a5cee55be9ed79941adf64e0db2074edfc852492f48a70fc2f") 40)
                         ((string= hash "d493029caa69add1215e8823b10f819a92dfd4d6e502ac5aaf65b1ed45ee7baa") 39)
                         ((string= hash "5b2cf2ad2cb2f6ce29b19cc9ec98f737ee5e8843c1a8cb08c0b7b7a131a688d5") 37)
                         ((string= hash "5042c566146886947a7ce371e81eef22aa520ac449ea0f38b5e309ff848c26ac") 36)
@@ -41,7 +42,7 @@
         (extract-entry apk (concatenate 'string "assets/" name) (merge-pathnames name assets))
         (uiop:copy-file (merge-pathnames name assets) (merge-pathnames name home)))
       (when reuse-launcher
-        (unless (member release '(39 40)) (fail "--reuse-launcher requires a verified R39/R40 APK"))
+        (unless (member release '(39 40 41)) (fail "--reuse-launcher requires a verified R39/R40/R41 APK"))
         (dolist (name '("libleaf.so" "libecl.so" "libffi.so" "libleaf_kernels.so"))
           (let ((entry (concatenate 'string "lib/arm64-v8a/" name)))
             (extract-entry apk entry (merge-pathnames (concatenate 'string "dist/android/" entry) root)))))

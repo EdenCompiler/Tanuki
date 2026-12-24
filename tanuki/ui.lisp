@@ -899,13 +899,14 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
   (cond ((< score 0) (v4 .93 .50 .48 1.0)) ((>= score 25) (v4 .52 .92 .76 1.0)) (t +ui-gold+)))
 
 (defun hud-social-menu (g)
-  (let* ((scene (game-scene g)) (nid (getf scene :npc)) (profile (resident-of nid))
-         (w (game-world g)) (score (social-score w nid)) (stance (eq (getf scene :social-stage) :stance))
+  (let* ((scene (game-scene g)) (nid (getf scene :npc)) (named (speech-character nid))
+         (profile (when (social-resident-p nid) (resident-of nid)))
+         (w (game-world g)) (score (speech-bond w nid)) (stance (eq (getf scene :social-stage) :stance))
          (rows (social-options g)))
     (append (folio-card 110 389 1060 302 :r 16)
             (petal-stamp 149 421 21)
-            (list (ui-text 188 401 2.65 (resident-name profile) +ui-paper+)
-                  (ui-text 188 426 1.4 (format nil "~A / ~A" (getf profile :role) (getf profile :temperament-label)) +ui-dim+)
+            (list (ui-text 188 401 2.65 (speech-name g nid) +ui-paper+)
+                  (ui-text 188 426 1.4 (if named (format nil "~A / ~A" (second named) (third named)) (format nil "~A / ~A" (getf profile :role) (getf profile :temperament-label))) +ui-dim+)
                   (ui-text 885 406 1.85 (format nil "~A ~@D" (social-rank score) score) (social-color score))
                   (ui-rect 885 431 242 7 +ui-muted+)
                   (ui-rect 885 431 (max 1.0 (* 242 (/ (float (+ score 50)) 150.0))) 7 (social-color score))
@@ -915,7 +916,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
                   for y = (social-row-y g i)
                   append (list (ui-round 140 y 1000 32 6 (if (= i (game-menu g)) +ui-accent+ +ui-muted+))
                                (ui-text 154 (+ y 7) 1.65 (format nil "~D" (1+ i)) +ui-gold+)
-                               (ui-text 187 (+ y 6) 1.88 (clip-text label 44) (if enabled +ui-paper+ +ui-dim+))
+                               (ui-text 187 (+ y 6) 1.88 (clip-text label (if (zerop (length detail)) 66 44)) (if enabled +ui-paper+ +ui-dim+))
                                (ui-text 752 (+ y 7) 1.36 (clip-text detail 49) +ui-dim+)))
             (list (centered "UP / DOWN select     ENTER choose     1-5 shortcuts     ESC leave" 665 1.5 +ui-dim+)))))
 
@@ -1058,6 +1059,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
             (when deeds (text-block 626 520 1.65 (wrap-text (achievement-doc (nth sel deeds)) 48) +ui-white+ :line-height 18)))))
 
 (defun hud-chart (g)
+  (when (campaign-atlas-remote-p (game-world g)) (return-from hud-chart (hud-campaign-local-map g)))
   (let* ((stops (waystones (game-registry g) (game-solved g) (game-world g))) (sel (mod (game-menu g) (length stops)))
          (start (max 0 (min (- sel 4) (- (length stops) 10)))))
     (append (folio-card 128 124 502 484 :fill +ui-muted+)
@@ -1266,7 +1268,7 @@ trade access, pricing and response to magic. Scores are not pooled."
                                                      (if chosen +ui-paper+ +ui-dim+))))))))
 
 (defparameter +menu-titles+
-  '((:world-generator . "WORLD GENERATOR") (:world-affairs . "WORLD AFFAIRS") (:world-chronicle . "YOUR CHRONICLE") (:history-index . "WORLD HISTORY") (:history-timeline . "HISTORICAL RECORDS") (:history-town . "LOCAL ARCHIVE") (:history-legends . "LEGENDS") (:religion . "SACRED OFFERINGS") (:war-front . "BORDER CAMP") (:rail-travel . "RAIL TICKETS") (:civilizations . "CIVILIZATIONS") (:civilization-detail . "SETTLEMENT LEDGER") (:city-districts . "DISTRICTS AND GROWTH") (:life-census . "RESIDENT CENSUS") (:ecosystem . "WILDLIFE ECOSYSTEM") (:eco-habitat . "HABITAT RECORD") (:creative-tools . "CREATIVE TOOLS") (:creative-spawn . "PLACE IN WORLD") (:creative-travel . "TRAVEL TO BIOME") (:witness-choice . "THE BELL REMEMBERS") (:witness-complete . "DEMO COMPLETE") (:new . "NEW GAME") (:load . "LOAD GAME") (:save . "SAVE GAME") (:practice . "TRAINING") (:extras . "EXTRAS") (:settings . "SETTINGS") (:graphics . "GRAPHICS") (:audio . "AUDIO") (:wardrobe . "WARDROBE") (:workshop . "WORKSHOP") (:confirm . "ARE YOU SURE?")
+  '((:campaign-atlas . "CONTINENTAL ATLAS") (:world-generator . "WORLD GENERATOR") (:world-affairs . "WORLD AFFAIRS") (:world-chronicle . "YOUR CHRONICLE") (:history-index . "WORLD HISTORY") (:history-timeline . "HISTORICAL RECORDS") (:history-town . "LOCAL ARCHIVE") (:history-legends . "LEGENDS") (:religion . "SACRED OFFERINGS") (:war-front . "BORDER CAMP") (:rail-travel . "RAIL TICKETS") (:civilizations . "CIVILIZATIONS") (:civilization-detail . "SETTLEMENT LEDGER") (:city-districts . "DISTRICTS AND GROWTH") (:life-census . "RESIDENT CENSUS") (:ecosystem . "WILDLIFE ECOSYSTEM") (:eco-habitat . "HABITAT RECORD") (:creative-tools . "CREATIVE TOOLS") (:creative-spawn . "PLACE IN WORLD") (:creative-travel . "TRAVEL TO BIOME") (:witness-choice . "THE BELL REMEMBERS") (:witness-complete . "DEMO COMPLETE") (:new . "NEW GAME") (:load . "LOAD GAME") (:save . "SAVE GAME") (:practice . "TRAINING") (:extras . "EXTRAS") (:settings . "SETTINGS") (:graphics . "GRAPHICS") (:audio . "AUDIO") (:wardrobe . "WARDROBE") (:workshop . "WORKSHOP") (:confirm . "ARE YOU SURE?")
     (:lessons . "LESSONS") (:first-time . "WELCOME") (:lesson-done . "LESSON COMPLETE")
     (:trials . "MOON ARENA") (:trial-loadout . "CHOOSE YOUR MAGIC") (:trial-results . "ARENA RESULTS") (:duels . "THE MOON DOJO") (:duel-done . "MATCH OVER") (:chapter-complete . "CHAPTER I COMPLETE") (:demo-complete . "DEMO COMPLETE")))
 
@@ -1379,6 +1381,9 @@ not load across the bottom."
 A plist: :X and :WIDTH of the column; :HEADING-Y; :Y of the first row; :SPACING between rows; :CAPACITY, how many rows fit (the rest scroll);
 :HINT-Y, where the hint under the rows starts and :HINT-LINES the most it may take; :FOOTER-Y, the line of keys along the bottom.
 The rows take the widest spacing at which they all fit, and only scroll when even the narrowest will not do."
+  (when (eq screen :campaign-atlas)
+    (return-from menu-layout (list :x 52 :width 400 :heading-y 74 :y 156 :spacing 39 :capacity 11
+                                  :hint-y 600 :hint-lines 3 :footer-y 681)))
   (when (eq screen :character-room)
     (return-from menu-layout (list :x 48 :width 400 :heading-y 115 :y 260 :spacing 61 :capacity 3
                                   :hint-y 500 :hint-lines 4 :footer-y 674)))
@@ -1427,6 +1432,7 @@ row shown) is. NIL when every row fits."
          (sel (next-enabled rows (min (game-menu g) (max 0 (1- (length rows)))) 1)))
     (case screen
       (:character-room (hud-character-room g rows sel))
+      (:campaign-atlas (hud-campaign-atlas g rows sel))
       (:controls (hud-controls))
       (:mods (hud-mods g))
       (:wardrobe (hud-wardrobe g rows sel))
@@ -1665,3 +1671,71 @@ In the training grove the coach's panel stands where the objective does."
                          (format nil "Vortex ~A | Patches ~D" (if v (or (vortex-dose v (world-clock w)) (getf v :kind)) "none") (length (ground-doses w))))
                    +ui-white+ :line-height 21)
                 (creature-debug-hud g (+ debug-top 231)))))))
+
+;;; Fixed continental road atlas, drawn as an honest regional route chart.
+(defun campaign-atlas-map-point (region)
+  (list (+ 880f0 (* 1.18f0 (third region))) (- 345f0 (* 1.18f0 (fourth region)))))
+(defun campaign-atlas-marker-color (w id)
+  (cond ((eq id (campaign-atlas-region-id w)) +ui-gold+)
+        ((and (fboundp 'campaign-color-state) (eq (campaign-color-state w id) :complete)) (v4 .38 .80 .52 1))
+        ((campaign-atlas-known-p w id) (v4 .44 .67 .77 1))
+        (t (v4 .44 .42 .39 1))))
+(defun hud-campaign-atlas (g rows sel)
+  (let* ((w (game-world g)) (target (first (nth sel +campaign-atlas-regions+)))
+         (route (and target (campaign-atlas-route w target))) (path (second route))
+         (layout (menu-layout g :campaign-atlas rows)) (cap (getf layout :capacity))
+         (start (menu-window (length rows) sel cap)) (shown (subseq rows start (min (length rows) (+ start cap))))
+         (hint (and (nth sel rows) (menu-row-hint (nth sel rows)))))
+    (append (list (ui-rect 0 0 1280 720 (v4 .02 .03 .07 .94)))
+      (folio-card 24 24 448 672 :fill +ui-muted+)
+      (folio-card 484 24 772 672 :fill (v4 .22 .23 .23 1))
+      (list (ui-text 52 54 3.2 "CONTINENTAL ATLAS" +ui-gold+)
+            (ui-text 52 86 1.65 "480 x 480 km | fixed authored geography" +ui-paper+)
+            (ui-text 52 112 1.45 "Road travel between playable districts." +ui-dim+)
+            (ui-text 504 42 2.2 "THE CONTINENT" +ui-gold+)
+            (ui-text 506 66 1.4 "Route chart | north up | 230,400 km2 atlas" +ui-paper+)
+            (ui-text 1174 44 2.0 "N" +ui-paper+)
+            (diamond 1184 74 5 +ui-gold+))
+      ;; A finite square boundary and a coarse geographic grid, not an
+      ;; invented continuous heightmap. Local exploration is shown separately.
+      (loop for km from -200 to 200 by 100 append
+        (remove nil (list (atlas-stroke (list (+ 880 (* 1.18 km)) 62) (list (+ 880 (* 1.18 km)) 628) 1 (v4 .38 .40 .38 .42))
+                          (atlas-stroke (list 597 (- 345 (* 1.18 km))) (list 1163 (- 345 (* 1.18 km))) 1 (v4 .38 .40 .38 .42)))))
+      (loop for (a b road) in +campaign-atlas-roads+ append
+        (let* ((aa (campaign-atlas-map-point (campaign-atlas-region a))) (bb (campaign-atlas-map-point (campaign-atlas-region b)))
+               (selected (loop for (p q) on path while q thereis (or (and (eq p a) (eq q b)) (and (eq p b) (eq q a)))))
+               (line (atlas-stroke aa bb (if selected 4f0 2.1f0) (if selected +ui-gold+ (v4 .71 .61 .39 .75)))))
+          (declare (ignore road))
+          (when line (list line))))
+      (loop for region in +campaign-atlas-regions+ for id = (first region) for point = (campaign-atlas-map-point region)
+            append (let ((x (first point)) (y (second point)) (color (campaign-atlas-marker-color w id)))
+                     (list (diamond x y (if (eq id target) 7 5) color)
+                           (ui-text (+ x 7) (- y 13) 1.3 (second region) (if (eq target id) +ui-gold+ +ui-paper+)))))
+      (menu-row-items shown (- sel start) 52 156 400 :spacing 39 :scale 1.9)
+      (menu-scrollbar layout (length rows) start)
+      (when hint (text-block 52 601 1.45 (subseq (wrap-text hint 44) 0 (min 3 (length (wrap-text hint 44)))) +ui-paper+))
+      (list (ui-text 52 681 1.45 "ENTER journey     ESC back" +ui-dim+)
+            (ui-text 504 639 1.45 "Gold: you/route  Green: color restored  Blue: visited  Gray: unknown" +ui-paper+)
+            (ui-text 504 664 1.45 "Regional terrain streams on arrival; the atlas is not a dense map." +ui-dim+)))))
+
+(defun hud-campaign-local-map (g)
+  (let* ((id (campaign-atlas-region-id (game-world g))) (region (campaign-atlas-region id))
+         (p (player-pos (game-player g))) (w (game-world g)) (scale .15f0)
+         (point (lambda (x z) (list (+ 390f0 (* scale x)) (+ 365f0 (* scale z))))))
+    (append (folio-card 120 124 540 480 :fill +ui-muted+)
+      (folio-card 675 124 481 480 :fill +ui-muted+)
+      (list (ui-text 139 139 2.0 (campaign-atlas-title id) +ui-gold+))
+      (loop for (a b) in (campaign-atlas-local-roads region)
+            collect (atlas-stroke (apply point a) (apply point b) 3 +ui-gold+))
+      (loop for landmark in (seventh region) for xy = (funcall point (third landmark) (fourth landmark))
+            for found = (world-flag w (list :campaign-atlas-landmark id (first landmark)))
+            append (list (diamond (first xy) (second xy) 5 (if found +ui-gold+ +ui-dim+))
+                         (ui-text (+ 9 (first xy)) (second xy) 1.4 (second landmark) +ui-paper+)))
+      (let ((xy (funcall point (v3-x p) (v3-z p)))) (list (atlas-arrow (first xy) (second xy) (player-yaw (game-player g)) 7 +ui-gold+)))
+      (list (ui-text 695 140 2.2 "LOCAL DISTRICT" +ui-gold+)
+            (ui-text 695 174 1.7 "3.6 x 3.6 km continuous local terrain" +ui-paper+))
+      (loop for site in (seventh region) for i from 0
+            append (list (ui-text 695 (+ 222 (* 36 i)) 1.8 (second site) +ui-paper+)
+                         (ui-text 1090 (+ 222 (* 36 i)) 1.5
+                           (if (world-flag w (list :campaign-atlas-landmark id (first site))) "Seen" "?") +ui-dim+)))
+      (action-button 695 523 440 40 "ENTER" "Continental atlas" t))))

@@ -56,6 +56,9 @@
     nil))
 
 (defun journal-click (g x y)
+  (when (and (= (game-tab g) +map-tab+) (campaign-atlas-remote-p (game-world g))
+             (in-ui-box-p x y 695 523 440 40))
+    (return-from journal-click (campaign-atlas-open g)))
   (let* ((map-p (= (game-tab g) +map-tab+))
          (suffix (if map-p "M or ESC close" "J or ESC close"))
          (text (if map-p "LEFT / RIGHT tab     UP / DOWN waystone     ENTER travel     M or ESC close"

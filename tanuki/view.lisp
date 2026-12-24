@@ -886,12 +886,12 @@ It is the same world region and height used by live field collision."
   (- (sqrt (+ (expt (- x (v4-x zone)) 2) (expt (- z (v4-z zone)) 2))) (v4-w zone)))
 
 (defun game-zones (g)
-  "At most 16 zones (the shader's limit): the ones nearest the tanuki, since a restored patch far away is lost in the haze
+  "At most eight zones (the shader loop's actual limit): the ones nearest the tanuki, since a restored patch far away is lost in the haze
 anyway. Each grows over two seconds."
   (let* ((time (game-time g)) (pos (player-pos (game-player g)))
          (zones (sort (copy-list (world-zones (game-world g))) #'< :key (lambda (z) (zone-gap z (v3-x pos) (v3-z pos))))))
     (mapcar (lambda (z) (v4 (v4-x z) 0.0 (v4-z z) (* (v4-w z) (smoothstep 0.0 2.5 (- time (v4-y z))))))
-            (subseq zones 0 (min 16 (length zones))))))
+            (subseq zones 0 (min 8 (length zones))))))
 
 (defun clock->time (g clock-stamp)
   "The frame time (game time) at which a world-clock stamp happened, so emitters can start on cue."
@@ -1233,7 +1233,7 @@ support feet don't move when detail changes. Cached by source mesh identity."
 (defun chromatic-atmosphere (g a)
   "Sky and fog recover as the player enters actual restored ground. Terrain
    and water still use their individual per-pixel zone weights."
-  (if (not (pilgrimage-p (game-world g))) a
+  (if (not (or (pilgrimage-p (game-world g)) (campaign-chromatic-mode-p (game-world g)))) a
       (let* ((p (player-pos (game-player g)))
              (k (loop for z in (game-zones g)
                       maximize (- 1.0 (smoothstep (- (v4-w z) 10.0) (+ (v4-w z) 6.0)
@@ -1245,23 +1245,23 @@ support feet don't move when detail changes. Cached by source mesh identity."
                              :zenith (wash (atmosphere-zenith a)))))))
 (defun world-frame (g)
   "PURE: the valley, and everything in it, as one picture description."
-  (let* ((*world-query-cache* (make-hash-table :test #'eq)) (terrain (game-terrain g)) (mode (game-mode g)) (items (game-vfx-items g)))
+  (let* ((*world-query-cache* (make-hash-table :test #'eq)) (terrain (game-terrain g)) (mode (game-mode g)) (items (game-vfx-items g))
+         (remote (and (fboundp 'campaign-atlas-remote-p) (campaign-atlas-remote-p (game-world g)))))
     (make-frame :time (game-time g)
                 :camera (game-camera g)
                 :atmosphere (let ((pos (player-pos (game-player g))))
                               (multiple-value-bind (kind strength) (weather-here g)
                                 (chromatic-atmosphere g (season-atmosphere (weather-atmosphere (life-atmosphere (game-world g) (atmosphere-at (terrain-regions terrain) (v3-x pos) (v3-z pos) (world-clock (game-world g)))) kind strength) (world-clock (game-world g))))))
                 :batches (append (r40-game-terrain-batches g)
-                                 (civic-scenery-batches g
-                                   (r32-visible-generated-scenery terrain (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g))))
-                                 (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g)))
+                                 (let ((visible (r32-visible-generated-scenery terrain (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g))))) (if remote visible (civic-scenery-batches g visible)))
+                                 (unless remote (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g))))
                                  (entity-batches g)
-                                 (railway-train-batches g)
-                                 (ruin-dynamic-batches g)
-                                 (gear-resource-batches g)
-                                 (caravan-batches g)
-                                 (witness-batches g)
-                                 (pilgrimage-batches g)
+                                 (unless remote (railway-train-batches g))
+                                 (unless remote (ruin-dynamic-batches g))
+                                 (unless remote (gear-resource-batches g))
+                                 (unless remote (caravan-batches g))
+                                 (unless remote (witness-batches g))
+                                 (unless remote (pilgrimage-batches g))
                                  (player-batches g)
                                  (companion-batches g)
                                  (swing-batches g)

@@ -159,6 +159,7 @@
     ("render" "leaf-gl/gpu.lisp" "leaf-gl/font.lisp" "leaf-gl/renderer.lisp" "leaf-gl/visibility.lisp"
      "mobile/low-memory.lisp" "mobile/fast-shaders.lisp" "mobile/ui-cache.lisp" "mobile/renderer-budget.lisp" "mobile/performance-r13.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")
     ("submit" "mobile/native-submit.lisp" "mobile/packed-submit.lisp")
+    ("campaign" "tanuki/campaign.lisp" "tanuki/dialogue-personality.lisp")
     ("audio" "leaf-audio/score.lisp" "leaf-audio/instruments.lisp" "leaf-audio/mixer.lisp" "tanuki/intro-score.lisp" "tanuki/soundtrack.lisp" "tanuki/soundscape.lisp" "mobile/audio-android.lisp")
     ("hud" "leaf/shape2d.lisp" "tanuki/ui-skin.lisp" "tanuki/minimap.lisp" "tanuki/hud-layouts.lisp"
      "tanuki/arena-hud.lisp" "tanuki/gear-ui.lisp" "tanuki/grimoire-ui.lisp" "tanuki/skill-tree-ui.lisp"
@@ -229,7 +230,7 @@
       (cond ((string= name "ffi") (write-ffi-unit src))
             ((string= name "records") (write-record-unit src (rest unit)))
             (t (write-function-unit src (rest unit)
-                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((string= name "props") *prop-names*) ((member name '("hud" "gameplay" "rigs" "submit" "audio") :test #'string=) nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
+                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((string= name "props") *prop-names*) ((member name '("hud" "gameplay" "rigs" "submit" "audio" "campaign") :test #'string=) nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
                                :aliases *aliases*)))
       (format t "~&R14 compiling ~A~%" name) (finish-output)
       (multiple-value-bind (file warnings fail)
@@ -244,6 +245,6 @@
           (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))
         (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))))
 (when (and *cross-target* (not (uiop:getenv "LEAF_R12_OUTPUT")))
-  (with-open-file (out "dist/android/leaf_r12-r41.ok" :direction :output :if-exists :supersede) (write-line "R41" out)))
+  (with-open-file (out "dist/android/leaf_r12-r42.ok" :direction :output :if-exists :supersede) (write-line "R42" out)))
 (format t "~&R12 native runtime ready.~%")
 (ext:quit)

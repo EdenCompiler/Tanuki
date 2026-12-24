@@ -85,6 +85,8 @@ or NIL. Letters come out small; the search does not mind."
 (defun game-reset (g &key (difficulty :normal) (intro t) (earned-magic intro))
   "PURE: G with a brand-new adventure: the valley as it was, the tanuki at the circle, nothing solved. What
 belongs to the program rather than the story (registry, terrain, settings, what is on disk) is kept."
+  (when (and (fboundp 'campaign-atlas-remote-p) (campaign-atlas-remote-p (game-world g)))
+    (setf g (campaign-atlas-install-map g :quoted-valley)))
   (let* ((registry (game-registry g))
          (g (game-with g :mode :explore :scene '() :queue '() :menu 0 :tab 0 :casts '() :snapshot nil :solved '()
                          :won nil :coach nil :duel nil :trial nil :creative-back nil :cast-count 0 :shake 0.0 :freeze-until 0.0 :toast "" :toast-until -1.0 :note-at -10.0 :hurt-at -10.0 :pace :normal :beat 0.0
@@ -206,7 +208,7 @@ first screen opened is the menu's BASE (:title or :pause): ESC from there resume
 (defun game-known-shrines (game)
   "The shrines whose words the palette offers: all of them in the training grove (which is for learning to write, not for
 earning words), otherwise the ones that have been restored."
-  (cond ((or (living-world-p (game-world game)) (pilgrimage-p (game-world game))) (remove-duplicates (append (campaign-magic-shrines (game-world game)) (game-solved game))))
+  (cond ((or (campaign-p (game-world game)) (living-world-p (game-world game)) (pilgrimage-p (game-world game))) (remove-duplicates (append (campaign-magic-shrines (game-world game)) (game-solved game))))
         ((or (coaching-p game) (creative-p game)) (mapcar #'shrine-id (registry-all-shrines (game-registry game))))
         ((demo-p (game-world game))
          (let ((w (game-world game)) (known (game-solved game)))
@@ -264,6 +266,8 @@ earning words), otherwise the ones that have been restored."
   "Procedurally born citizens have no static registry row."
   (let ((npc (registry-npc (game-registry g) nid)))
     (cond (npc (npc-name npc))
+          ((campaign-atlas-npc-info (game-world g) nid)
+           (first (campaign-atlas-npc-info (game-world g) nid)))
           ((npc-village-id nid) (resident-name (resident-of nid)))
           (t "Traveler"))))
 (defun npc-prompt-title (g nid)
@@ -332,6 +336,7 @@ turned, so the pause costs nothing but a beat of weight."
   "Start the conversation of the NPC standing at ENTITY. Its dialogue function sees the world as it is now."
   (let* ((registry (game-registry g)) (nid (entity-prop entity :npc))
          (npc (or (registry-npc registry nid)
+                  (campaign-atlas-npc (game-world g) nid (entity-pos entity))
                   (when (life-citizen-index nid)
                     (let ((profile (life-profile entity)))
                       (make-npc :id nid :name (resident-name profile) :kind :frontier-folk
@@ -341,11 +346,15 @@ turned, so the pause costs nothing but a beat of weight."
     (unless npc (return-from begin-talk g))
     (multiple-value-bind (lines effects open-shop)
         (multiple-value-bind (handled lines effects shop)
-            (demo-talk (game-world g) (game-solved g) (npc-id npc))
+            (when (fboundp 'campaign-talk) (campaign-talk (game-world g) (game-solved g) (npc-id npc)))
           (if handled (values lines effects shop)
-              (if (npc-dialogue npc)
-                  (funcall (npc-dialogue npc) (game-world g) (game-solved g))
-                  (values (list (list (npc-name npc) "...")) '() nil))))
+              (multiple-value-bind (demo-handled lines effects shop)
+                  (demo-talk (game-world g) (game-solved g) (npc-id npc))
+                (if demo-handled (values lines effects shop)
+                    (if (npc-dialogue npc)
+                        (multiple-value-bind (lines effects shop) (funcall (npc-dialogue npc) (game-world g) (game-solved g))
+                          (values (cond ((social-resident-p (npc-id npc)) (speech-resident-lines (game-world g) (npc-id npc) lines effects)) ((speech-character (npc-id npc)) (speech-named-lines (game-world g) (npc-id npc) lines)) (t lines)) effects shop))
+                        (values (list (list (npc-name npc) "...")) '() nil))))))
       (let* ((nid (npc-id npc))
              (p (game-player g))
              (d (v3- (entity-pos entity) (player-pos p)))
@@ -354,8 +363,8 @@ turned, so the pause costs nothing but a beat of weight."
                                       (world-put (game-world g) (entity-with-prop (entity-with-prop entity :yaw (atan (- (v3-x d)) (- (v3-z d)))) :moving 0.0))
                                       (game-world g))
                            :player (player-with p :yaw (atan (v3-x d) (v3-z d)) :vel (v3 0 0 0))
-                           :scene (list :npc nid :lines lines :line 0 :effects effects :shop (and open-shop (npc-shop npc))))))
-        (if (and (not (demo-p (game-world g))) (social-resident-p nid) (social-memory (game-world g) :met nid) (null effects))
+                           :scene (list :npc nid :lines lines :line 0 :effects effects :shop (and open-shop (npc-shop npc)) :character-dialogue (and (not (demo-p (game-world g))) (speech-conversation-p nid))))))
+        (if (and (not (demo-p (game-world g))) (social-resident-p nid) (social-memory (game-world g) :met nid) (null effects) (null lines))
             (social-hub g) (dialogue-start g))))))
 
 (defun end-talk (g)
@@ -371,7 +380,7 @@ turned, so the pause costs nothing but a beat of weight."
 
 (defun step-talk (g input dt)
   (let* ((g (idle-step g input dt)) (scene (game-scene g)))
-    (cond ((input-pressed-p input :escape) (if (eq (getf scene :social-stage) :stance) (social-hub g) (end-talk g)))
+    (cond ((input-pressed-p input :escape) (case (getf scene :social-stage) ((:stance :personal :campaign) (social-hub g)) (:speech-choice (speech-menu g :personal)) (t (end-talk g))))
           ((and (social-menu-p g) (input-pressed-p input :up))
            (game-with g :menu (mod (1- (game-menu g)) (length (social-options g)))))
           ((and (social-menu-p g) (input-pressed-p input :down))
@@ -428,7 +437,7 @@ turned, so the pause costs nothing but a beat of weight."
 ;;; The journal: tab 0 objectives, 1 lore, 2 foes, 3 the ledger, 4 the map (where ENTER travels to a waystone).
 
 (defun journal-tabs () '("OBJECTIVES" "LORE" "FOES" "LEDGER" "MAP" "REPUTATION" "RESIDENTS" "GLYPHS"))
-(defun open-map (g) (game-with g :mode :journal :tab +map-tab+ :menu 0))
+(defun open-map (g) (if (side-trip-p g) (game-with g :mode :journal :tab +map-tab+ :menu 0) (campaign-atlas-open g)))
 
 (defun open-objectives (g)
   (let* ((q (current-quest g))
@@ -437,6 +446,7 @@ turned, so the pause costs nothing but a beat of weight."
 
 (defun fast-travel (g)
   "Glide to the waystone selected on the map. Not out of a sealed ink ring."
+  (when (campaign-atlas-remote-p (game-world g)) (return-from fast-travel (campaign-atlas-open g)))
   (let* ((stops (waystones (game-registry g) (game-solved g) (game-world g))) (stop (nth (mod (game-menu g) (length stops)) stops)))
     (if (active-arena (game-world g))
         (game-say g "The ink ring holds you here." 3.0)
@@ -461,6 +471,11 @@ turned, so the pause costs nothing but a beat of weight."
           ((input-pressed-p input :page-down) (game-with g :menu (min (max 0 (1- count)) (+ (game-menu g) 8))))
           ((input-pressed-p input :page-up) (game-with g :menu (max 0 (- (game-menu g) 8))))
           ((and map-p (input-pressed-p input :confirm)) (fast-travel g))
+          ((and (campaign-p (game-world g)) (= (game-tab g) 0) (input-pressed-p input :confirm))
+           (let ((entry (nth (game-menu g) (quest-list g))))
+             (if (and entry (not (cdr entry)) (find (quest-id (car entry)) (campaign-quest-list g) :key (lambda (r) (quest-id (car r)))))
+                 (game-say (game-with g :world (world-set-flag (game-world g) :campaign-tracked (quest-id (car entry)))) "Objective tracked." 2f0)
+                 g)))
           ((input-pressed-p input :down) (game-with g :menu (if map-p (mod (1+ (game-menu g)) stops) (min (max 0 (1- count)) (1+ (game-menu g))))))
           ((input-pressed-p input :up) (game-with g :menu (if map-p (mod (1- (game-menu g)) stops) (max 0 (1- (game-menu g))))))
           (t g))))
@@ -470,6 +485,7 @@ turned, so the pause costs nothing but a beat of weight."
   (let ((registry (game-registry g)) (world (game-world g)) (solved (game-solved g)))
     (flet ((entry (q) (cons q (and (funcall (quest-done q) world solved) t))))
       (cond ((creative-p g) nil)
+            ((campaign-p world) (append (campaign-quest-list g) (mapcar #'entry (remove-if-not #'quest-side (registry-quests registry)))))
             ((living-world-p world) (mapcar #'entry (remove-if-not #'quest-side (registry-quests registry))))
             ((pilgrimage-p world) (pilgrimage-quest-list g))
             ((world-flag world :witness-demo)
@@ -482,6 +498,7 @@ turned, so the pause costs nothing but a beat of weight."
 
 (defun current-quest (g)
   "The first unfinished main objective, or NIL outside a story session."
+  (when (and (not (side-trip-p g)) (campaign-p (game-world g))) (return-from current-quest (campaign-current-quest g)))
   (when (or (creative-p g) (living-world-p (game-world g))) (return-from current-quest nil))
   (if (pilgrimage-p (game-world g)) (pilgrimage-current-quest g)
     (if (world-flag (game-world g) :witness-demo)
@@ -491,6 +508,8 @@ turned, so the pause costs nothing but a beat of weight."
 (defun cho-hint (g)
   "Cho the moth helps. Beside a shrine that is still waiting, each ask climbs a rung of its ladder (see primer.lisp); anywhere
 else she reads the next objective aloud."
+  (when (and (not (side-trip-p g)) (campaign-p (game-world g)))
+    (let ((q (campaign-current-quest g))) (return-from cho-hint (game-say g (format nil "Cho: ~A" (if q (quest-text q) "The covenant is complete. You can still explore, trade, and take side quests.")) 9f0))))
   (when (living-world-p (game-world g)) (return-from cho-hint (game-say g "Cho: This is your life. Explore, trade, study glyphs, visit a temple or choose how to face the border wars." 7.0)))
   (when (and (not (side-trip-p g)) (or (pilgrimage-p (game-world g)) (world-flag (game-world g) :witness-demo)))
     (let ((q (current-quest g)))
@@ -911,6 +930,7 @@ turns it back on whoever threw it."
   (unless (macro-function 'r15-sim-timed)
     (defmacro r15-sim-timed (category form) (declare (ignore category)) form)))
 (defun step-explore (g input dt)
+  (when (campaign-atlas-remote-p (game-world g)) (return-from step-explore (campaign-atlas-step g input dt)))
   (when (boundp '*r15-sim-costs*) (clrhash *r15-sim-costs*))
   (if (frozen-p g)
       (freeze-step g input dt)

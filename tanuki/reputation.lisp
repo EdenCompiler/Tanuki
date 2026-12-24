@@ -63,7 +63,9 @@ real world, arena, or Creative Sandbox."
          (next w) (copy f))
     (dolist (v villages)
       (let ((id (first v)))
-        (unless (member id (getf copy :reported-villages))
+        (unless (or (member id (getf copy :reported-villages))
+                    (case (world-flag next (list :campaign-weaving-law id))
+                      (:all t) (:natural (not (weave-arcane-p copy)))))
           (let ((witnesses (remove-if-not
                             (lambda (e)
                               (let ((nid (entity-prop e :npc)))

@@ -79,35 +79,17 @@
        (setf (mobile-shell-pending shell) nil (mobile-shell-done shell) nil
              (mobile-shell-game shell) (mobile-shell-result shell))))
     (t (let* ((g (mobile-shell-title shell)) (rows (menu-rows g)) (n (length rows))
-              (entered (world-generator-entry g input))
               (selected (mobile-menu-selection g input)))
-         (cond (entered (setf (mobile-shell-title shell) entered))
-               ((and (eq (menu-screen g) :world-generator) (input-pressed-p input :escape))
-                (setf (mobile-shell-title shell) (pop-screen g)))
-               ((input-pressed-p input :up)
+         (cond ((input-pressed-p input :up)
                 (setf (mobile-shell-title shell) (game-with g :menu (next-enabled rows (mod (1- (game-menu g)) n) -1))))
                ((input-pressed-p input :down)
                 (setf (mobile-shell-title shell) (game-with g :menu (next-enabled rows (mod (1+ (game-menu g)) n) 1))))
-               ((and (eq (menu-screen g) :world-generator) (member (game-menu g) '(0))
-                     (or (input-pressed-p input :left) (input-pressed-p input :right)))
-                (setf (mobile-shell-title shell)
-                      (funcall (menu-row-adjust (first rows)) g (if (input-pressed-p input :left) -1 1))))
                (selected
-                (cond
-                  ((eq (menu-screen g) :world-generator)
-                   (case selected
-                     (2 (mobile-enter-world shell directory mods-directory nil :seed (world-generator-seed g)))
-                     (3 (mobile-enter-world shell directory mods-directory nil :seed 0))
-                     (otherwise
-                      (let ((row (nth selected rows)))
-                        (when (menu-row-action row)
-                          (setf (mobile-shell-title shell)
-                                (funcall (menu-row-action row) (game-with g :menu selected))))))))
-                  ((string-equal (menu-row-label (nth selected rows)) "New Game")
-                   (setf (mobile-shell-title shell) (open-world-generator g)))
-                  ((string-equal (menu-row-label (nth selected rows)) "Quit")
-                   (setf (mobile-shell-quit shell) t))
-                  (t (mobile-enter-world shell directory mods-directory selected))))))))
+                ;; All normal menu rows, including New Game, use their authored
+                ;; canonical action after loading real world state. No seed picker.
+                (if (string-equal (menu-row-label (nth selected rows)) "Quit")
+                    (setf (mobile-shell-quit shell) t)
+                    (mobile-enter-world shell directory mods-directory selected)))))))
   shell)
 
 (defun mobile-main (app-pointer root)
