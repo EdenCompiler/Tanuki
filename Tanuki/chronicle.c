@@ -16,8 +16,9 @@ static uint32_t write_event(Game *g,int kind,int town,uint32_t actor,uint32_t su
     if(!enabled(g))return 0;ChronicleArchive *a=&g->chronicle;
     if(landmark&&a->landmark_count>=CHRONICLE_LANDMARKS)landmark=false;
     ChronicleEvent *e;
-    if(landmark)e=&a->landmarks[a->landmark_count++];
-    else{e=&a->recent[a->recent_cursor];a->recent_cursor=(a->recent_cursor+1)%CHRONICLE_RECENT;
+    uint32_t stamp=(uint32_t)fmaxf(0,floorf(g->time));
+    if(landmark){g->chronicle_landmark_clock[a->landmark_count]=stamp;e=&a->landmarks[a->landmark_count++];}
+    else{g->chronicle_recent_clock[a->recent_cursor]=stamp;e=&a->recent[a->recent_cursor];a->recent_cursor=(a->recent_cursor+1)%CHRONICLE_RECENT;
         if(a->recent_count<CHRONICLE_RECENT)a->recent_count++;}
     *e=(ChronicleEvent){.serial=++a->serial,.day=1+(uint32_t)fmaxf(0,floorf(g->time/120)),.actor=actor,
         .subject=subject,.town=(int8_t)(town_ok(town)?town:-1),.kind=kind,.landmark=landmark};
@@ -25,21 +26,27 @@ static uint32_t write_event(Game *g,int kind,int town,uint32_t actor,uint32_t su
 }
 static void legend(Game *g,uint32_t actor,int town,int title,const char *name,const char *text){
     ChronicleArchive *a=&g->chronicle;
-    for(int i=0;i<a->legend_count;i++)if(a->legends[i].actor==actor&&a->legends[i].town==town&&a->legends[i].title==title)return;
+    for(int i=0;i<a->legend_count;i++)if(a->legends[i].actor==actor&&a->legends[i].title==title&&
+        (a->legends[i].town==town||(g->terrain->reference_grid&&title!=2)))return;
     if(a->legend_count>=CHRONICLE_LEGENDS)return;
     uint32_t serial=write_event(g,CH_LEGEND,town,actor,title,text,true);
     ChronicleLegend *l=&a->legends[a->legend_count++];*l=(ChronicleLegend){actor,serial,town,title,false};
     snprintf(l->name,sizeof l->name,"%s",name);
 }
-static unsigned status_of(const Town *v){return v->destroyed?3:v->hunger>=CIVIC_FAMINE?2:v->hunger>0?1:0;}
+static unsigned status_of(const Game *g,int town){
+    const Town *v=&g->towns[town];
+    return g->terrain->reference_grid?g->civic_status[town]:v->destroyed?3:v->hunger>=CIVIC_FAMINE?2:v->hunger>0?1:0;
+}
 void chronicle_initialize(Game *g,bool fresh){
     if(!enabled(g)||g->chronicle.initialized)return;
     ChronicleArchive *a=&g->chronicle;a->initialized=true;
     for(int t=0;t<TOWN_COUNT;t++){
         ChronicleProfile *p=&a->town[t];const LifeCensus *life=&g->life_census[t];
-        p->status=status_of(&g->towns[t]);p->births=life->births;p->settlers=life->settlers;
-        p->deaths=life->deaths;p->departures=life->departures;p->casualties=g->towns[t].casualties;
-        char text[144];int used=snprintf(text,sizeof text,fresh?"%s founded by ":"First surviving census of %s: ",town_name(t));int count=0;
+        p->status=status_of(g,t);p->births=life->births;
+        p->settlers=g->terrain->reference_grid?g->economy[t].resettled:life->settlers;
+        p->deaths=g->terrain->reference_grid?g->economy[t].deaths:life->deaths;
+        p->departures=g->terrain->reference_grid?g->economy[t].displaced:life->departures;p->casualties=g->towns[t].casualties;
+        char text[144];int used=snprintf(text,sizeof text,fresh?(g->terrain->reference_grid?"%s was founded by ":"%s founded by "):"First surviving census of %s: ",town_name(t));int count=0;
         if(fresh)for(int i=0;i<g->creature_count;i++){
             const Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
             if(!l||c->town!=t)continue;
@@ -53,7 +60,7 @@ void chronicle_initialize(Game *g,bool fresh){
     }
 }
 void chronicle_note(Game *g,const char *text){
-    if(!enabled(g))return;
+    if(!enabled(g)||g->terrain->reference_grid)return;
     /* Typed civic events already have a structured entry. */
     const PolityState *p=&g->polity;
     if(p->event_count){const CivicEvent *e=&p->events[(p->event_cursor+CIVIC_EVENT_LIMIT-1)%CIVIC_EVENT_LIMIT];
@@ -69,11 +76,16 @@ void chronicle_civic(Game *g,int kind,int town,const char *text){
     if(!enabled(g))return;
     /* Research completion is recorded by the actual inventor and census
        milestones by the snapshot reconciliation. */
-    if(kind==CIVIC_DISCOVERY||kind==CIVIC_CENSUS)return;
+    if(kind==CIVIC_DISCOVERY||kind==CIVIC_CENSUS||
+       (g->terrain->reference_grid&&kind==CIVIC_RESEARCH))return;
     int type=kind==CIVIC_CONFLICT?CH_WAR:kind==CIVIC_SHIPMENT?CH_TRADE:kind==CIVIC_REPAIR?CH_CONSTRUCTION:
         kind==CIVIC_RESEARCH?CH_RESEARCH:kind==CIVIC_PLAYER?CH_PLAYER:CH_REPORT;
     bool landmark=kind==CIVIC_PLAYER&&(strstr(text,"armistice")||strstr(text,"witness")||strstr(text,"called a wanderer"));
     write_event(g,type,town,kind==CIVIC_PLAYER?UINT32_MAX:0,0,text,landmark);
+}
+void chronicle_research(Game *g,int town,int tech,const Creature *worker,const char *text){
+    const ResidentLife *l=life_record(g,worker);
+    write_event(g,CH_RESEARCH,town,l?l->id:worker->seed,(town+1)*10+tech,text,false);
 }
 void chronicle_invention(Game *g,int town,int tech,const Creature *worker,const char *text,bool first){
     if(!enabled(g))return;
@@ -116,19 +128,24 @@ static void place_monument(Game *g,int town){
     for(int i=0;i<24;i++){
         float angle=hall->yaw+i*LEAF_TAU/24;Vec3 p=vadd(hall->pos,V3(radius*sinf(angle),0,radius*cosf(angle)));
         p.y=terrain_height(g->terrain,p.x,p.z);
-        if(site_clear(g,p)){*m=(HistoryMonument){p,hall->yaw,20,true};char text[144];snprintf(text,sizeof text,"%s raised a memorial to its recorded history.",town_name(town));write_event(g,CH_CONSTRUCTION,town,0,0,text,true);return;}
+        if(site_clear(g,p)){*m=(HistoryMonument){p,hall->yaw,20,true};char text[144];snprintf(text,sizeof text,"%s raised a memorial to its recorded history.",town_name(town));if(!g->terrain->reference_grid)write_event(g,CH_CONSTRUCTION,town,0,0,text,true);return;}
     }
 }
 void chronicle_tick(Game *g){
     if(!enabled(g))return;chronicle_initialize(g,false);ChronicleArchive *a=&g->chronicle;
     const unsigned thresholds[]={14,36,72};char line[144];
     for(int t=0;t<TOWN_COUNT;t++){
+        if(g->terrain->reference_grid)community_reference_research_step(g,t);
         ChronicleProfile *p=&a->town[t];const Town *v=&g->towns[t];const LifeCensus *l=&g->life_census[t];
-        unsigned state=status_of(v);
-        static const char *states[]={"prosperity","shortage","famine","ruin"};
+        bool ref=g->terrain->reference_grid;
+        unsigned state=status_of(g,t);
+        static const char *states[]={"stable","shortage","famine","ruined","low"};
         if(state!=p->status){
-            snprintf(line,sizeof line,"%s went from %s to %s; %d residents remain.",town_name(t),states[p->status],states[state],v->population);
-            write_event(g,CH_DISASTER,t,0,state,line,state>=2);p->status=state;
+            if(!ref||state==CIVIC_STATE_FAMINE||state==CIVIC_RUINED||state==CIVIC_SHORTAGE||p->status==CIVIC_STATE_FAMINE){
+                snprintf(line,sizeof line,"%s went from %s to %s; %d residents remain.",town_name(t),states[p->status],states[state],v->population);
+                write_event(g,CH_DISASTER,t,0,state,line,state==CIVIC_STATE_FAMINE||state==CIVIC_RUINED);
+            }
+            p->status=state;
         }
         for(int k=0;k<3;k++)if(v->population>=(int)thresholds[k]&&!(p->growth&(1u<<k))){
             p->growth|=1u<<k;snprintf(line,sizeof line,"%s reached %u residents and became a %s.",town_name(t),thresholds[k],city_tier(thresholds[k]));
@@ -136,16 +153,20 @@ void chronicle_tick(Game *g){
             if(k==1&&p->founder){snprintf(line,sizeof line,"%s is remembered among the founders of %s.",p->founder_name,town_name(t));legend(g,p->founder,t,0,p->founder_name,line);}
         }
         if(v->population>=36)place_monument(g,t);
-        uint32_t now[]={l->births,l->settlers,l->deaths,l->departures,(uint32_t)v->casualties};
-        uint32_t *old[]={&p->births,&p->settlers,&p->deaths,&p->departures,&p->casualties};
-        const char *labels[]={"births","settlers","deaths","departures","military casualties"};
+        const TownEconomy *e=&g->economy[t];
+        uint32_t now[]={l->births,ref?e->deaths:l->settlers,ref?e->displaced:l->deaths,
+                        ref?e->resettled:l->departures,(uint32_t)v->casualties};
+        uint32_t *old[]={&p->births,ref?&p->deaths:&p->settlers,ref?&p->departures:&p->deaths,
+                         ref?&p->settlers:&p->departures,&p->casualties};
+        const char *labels[]={"births",ref?"lost":"settlers",ref?"refugees":"deaths",
+                              ref?"immigrants":"departures",ref?"casualties":"military casualties"};
         for(int j=0;j<5;j++){
             if(now[j]>*old[j]&&(!*old[j]||now[j]/5>*old[j]/5)){
                 snprintf(line,sizeof line,"%s's recorded %s reached %u.",town_name(t),labels[j],now[j]);write_event(g,j==4?CH_WAR:CH_PEOPLE,t,0,now[j],line,false);
             }
             *old[j]=now[j];
         }
-        if(v->trust>=25&&!(a->player_friends&(1u<<t))){
+        if(!ref&&v->trust>=25&&!(a->player_friends&(1u<<t))){
             a->player_friends|=1u<<t;snprintf(line,sizeof line,"The Wanderer earned the trust of %s.",town_name(t));
             legend(g,UINT32_MAX,t,2,"The Wanderer",line);
         }
@@ -153,6 +174,10 @@ void chronicle_tick(Game *g){
     const unsigned kills[]={3,10,25};
     for(int k=0;k<3;k++)if(g->deeds.foes>=kills[k]&&!(a->player_milestones&(1u<<k))){
         a->player_milestones|=1u<<k;snprintf(line,sizeof line,"The Wanderer defeated %u foes.",kills[k]);write_event(g,CH_PLAYER,-1,UINT32_MAX,kills[k],line,true);
+    }
+    if(g->terrain->reference_grid)for(int t=0;t<TOWN_COUNT;t++)if(g->towns[t].trust>=25&&!(a->player_friends&(1u<<t))){
+        a->player_friends|=1u<<t;snprintf(line,sizeof line,"The Wanderer earned the trust of %s.",town_name(t));
+        legend(g,UINT32_MAX,t,2,"The Wanderer",line);
     }
 }
 const char *chronicle_kind_name(int kind){
@@ -166,6 +191,12 @@ int chronicle_count(const Game *g,int filter){
     for(int i=0;i<a->recent_count;i++)n+=match(&a->recent[i],filter);
     for(int i=0;i<a->landmark_count;i++)n+=match(&a->landmarks[i],filter);
     return n;
+}
+uint32_t chronicle_event_clock(const Game *g,const ChronicleEvent *e){
+    if(!e)return 0;
+    if(e->landmark){for(int k=0;k<g->chronicle.landmark_count;k++)if(e==&g->chronicle.landmarks[k])return g->chronicle_landmark_clock[k];}
+    else{for(int k=0;k<g->chronicle.recent_count;k++)if(e==&g->chronicle.recent[k])return g->chronicle_recent_clock[k];}
+    return e->day?120*(e->day-1):0;
 }
 const ChronicleEvent *chronicle_event(const Game *g,int filter,int newest){
     const ChronicleArchive *a=&g->chronicle;int r=0,l=a->landmark_count-1;

@@ -1615,14 +1615,16 @@ static const Building *research_site(const Game *g, int town, BuildingKind role)
 }
 static bool technology_intact(const Game *g, int town, int index) {
     const CivicTechnology *tech = &g->polity.research[town].tech[index];
-    if (!tech->prototype || tech->prototype > g->object_count)
-        return false;
+    /* A discovered method may have no physical prototype if the
+       source yard search found no safe site. It remains known. */
+    if(!tech->prototype)return g->terrain->reference_grid&&tech->completed;
+    if(tech->prototype>g->object_count)return false;
     const WorldObject *p = &g->objects[tech->prototype - 1];
     return p->active && p->kind == OBJECT_INVENTION && p->role == 224 + town * 2 + index;
 }
 static bool technology_active(const Game *g, int town, int index) {
     return community_town_ok(town) && !g->towns[town].destroyed &&
-        technology_intact(g, town, index) && research_site(g, town, technology(town,index).site);
+        (!g->terrain->reference_grid||g->towns[town].population>0)&&technology_intact(g, town, index) && research_site(g, town, technology(town,index).site);
 }
 unsigned community_food_storage(const Game *g, int town) {
     return technology_active(g,town,1) ? 260 : 200;
@@ -1639,6 +1641,19 @@ int community_trade_bonus(const Game *g, int town) {
 static const Creature *researcher(const Game *g, int town, uint32_t seed, bool *working) {
     const Creature *best = NULL;
     *working = false;
+    if(g->terrain->reference_grid){
+        uint32_t order=UINT32_MAX;
+        for(int i=0;i<g->creature_count;i++){
+            const Creature *c=&g->creatures[i];const ResidentLife *life=life_record(g,c);
+            if(!life||c->town!=town||c->job!=JOB_WORKSHOP||life->stage!=LIFE_ADULT||life->hunger>=7)continue;
+            bool shift=resident_schedule_kind(g,c)==1;
+            if(c->seed==seed){*working=shift;return c;}
+            if(!best||(shift&&!*working)||(shift==*working&&life->id<order)){
+                best=c;*working=shift;order=life->id;
+            }
+        }
+        return best;
+    }
     for (int i = 0; i < g->creature_count; ++i) {
         const Creature *c = &g->creatures[i];
         if (!c->alive || !c->citizen || c->soldier || c->town != town || c->job != JOB_WORKSHOP)
@@ -1675,7 +1690,7 @@ static uint8_t prototype_place(Game *g, const Building *site, int town, int inde
     if (slot >= MAX_OBJECTS)
         return 0;
     for (int i = 0; i < 16; ++i) {
-        float a = LEAF_TAU * i / 16;
+        float a = LEAF_TAU * i / 16+(g->terrain->reference_grid?site->yaw:0);
         float r = fmaxf(site->width,site->length) / 2 + 2.7f;
         Vec3 q = land(g,vadd(site->pos,V3(sinf(a)*r,0,cosf(a)*r)));
         if (!prototype_clear(g,q)) continue;
@@ -1728,13 +1743,13 @@ static void research_tick(Game *g, int town) {
     if (!r->project && technology_intact(g,town,index)) return;
     const Building *site = research_site(g,town,def.site);
     bool working;
-    const Creature *worker = researcher(g,town,t->researcher,&working);
-    if (v->hunger || v->population < def.population || v->food < 3 + 2 * ((v->population + 5)/6) ||
+    bool ref=g->terrain->reference_grid;
+    const Creature *worker = researcher(g,town,ref&&!r->project?0:t->researcher,&working);
+    if ((ref&&reference_closed(g,town))||v->hunger || v->population < def.population || v->food < 3 + 2 * ((v->population + 5)/6) ||
         !site || !worker)
         return;
     if (!r->project) {
-        if (r->wood < def.wood || r->stone < def.stone || v->tools < def.tools)
-            return;
+        if(r->wood<def.wood+(ref?5:0)||r->stone<def.stone+(ref?3:0)||v->tools<def.tools+(ref?1:0))return;
         r->wood -= def.wood;
         r->stone -= def.stone;
         v->tools -= def.tools;
@@ -1742,6 +1757,7 @@ static void research_tick(Game *g, int town) {
         t->work = 0;
         t->researcher = worker->seed;
         snprintf(event,sizeof event,"%s began experiments into %s.",resident_name(worker),def.title);
+        if(ref)chronicle_research(g,town,index,worker,event);
         community_record(g,CIVIC_RESEARCH,town,event);
         return;
     }
@@ -1750,9 +1766,11 @@ static void research_tick(Game *g, int town) {
         ++t->work;
     if (t->work < 3) return;
     uint8_t slot = prototype_place(g,site,town,index);
-    if (!slot) return;
+    if(!slot&&!ref)return;
     t->prototype = slot;
-    snprintf(event,sizeof event,"%s of %s %s %s.",resident_name(worker),town_defs[town].name,
+    if(ref)snprintf(event,sizeof event,"%s of %s %s %s after 3 work shifts.",resident_name(worker),town_defs[town].name,
+             t->completed?"rebuilt":"invented",def.title);
+    else snprintf(event,sizeof event,"%s of %s %s %s.",resident_name(worker),town_defs[town].name,
              t->completed ? "rebuilt" : "invented",def.title);
     bool first=!t->completed;
     if (!t->completed) {
@@ -1765,6 +1783,9 @@ static void research_tick(Game *g, int town) {
     community_record(g,CIVIC_DISCOVERY,town,event);
 }
 
+void community_reference_research_step(Game *g,int town){
+    if(community_town_ok(town))research_tick(g,town);
+}
 void community_reference_faction_turn(Game *g){
     reference_military_tick(g);
     reference_artifact_tick(g);
@@ -1777,12 +1798,12 @@ void community_tick(Game *g) {
     for (int t = 0; t < TOWN_COUNT; t++) {
         Town *v = &g->towns[t];
         life_reconcile_town(g,t);
-        if(v->destroyed){resources_town_tick(g,t);continue;}
+        if(v->destroyed){if(!ref)resources_town_tick(g,t);continue;}
         if (v->hunger > 2)
             v->tension += 2;
         else if (v->tension > 0)
             v->tension--;
-        research_tick(g, t);
+        if(!ref)research_tick(g,t);
         heritage_production_tick(g,t);
     }
     if(!ref){border_tick(g);military_tick(g);artifact_tick(g);}

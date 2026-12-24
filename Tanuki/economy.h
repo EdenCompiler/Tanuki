@@ -4,6 +4,7 @@
 typedef struct {uint8_t from,to,tools,quota;} TradeRoute;
 extern const TradeRoute trade_routes[TRADE_ROUTE_COUNT];
 enum { CIVIC_FAMINE=12, CIVIC_MORTALITY=24 };
+enum { CIVIC_STABLE, CIVIC_SHORTAGE, CIVIC_STATE_FAMINE, CIVIC_RUINED, CIVIC_LOW };
 typedef struct {
     int population,food,tools,hunger,farms,storage,tool_bonus;
     float workforce,weather,food_factor;

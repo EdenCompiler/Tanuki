@@ -93,6 +93,10 @@ static int route_incoming(const Game *g,int from,int to,bool tools){
     int n=0;for(int i=0;i<MAX_CARAVANS;i++){const Caravan *c=&g->caravans[i];if(c->active&&c->from==from&&c->to==to)n+=tools?c->tools:c->food;}return n;
 }
 const char *economy_status(const Game *g,int town){
+    if(g->terrain->reference_grid){
+        static const char *names[]={"Stable","Shortage","Famine","Ruined","Low stores"};
+        return names[g->civic_status[town]<=CIVIC_LOW?g->civic_status[town]:CIVIC_STABLE];
+    }
     const Town *v=&g->towns[town];if(v->destroyed)return "Ruined";
     if(v->hunger>=CIVIC_FAMINE)return "Famine";if(g->economy[town].deficit>0)return "Shortage";
     return v->food<demand(v)?"Low stores":"Stable";
@@ -119,6 +123,8 @@ void economy_produce(Game *g,int i,int farms,int workshops,int homes){
     });
     e->produced=r.produced;e->need=r.need;e->fed=r.consumed;e->deficit=r.deficit;
     e->made_tools=r.made_tools;e->used_tools=r.used_tools;
+    if(source)g->civic_status[i]=v->destroyed||!v->population?CIVIC_RUINED:
+        r.hunger>=CIVIC_FAMINE?CIVIC_STATE_FAMINE:r.deficit?CIVIC_SHORTAGE:r.food<r.need?CIVIC_LOW:CIVIC_STABLE;
     bool new_famine=v->hunger<CIVIC_FAMINE&&r.hunger>=CIVIC_FAMINE;
     v->food=r.food;v->tools=r.tools;v->hunger=r.hunger;v->population=r.population;
     e->displaced+=r.refugees;e->refugees+=r.refugees;e->deaths+=r.deaths;

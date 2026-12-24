@@ -5,6 +5,7 @@ enum { CITY_NONE, CITY_RESIDENTIAL, CITY_MARKET, CITY_INDUSTRY, CITY_STORAGE, CI
 const char *city_tier(int population);
 const char *city_district_name(int district);
 int city_district_count(const Game *g,int town,int district);
+int city_demand_kind(const Game *g,int town);
 void city_growth_tick(Game *g);
 void city_households(Game *g);
 bool city_worker_goal(const Game *g,const Creature *c,Vec3 *goal);

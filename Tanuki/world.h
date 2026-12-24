@@ -485,6 +485,8 @@ typedef struct {
     _Alignas(8) uint8_t military_pending[6]; /* source equipment shipments */
     uint8_t civic_workbenches[TOWN_COUNT]; /* 0 planned, 1 built, 2 destroyed */
     uint32_t artifact_parts_overflow[TOWN_COUNT],artifact_seals_overflow[TOWN_COUNT];
+    _Alignas(8) uint8_t civic_status[TOWN_COUNT]; /* stable/shortage/famine/ruined/low */
+    uint32_t chronicle_recent_clock[CHRONICLE_RECENT],chronicle_landmark_clock[CHRONICLE_LANDMARKS];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

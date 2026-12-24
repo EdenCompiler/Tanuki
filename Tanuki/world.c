@@ -479,7 +479,7 @@ void game_civic_reference_turn(Game *g){
         bool lost=false;
         for(int k=0;k<g->building_count;k++){
             const Building *b=&g->buildings[k];
-            if(b->town==i&&b->role==HALL&&b->built&&b->hp<=0){lost=true;break;}
+            if(b->town==i&&b->role==HALL&&b->built&&b->hp<=0&&!g->city_lots[k].assigned){lost=true;break;}
         }
         if(lost&&!v->destroyed){
             /* The source marks a destroyed hall closed immediately, then
@@ -1342,7 +1342,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 42 };
+enum { C_SAVE_VERSION = 43 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1367,6 +1367,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 42 && h.size == offsetof(Game,civic_status)) ||
                (h.version == 41 && h.size == offsetof(Game,military_pending)) ||
                (h.version == 40 && h.size == offsetof(Game,civic_pending)) ||
                (h.version == 39 && h.size == offsetof(Game,cold_people)) ||
@@ -1492,7 +1493,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         if(!isfinite(s->x)||!isfinite(s->z)||!isfinite(s->radius)||s->radius<1||s->radius>6)return false;}
     if(tmp.chronicle.recent_count>CHRONICLE_RECENT||tmp.chronicle.recent_cursor>=CHRONICLE_RECENT||
        tmp.chronicle.landmark_count>CHRONICLE_LANDMARKS||tmp.chronicle.legend_count>CHRONICLE_LEGENDS)return false;
-    for(int i=0;i<TOWN_COUNT;i++)if(tmp.chronicle.town[i].status>3)return false;
+    for(int i=0;i<TOWN_COUNT;i++)if(tmp.chronicle.town[i].status>(h.version>=43?4:3)||tmp.civic_status[i]>4)return false;
     for(int i=0;i<CHRONICLE_RECENT;i++)tmp.chronicle.recent[i].text[143]=0;
     for(int i=0;i<CHRONICLE_LANDMARKS;i++)tmp.chronicle.landmarks[i].text[143]=0;
     for(int i=0;i<CHRONICLE_LEGENDS;i++)tmp.chronicle.legends[i].name[39]=0;
@@ -1513,6 +1514,16 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(h.version<43){
+        for(int k=0;k<g->chronicle.recent_count;k++)g->chronicle_recent_clock[k]=g->chronicle.recent[k].day?120*(g->chronicle.recent[k].day-1):0;
+        for(int k=0;k<g->chronicle.landmark_count;k++)g->chronicle_landmark_clock[k]=g->chronicle.landmarks[k].day?120*(g->chronicle.landmarks[k].day-1):0;
+        if(terrain->reference_grid)for(int i=0;i<TOWN_COUNT;i++){
+            const Town *v=&g->towns[i];const TownEconomy *e=&g->economy[i];ChronicleProfile *p=&g->chronicle.town[i];
+            g->civic_status[i]=v->destroyed||!v->population?CIVIC_RUINED:v->hunger>=12?CIVIC_STATE_FAMINE:
+                e->deficit?CIVIC_SHORTAGE:v->food<economy_demand(v->population)?CIVIC_LOW:CIVIC_STABLE;
+            p->status=g->civic_status[i];p->deaths=e->deaths;p->departures=e->displaced;p->settlers=e->resettled;
+        }
+    }
     combat_reset(g);
     /* Preserve the finite drive/momentum state independently of the
        intentionally canceled combat actions on load. */

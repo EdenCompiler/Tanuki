@@ -54,6 +54,7 @@ const CivicEvent *community_civic_event(const Game *g, unsigned newest_index);
 void community_record(Game *g, CivicEventKind kind, int town, const char *text);
 void community_tick(Game *g);
 void community_reference_faction_turn(Game *g);
+void community_reference_research_step(Game *g,int town);
 uint32_t community_artifact_stock(const Game *g,int town,bool seals);
 void community_step(Game *g, float dt);
 void community_spawn_resident(Game *g, int town, int index);

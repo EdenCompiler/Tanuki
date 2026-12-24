@@ -1,0 +1,40 @@
+;;;; sbcl --script tests/export-r39-city-projects.lisp /path/to/Tanuki-main/ tests/fixtures/r39_city_projects.h
+(require :asdf)
+(pushnew (uiop:ensure-directory-pathname (first (uiop:command-line-arguments))) asdf:*central-registry* :test #'equal)
+(handler-bind ((style-warning #'muffle-warning)) (asdf:load-system :tanuki))
+(in-package :tanuki)
+(let* ((*world-generation-cell-step* 10f0) (*terrain-sampling-step* 10f0)
+       (g (living-world-start (new-game :cells 360 :intro nil) :normal))
+       (w (game-world g))
+       (path (or (second (uiop:command-line-arguments)) "tests/fixtures/r39_city_projects.h")))
+  ;; Prepaid projects with fixed legal inputs. Source city-growth-step owns
+  ;; worker selection, shift progress, finish, demand and archive entries.
+  (loop for v in +frontier-villages+ for i from 0
+        for id = (first v) for district = (first (nth i +city-districts+))
+        for role = (city-role district id (1+ i)) do
+    (let ((p (village-world-point v 0 65)) (a (village-world-point v 0 53)))
+      (setf w (civic-update w id (lambda (s)
+                (setf (getf s :population) 40 (getf s :food) 100
+                      (getf s :wood) 0 (getf s :stone) 0 (getf s :tools) 0) s))
+            w (world-set-flag w (list :city-project id)
+                (list :district district :role role :seed (+ 10001 i)
+                      :position (list (v3-x p) (v3-z p)) :yaw (village-yaw v)
+                      :anchor (list (v3-x a) (v3-z a)) :builder nil :work 0 :required (if (eq role :hall) 4 2))))))
+  (with-open-file (out path :direction :output :if-exists :supersede)
+    (format out "/* Executed source city-growth-step for prepaid projects. */~%static const CityPhase city_phases[14][6]={~%")
+    (dotimes (turn 14)
+      (setf w (city-growth-step (world-with w :clock (float (* 20 (1+ turn)) 1f0))))
+      (format out "{~%")
+      (dolist (v +frontier-villages+)
+        (let* ((id (first v)) (p (world-flag w (list :city-project id)))
+               (b (and p (world-entity w (getf p :builder))))
+               (d (city-demand w id)))
+          (format out "{~{~D~^,~}},~%"
+                  (list (if p 1 0) (getf p :work 0) (getf p :required 0)
+                        (if b (getf (resident-of (entity-prop b :npc)) :seed) 0)
+                        (length (city-buildings w id)) (civic-home-count w id)
+                        (if d (1+ (position d +city-districts+ :key #'first)) 0)
+                        (count-if (lambda (e) (and (eq (getf e :town) id) (eq (getf e :kind) :construction))) (history-events w))))))
+      (format out "},~%"))
+    (format out "};~%")))
+(uiop:quit 0)
