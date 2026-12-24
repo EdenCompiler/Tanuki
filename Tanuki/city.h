@@ -11,6 +11,11 @@ bool city_reference_search(const Game *g,int town,int district,uint32_t seed,Bui
 void city_growth_tick(Game *g);
 void city_households(Game *g);
 bool city_worker_goal(const Game *g,const Creature *c,Vec3 *goal);
+bool city_cold_worker_goal(const Game *g,const ColdCitizen *c,Vec3 *goal);
+float city_reference_structure_radius(const Game *g,const Building *b);
+bool city_reference_site_clear(const Game *g,Vec3 p,float radius);
+bool city_reference_site_flat(const Game *g,Vec3 p,float radius);
+bool city_reference_site_flat(const Game *g,Vec3 p,float radius);
 bool city_home_goal(const Game *g,const Creature *c,Vec3 *goal);
 bool city_road_anchor(const Game *g,int building,Vec3 *anchor);
 void city_construction_model(Mesh *m,const Game *g,Vec3 focus,float range);

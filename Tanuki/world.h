@@ -26,7 +26,7 @@
 #define OPENING_YAW (LEAF_PI-.70f)
 #define POKO_WORLD_SCALE 1.f
 #define TOWN_COUNT 6
-#define MAX_BUILDINGS 144
+#define MAX_BUILDINGS 512
 #define MAX_CREATURES 320
 #define HABITAT_COUNT 10
 #define MAX_AIR_CELLS 12
@@ -76,12 +76,12 @@ typedef enum { NATURAL, ARCANE } Energy;
 typedef enum { ATTRACT, REPEL, ORBIT, JET, UPDRAFT } Flow;
 typedef enum { DISC, RING, BEAM } Shape;
 typedef enum { NONE, FIRE, WATER, COLD, CHARGE, STEAM, ICE, CONDUCTIVE } Element;
-enum { CIVIC_ROAD_LIMIT=96 };
+enum { CIVIC_ROAD_LIMIT=512 };
 typedef struct {float ax,az,bx,bz,half;uint16_t key;uint8_t stage,kind;} CivicRoad;
 typedef struct {CivicRoad built[CIVIC_ROAD_LIMIT],project;uint16_t count,builder;uint8_t straw,work,required;bool active;} CivicRoadPlan;
 /* Pointer-free 24m height index for built road strips. Rebuilt only when
    the road plan changes; overflow falls back to exact linear sampling. */
-enum { ROAD_GRID_DIM=150, ROAD_GRID_LINKS=4096 };
+enum { ROAD_GRID_DIM=150, ROAD_GRID_LINKS=32768 };
 typedef struct {uint16_t road,next;} CivicRoadCellLink;
 typedef struct {
     uint16_t heads[ROAD_GRID_DIM*ROAD_GRID_DIM],count;
@@ -555,6 +555,8 @@ typedef struct {
     uint32_t source_building_ids[MAX_BUILDINGS],source_object_ids[MAX_OBJECTS];
     uint32_t source_shot_ids[MAX_PROJECTILES],source_loot_ids[MAX_LOOT],source_reward_ids[MAX_SOURCE_REWARDS];
     uint32_t source_monument_ids[TOWN_COUNT];
+    /* Stable crew identity survives resident streaming and slot reuse. */
+    _Alignas(8) uint32_t source_city_builder_id[TOWN_COUNT],source_road_builder_id[TOWN_COUNT];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

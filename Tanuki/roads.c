@@ -107,12 +107,21 @@ static bool same_segment(const CivicRoad *a,const CivicRoad *b){
 }
 static int source_find(const CivicRoadPlan *p,const CivicRoad *r){
     int i=find(p,r->key);if(i>=0)return i;
-    /* Preserve already-built roads when loading an earlier native save. */
-    for(i=0;i<p->count;i++)if(same_segment(&p->built[i],r))return i;
+    /* Preserve legacy native roads when loading earlier saves without
+       confusing two distinct source city-link entities on the same frontage.
+       Source links use independent keys; only old non-source keys can be
+       reconciled by geometry when a newer source key does not yet exist. */
+    for(i=0;i<p->count;i++){
+        unsigned old=p->built[i].key;
+        if(old>=10000)continue; /* authored source grid or keyed source city link */
+        if(r->key>=20000&&old<4000)continue; /* old city extensions used 4000+ */
+        if(r->key<20000&&old>=4000)continue;
+        if(same_segment(&p->built[i],r))return i;
+    }
     return -1;
 }
 static bool destination_exists(const Game *g,int town,const RoadDestination *d){
-    if(d->kind==3)return true; /* source village well */
+    if(d->kind==3)return g->source_well_damage[town]<10; /* ruined wells create no new demand */
     if(d->kind==4){
         if(!g->civic_stalls[town])return false;
         return civic_source_prop_at(g,town,CIVIC_PLOT_STALL,d->x,d->z);
@@ -139,29 +148,41 @@ static void source_candidate(const Game *g,int town,const CivicRoad *r,const Vec
     float value=d+(r->kind==1?-20.f:0)+(joins?-4.f:0);
     if(value<*score){*score=value;*best=*r;best->stage=1;}
 }
+static Vec3 source_road_entrance(const Building *b,float offset){
+    RoomPlan plan=room_plan(b);
+    return room_world(b,V3(0,0,room_front(plan,false)+offset*(plan.source?plan.sz:1.f)));
+}
 static bool choose_source(Game *g,int town,CivicRoad *out){
     const SourceRoadTown *source=&r39_roads[town];CivicRoadPlan *p=&g->civic_roads[town];Town *v=&g->towns[town];
-    Vec3 dest[64];int n=0;bool exists[64]={0};
-    for(unsigned j=0;j<source->destination_count&&j<64;j++){
+    /* Source entities are ordered by logical ID, not actor/building slot.
+       Include every existing dynamic destination, rather than truncating
+       a large city's demand to the first 64 physical entries. */
+    Vec3 dest[64+MAX_BUILDINGS];int n=0;
+    for(size_t j=0;j<source->destination_count;j++){
         const RoadDestination *d=&source->destinations[j];
-        if(destination_exists(g,town,d)){exists[j]=true;if(n<64)dest[n++]=V3(d->dx,0,d->dz);}
+        if(destination_exists(g,town,d))dest[n++]=V3(d->dx,0,d->dz);
     }
-    for(int i=0;i<g->building_count&&n<64;i++){
+    int ordered[MAX_BUILDINGS],count=0;
+    for(int i=0;i<g->building_count;i++){
         const Building *b=&g->buildings[i];
-        if(b->town==town&&b->built&&b->hp>0&&g->city_lots[i].assigned)
-            dest[n++]=b->role==FARM?b->pos:room_world(b,V3(0,0,room_front(room_plan(b),false)+.45f));
+        if(b->town!=town||!b->built||b->hp<=0||!g->city_lots[i].assigned)continue;
+        if(b->role==HOME||b->role==SHOP||b->role==WORKSHOP||b->role==STOREHOUSE||b->role==FARM||b->role==HALL)
+            dest[n++]=b->role==FARM?b->pos:source_road_entrance(b,.45f);
+        uint32_t id=civic_source_building_id(g,i);int j=count++;
+        while(j&&civic_source_building_id(g,ordered[j-1])>id){ordered[j]=ordered[j-1];j--;}
+        ordered[j]=i;
     }
     float score=1e6f;CivicRoad next={0};
     if(p->count<CIVIC_ROAD_LIMIT){
-        for(unsigned j=0;j<source->destination_count&&j<64;j++)if(exists[j]&&source->destinations[j].link.key)
+        for(size_t j=0;j<source->destination_count;j++)if(source->destinations[j].link.key&&destination_exists(g,town,&source->destinations[j]))
             source_candidate(g,town,&source->destinations[j].link,dest,n,&next,&score);
         /* Procedural city links are generated from completed city lots, and
            consecutive segments must connect to the preceding finished one. */
-        for(int i=0;i<g->building_count;i++){
-            const Building *b=&g->buildings[i];Vec3 anchor;
-            if(b->town!=town||!b->built||b->hp<=0||!city_road_anchor(g,i,&anchor))continue;
-            Vec3 door=b->role==FARM?vadd(b->pos,vmul(vunit(vsub(anchor,b->pos)),5.2f)):
-                room_world(b,V3(0,0,room_front(room_plan(b),false)+.75f));
+        for(int k=0;k<count;k++){
+            int i=ordered[k];const Building *b=&g->buildings[i];Vec3 anchor;
+            if(!city_road_anchor(g,i,&anchor))continue;
+            Vec3 delta=vsub(anchor,b->pos);delta.y=0;
+            Vec3 door=b->role==FARM?vadd(b->pos,vmul(vunit(delta),5.2f)):source_road_entrance(b,.75f);
             int pieces=(int)fmaxf(1,ceilf(xzdist(door,anchor)/8));
             for(int j=0;j<pieces;j++){
                 int key=20000+i*32+j;
@@ -192,15 +213,43 @@ static bool choose_source(Game *g,int town,CivicRoad *out){
     if(upgrade){*out=p->built[straw];out->stage=2;return true;}
     return false;
 }
-static int builder(const Game *g,int town){
+typedef struct {int slot,rank;uint32_t life_id,order;bool working;} RoadCrew;
+static uint32_t active_builder_life(const Game *g,int town,uint16_t slot){
+    if(!slot||slot>g->creature_count)return 0;
+    const Creature *c=&g->creatures[slot-1];const ResidentLife *l=life_record(g,c);
+    return l&&c->town==town?l->id:0;
+}
+static uint32_t road_builder_id(const Game *g,int town){
+    const CivicRoadPlan *p=&g->civic_roads[town];
+    if(!p->active)return 0;
+    return g->source_road_builder_id[town]?g->source_road_builder_id[town]:active_builder_life(g,town,p->builder);
+}
+bool civic_road_builder_is(const Game *g,int town,uint32_t life_id){
+    return town>=0&&town<TOWN_COUNT&&life_id&&road_builder_id(g,town)==life_id;
+}
+static void consider_crew(const Game *g,int town,const Creature *c,const ResidentLife *l,int slot,RoadCrew *best){
+    if(!l||c->town!=town||l->stage==LIFE_CHILD||l->hunger>=9)return;
+    if(g->city_projects[town].active){
+        uint32_t other=g->source_city_builder_id[town];
+        if(!other)other=active_builder_life(g,town,g->city_projects[town].builder);
+        if(other==l->id)return;
+    }
+    bool work=resident_reference_activity(g,c,l)==1;
+    int rank=work?(c->job==JOB_WORKSHOP?0:1):(c->job==JOB_WORKSHOP?2:3);
+    uint32_t order=resident_reference_identity(g,c,l);
+    if(rank<best->rank||(rank==best->rank&&order<best->order))
+        *best=(RoadCrew){slot,rank,l->id,order,work};
+}
+static RoadCrew builder(const Game *g,int town){
+    RoadCrew best={.slot=-1,.rank=5,.order=UINT32_MAX};
     if(g->terrain->reference_grid){
-        int best=-1,rank=5;uint32_t id=UINT32_MAX;
         for(int i=0;i<g->creature_count;i++){
-            const Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
-            if(!l||c->town!=town||l->stage==LIFE_CHILD||l->hunger>=9||
-               (g->city_projects[town].active&&g->city_projects[town].builder==i+1))continue;
-            bool work=resident_schedule_kind(g,c)==1;int r=work?(c->job==JOB_WORKSHOP?0:1):(c->job==JOB_WORKSHOP?2:3);
-            if(r<rank||(r==rank&&l->id<id)){best=i;rank=r;id=l->id;}
+            const Creature *c=&g->creatures[i];
+            if(c->town==town)consider_crew(g,town,c,life_record(g,c),i,&best);
+        }
+        for(int i=0;i<g->cold_count;i++){
+            const ColdCitizen *p=&g->cold_people[i];Creature c;
+            if(p->town==town&&life_cold_snapshot(p,&c))consider_crew(g,town,&c,&p->life,-1,&best);
         }
         return best;
     }
@@ -210,9 +259,14 @@ static int builder(const Game *g,int town){
         if(!c->alive||!c->citizen||c->hostile||c->soldier||c->town!=town||c->hunger>=9||!life_can_work(g,c)||
            (g->city_projects[town].active&&g->city_projects[town].builder==i+1))continue;
         if(fallback<0)fallback=i;
-        if(resident_schedule_kind(g,c)==1)return i;
+        if(resident_schedule_kind(g,c)==1){fallback=i;break;}
     }
-    return fallback;
+    if(fallback>=0){best.slot=fallback;best.working=resident_schedule_kind(g,&g->creatures[fallback])==1;}
+    return best;
+}
+static void set_builder(Game *g,int town,RoadCrew crew){
+    g->civic_roads[town].builder=(uint16_t)(crew.slot+1);
+    if(g->terrain->reference_grid)g->source_road_builder_id[town]=crew.life_id;
 }
 static bool pay(Game *g,int town,CivicRoad r){
     CivicRoadPlan *p=&g->civic_roads[town];Town *v=&g->towns[town];
@@ -271,12 +325,13 @@ void civic_roads_tick(Game *g){
         Town *v=&g->towns[t];CivicRoadPlan *p=&g->civic_roads[t];bool ref=g->terrain->reference_grid;
         if(ref?(v->destroyed||v->population<=0||g->civic_status[t]==CIVIC_SHORTAGE||g->civic_status[t]==CIVIC_STATE_FAMINE||g->civic_status[t]==CIVIC_RUINED):
            (v->destroyed||v->hunger>=CIVIC_FAMINE||v->population<4))continue;
-        int i=builder(g,t);if(ref&&i<0)continue;
+        RoadCrew crew=builder(g,t);bool have=ref?crew.life_id!=0:crew.slot>=0;
+        if(ref&&!have)continue;
         p->straw=(uint8_t)fminf(100,p->straw+fmaxf(1,v->population/5));
-        if(i<0)continue;
+        if(!have)continue;
         if(p->active){
-            p->builder=i+1;
-            if(resident_schedule_kind(g,&g->creatures[i])!=1)continue;
+            set_builder(g,t,crew);
+            if(!crew.working)continue;
             if(++p->work<p->required)continue;
             int old=ref?source_find(p,&p->project):find(p,p->project.key);
             if(old>=0&&ref){
@@ -290,24 +345,37 @@ void civic_roads_tick(Game *g){
             }
             char msg[96];snprintf(msg,sizeof msg,"%s completed a %s road section.",town_defs[t].name,
                 p->project.stage==1?"straw":p->project.stage==2?"stone":"cultural");
-            community_record(g,CIVIC_REPAIR,t,msg);p->active=false;
+            community_record(g,CIVIC_REPAIR,t,msg);p->active=false;g->source_road_builder_id[t]=0;
         }else{
             CivicRoad road;
             if((ref?choose_source(g,t,&road):choose(g,t,&road))&&pay(g,t,road)){
-                p->project=road;p->builder=i+1;p->active=true;p->work=0;
+                p->project=road;set_builder(g,t,crew);p->active=true;p->work=0;
                 p->required=ref?road.stage:1+(uint8_t)ceilf(xzdist(a_point(&road),b_point(&road))/9)+road.stage-1;
             }
         }
     }
     civic_roads_sync(g);
 }
-bool civic_road_worker_goal(const Game *g,const Creature *c,Vec3 *goal){
-    const CivicRoadPlan *p=&g->civic_roads[c->town];
-    if(!p->active||p->builder!=(uint16_t)(c-g->creatures+1))return false;
+static bool worker_goal(const Game *g,int town,Vec3 *goal){
+    const CivicRoadPlan *p=&g->civic_roads[town];
     *goal=vlerp(a_point(&p->project),b_point(&p->project),.5f);
     Vec3 d=vunit(vsub(b_point(&p->project),a_point(&p->project)));
     *goal=vadd(*goal,V3(d.z*(g->terrain->reference_grid?.8f:.7f),0,-d.x*(g->terrain->reference_grid?.8f:.7f)));
     goal->y=terrain_height(g->terrain,goal->x,goal->z);return true;
+}
+bool civic_road_worker_goal(const Game *g,const Creature *c,Vec3 *goal){
+    if(c->town<0||c->town>=TOWN_COUNT)return false;
+    const CivicRoadPlan *p=&g->civic_roads[c->town];if(!p->active)return false;
+    if(g->terrain->reference_grid){
+        const ResidentLife *l=life_record(g,c);
+        if(!l||!civic_road_builder_is(g,c->town,l->id))return false;
+    }else if(p->builder!=(uint16_t)(c-g->creatures+1))return false;
+    return worker_goal(g,c->town,goal);
+}
+bool civic_road_cold_worker_goal(const Game *g,const ColdCitizen *c,Vec3 *goal){
+    if(!g->terrain->reference_grid||!c||!c->life.live||c->journey||c->town>=TOWN_COUNT||
+       !civic_road_builder_is(g,c->town,c->life.id))return false;
+    return worker_goal(g,c->town,goal);
 }
 static float source_rise(const CivicRoad *r,float x,float z){
     float dx=r->bx-r->ax,dz=r->bz-r->az,px=x-r->ax,pz=z-r->az;
@@ -359,8 +427,10 @@ bool civic_road_near(const Game *g,int town,Vec3 p,float distance){
     for(int k=0;k<plan->count;k++)if(dist(&plan->built[k],p)<distance)return true;
     return false;
 }
-static Color road_color(int town,int stage){
+static Color road_color(int town,int stage,bool source){
     const Color cultural[6]={{.57f,.46f,.67f,1},{.66f,.38f,.25f,1},{.57f,.72f,.79f,1},{.60f,.37f,.20f,1},{.49f,.47f,.43f,1},{.30f,.33f,.37f,1}};
+    const Color source_cultural[6]={{.56f,.72f,.67f,1},{.72f,.36f,.24f,1},{.67f,.76f,.83f,1},{.68f,.49f,.28f,1},{.66f,.63f,.59f,1},{.36f,.37f,.43f,1}};
+    if(source)return stage==1?RGB(.72f,.57f,.27f):stage==2?RGB(.64f,.61f,.54f):source_cultural[town];
     return stage==1?RGB(.68f,.53f,.31f):stage==2?RGB(.57f,.54f,.49f):cultural[town];
 }
 void civic_roads_model(Mesh *m,const Game *g,int town,Vec3 focus,float range,bool low){
@@ -369,12 +439,15 @@ void civic_roads_model(Mesh *m,const Game *g,int town,Vec3 focus,float range,boo
         const CivicRoad *r=&plan->built[k];Vec3 a=a_point(r),b=b_point(r),forward=vunit(vsub(b,a)),side=V3(forward.z,0,-forward.x);
         if(dist(r,focus)>range+4)continue;
         float width=civic_road_width(r),length=xzdist(a,b);int n=(int)ceilf(length/(low?.75f:.48f)),across=low?4:6;
-        Color base=road_color(town,r->stage);
+        Color base=road_color(town,r->stage,g->terrain->reference_grid);
+        /* Different deterministic layer biases prevent coincident junction
+           strips from z-fighting without rebuilding the terrain grid. */
+        float bias=g->terrain->reference_grid?.006f+.002f*(r->key%5):.009f;
         for(int j=0;j<n;j++)for(int col=0;col<across;col++){
             Vec3 c=vlerp(a,b,j/(float)n),d=vlerp(a,b,(j+1)/(float)n);
             float x=width*(2*col/(float)across-1),y=width*(2*(col+1)/(float)across-1);
             Vec3 q[]={vadd(c,vmul(side,x)),vadd(c,vmul(side,y)),vadd(d,vmul(side,x)),vadd(d,vmul(side,y))};
-            for(int v=0;v<4;v++)q[v].y=terrain_height(g->terrain,q[v].x,q[v].z)+.009f;
+            for(int v=0;v<4;v++)q[v].y=terrain_height(g->terrain,q[v].x,q[v].z)+bias;
             float noise=leaf_unit(leaf_hash2(r->key+j*31,col+town*73));
             float pigment=.86f+.17f*noise;
             /* Each mature road has a culture-specific visible construction

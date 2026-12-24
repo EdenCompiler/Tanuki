@@ -17,6 +17,8 @@ const LifeMemorial *life_remembered(const Game *g,uint32_t id);
 void life_reference_households(Game *g);
 void life_reference_outgoing(Game *g,int town);
 void life_cold_step(Game *g,float dt);
+/* Source frontier walk: logical street/door state, endpoint collision, raised floor. */
+void life_reference_move(Game *g,Creature *c,float span,float speed);
 void life_reconcile_town(Game *g,int town);
 void life_depart(Game *g,Creature *c,bool dead);
 bool life_cold_snapshot(const ColdCitizen *p,Creature *out);

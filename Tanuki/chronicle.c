@@ -3,6 +3,7 @@
 #include "life.h"
 #include "community.h"
 #include "city.h"
+#include "roads.h"
 #include "village_plan.h"
 #include "room_plan.h"
 #include "../Leaf/surface.h"
@@ -92,16 +93,21 @@ void chronicle_road_milestone(Game *g,int town,int stage){
     snprintf(text,sizeof text,"%s completed its first %s road.",town_name(town),name);
     write_event(g,CH_CONSTRUCTION,town,0,stage,text,true);
 }
-void chronicle_research(Game *g,int town,int tech,const Creature *worker,const char *text){
-    const ResidentLife *l=life_record(g,worker);
-    write_event(g,CH_RESEARCH,town,l?l->id:worker->seed,(town+1)*10+tech,text,false);
+void chronicle_research_person(Game *g,int town,int tech,const Creature *worker,const ResidentLife *life,const char *text){
+    write_event(g,CH_RESEARCH,town,life?life->id:worker->seed,(town+1)*10+tech,text,false);
 }
-void chronicle_invention(Game *g,int town,int tech,const Creature *worker,const char *text,bool first){
+void chronicle_research(Game *g,int town,int tech,const Creature *worker,const char *text){
+    chronicle_research_person(g,town,tech,worker,life_record(g,worker),text);
+}
+void chronicle_invention_person(Game *g,int town,int tech,const Creature *worker,const ResidentLife *life,const char *text,bool first){
     if(!enabled(g))return;
-    const ResidentLife *l=life_record(g,worker);uint32_t id=l?l->id:worker->seed;
+    uint32_t id=life?life->id:worker->seed;
     write_event(g,first?CH_INVENTION:CH_REBUILD,town,id,(town+1)*10+tech,text,first);
     if(first){char line[144];snprintf(line,sizeof line,"%s is remembered as an inventor of %s.",resident_name(worker),town_name(town));
         legend(g,id,town,1,resident_name(worker),line);}
+}
+void chronicle_invention(Game *g,int town,int tech,const Creature *worker,const char *text,bool first){
+    chronicle_invention_person(g,town,tech,worker,life_record(g,worker),text,first);
 }
 void chronicle_person_depart(Game *g,const Creature *c,uint32_t id,bool dead){
     if(!dead||!enabled(g))return;ChronicleArchive *a=&g->chronicle;
@@ -129,10 +135,40 @@ static bool site_clear(Game *g,Vec3 p){
     }
     return fabsf(p.y-terrain_height(g->terrain,p.x+.9f,p.z))<.55f&&fabsf(p.y-terrain_height(g->terrain,p.x,p.z+.9f))<.55f;
 }
+/* Source history-site-point uses the same city obstacles as generated
+   lots, then checks the exact intended road width and the visual terrain. */
+bool chronicle_reference_yard(const Game *g,const Building *site,Vec3 *out){
+    if(!site||!out)return false;
+    float r=city_reference_structure_radius(g,site)+2.7f;
+    for(int i=0;i<16;i++){
+        float angle=site->yaw+LEAF_TAU*(i/16.f);
+        Vec3 q=vadd(site->pos,V3(r*sinf(angle),0,r*cosf(angle)));
+        if(!city_reference_site_clear(g,q,.85f)||!city_reference_site_flat(g,q,.90f))continue;
+        bool road=false;
+        for(int t=0;t<TOWN_COUNT&&!road;t++)for(int j=0;j<g->civic_roads[t].count;j++){
+            const CivicRoad *e=&g->civic_roads[t].built[j];
+            if(village_segment_distance(q,V3(e->ax,0,e->az),V3(e->bx,0,e->bz))<e->half+1.f){road=true;break;}
+        }
+        if(road)continue;
+        q.y=terrain_height(g->terrain,q.x,q.z);*out=q;return true;
+    }
+    return false;
+}
 static void place_monument(Game *g,int town){
     HistoryMonument *m=&g->chronicle.monuments[town];if(m->placed)return;
-    const Building *hall=NULL;for(int i=0;i<g->building_count;i++)if(g->buildings[i].town==town&&g->buildings[i].role==HALL&&g->buildings[i].built&&g->buildings[i].hp>0){hall=&g->buildings[i];break;}
+    const Building *hall=NULL;uint32_t order=UINT32_MAX;
+    for(int i=0;i<g->building_count;i++)if(g->buildings[i].town==town&&g->buildings[i].role==HALL&&g->buildings[i].built&&g->buildings[i].hp>0){
+        uint32_t id=civic_source_building_id(g,i);
+        if(!hall||id<order){hall=&g->buildings[i];order=id;}
+        if(!g->terrain->reference_grid)break;
+    }
     if(!hall)return;
+    if(g->terrain->reference_grid){
+        Vec3 p;if(chronicle_reference_yard(g,hall,&p)){
+            *m=(HistoryMonument){p,hall->yaw,20,true};g->source_monument_ids[town]=source_entity_create(g);
+        }
+        return;
+    }
     float radius=fmaxf(hall->width,hall->length)*.5f+3.7f;
     for(int i=0;i<24;i++){
         float angle=hall->yaw+i*LEAF_TAU/24;Vec3 p=vadd(hall->pos,V3(radius*sinf(angle),0,radius*cosf(angle)));

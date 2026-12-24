@@ -44,14 +44,37 @@ CivicYield economy_calculate(int town,CivicInput in){
 static int building_count(const Game *g,int town,int role){
     int n=0;for(int i=0;i<g->building_count;i++){const Building *b=&g->buildings[i];n+=b->town==town&&b->role==role&&b->built&&b->hp>0;}return n;
 }
+typedef struct {uint32_t id;float contribution;} EconomicWorker;
+static float worker_effort(const ResidentLife *life){
+    return life->stage==LIFE_CHILD?.20f:fmaxf(.30f,1.f-.045f*life->hunger-.035f*life->fatigue);
+}
+static void economic_worker_insert(EconomicWorker *workers,unsigned n,EconomicWorker w){
+    unsigned j=n;while(j&&workers[j-1].id>w.id){workers[j]=workers[j-1];--j;}
+    workers[j]=w;
+}
 float economy_workforce(const Game *g,int town){
     if(!g->towns[town].population)return 0;
-    unsigned people=0;float effort=0;
-    for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];if(c->town!=town)continue;
+    unsigned people=0;float effort=0;bool ref=g->terrain->reference_grid;
+    EconomicWorker workers[MAX_CREATURES+COLD_CITIZEN_LIMIT];
+    for(int i=0;i<g->creature_count;i++){
+        const Creature *c=&g->creatures[i];if(c->town!=town)continue;
         const ResidentLife *l=life_record(g,c);if(!l)continue;
-        people++;effort+=l->stage==LIFE_CHILD?.20f:fmaxf(.30f,1-.045f*l->hunger-.035f*l->fatigue);}
-    for(int i=0;i<g->cold_count;i++){const ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey||p->town!=town)continue;
-        const ResidentLife *l=&p->life;people++;effort+=l->stage==LIFE_CHILD?.20f:fmaxf(.30f,1-.045f*l->hunger-.035f*l->fatigue);}
+        float q=worker_effort(l);
+        if(ref)economic_worker_insert(workers,people,(EconomicWorker){resident_reference_identity(g,c,l),q});
+        else effort+=q;
+        people++;
+    }
+    for(int i=0;i<g->cold_count;i++){
+        const ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey||p->town!=town)continue;
+        const ResidentLife *l=&p->life;float q=worker_effort(l);
+        if(ref){Creature c;if(!life_cold_snapshot(p,&c))continue;
+            economic_worker_insert(workers,people,(EconomicWorker){resident_reference_identity(g,&c,l),q});}
+        else effort+=q;
+        people++;
+    }
+    /* The Lisp source sums single floats in original entity order. This
+       removes a platform-dependent rounding/floor boundary on streaming. */
+    if(ref)for(unsigned i=0;i<people;i++)effort+=workers[i].contribution;
     return people?clampf(.65f+.50f*effort/people,.70f,1.15f):0;
 }
 void economy_begin(Game *g){

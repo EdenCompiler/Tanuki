@@ -10,6 +10,7 @@
 #include "room_doors.h"
 #include "ecology.h"
 #include "reference_scenery.h"
+#include "kinetics.h"
 #include <stdio.h>
 #include <string.h>
 static bool citizen(const Creature *c){return c->alive&&c->citizen&&!c->soldier&&c->town>=0&&c->town<TOWN_COUNT;}
@@ -384,8 +385,12 @@ static bool stream_protected(const Game *g,int i){
     const Creature *c=&g->creatures[i];
     if(!life_record(g,c)||c->role<6||c->met||c->favor||c->hostile||c->magic_witness)return true;
     if(c->town<0)return true;
-    if(g->city_projects[c->town].active&&g->city_projects[c->town].builder==i+1)return true;
-    if(g->civic_roads[c->town].active&&g->civic_roads[c->town].builder==i+1)return true;
+    /* Source builders are tied to living IDs and work in either census;
+       only the legacy simulation requires pinning their actor slots. */
+    if(!g->terrain->reference_grid){
+        if(g->city_projects[c->town].active&&g->city_projects[c->town].builder==i+1)return true;
+        if(g->civic_roads[c->town].active&&g->civic_roads[c->town].builder==i+1)return true;
+    }
     for(int j=0;j<2;j++)if(g->polity.research[c->town].tech[j].researcher==c->seed)return true;
     return false;
 }
@@ -654,12 +659,146 @@ static void room_update(Game *g,Creature *c,ResidentLife *l){
 void life_room_update(Game *g,Creature *c){
     if(life_record(g,c))room_update(g,c,record(g,c));
 }
-/* Dormant residents use the same timetable, street router and room
-   transitions as active actors, with the source staggered update cadence. */
+/* The archived source uses authored local margins, not scaled metres.
+   Halls have different X/Z scales; test in their true local coordinates. */
+static bool source_room_contains(const Building *b,Vec3 world,float margin){
+    RoomPlan p=room_plan(b);
+    Vec3 q=room_local(b,world);
+    if(!p.source)return room_contains(p,false,q,margin);
+    float w=2*p.w/p.sx,d=2*p.d/p.sz;
+    q.x/=p.sx;q.z/=p.sz;
+    if(!p.round)return fabsf(q.x)<=.5f*w+margin&&fabsf(q.z)<=.5f*d+margin;
+    float limit=.5f*cosf(LEAF_PI/p.sides)+margin/fminf(w,d);
+    for(unsigned i=0;i<p.sides;i++){
+        float a=LEAF_TAU*i/p.sides;
+        if(q.x/w*sinf(a)+q.z/d*cosf(a)>limit)return false;
+    }
+    return true;
+}
+static Vec3 source_room_destination(const Game *g,int slot,uint32_t id){
+    const Building *b=&g->buildings[slot-1];RoomPlan p=room_plan(b);
+    Vec3 q=room_world(b,V3(.32f*((int)(id%5)-2)*(p.source?p.sx:1),0,room_front(p,false)-2*(p.source?p.sz:1)));
+    q.y=terrain_height(g->terrain,q.x,q.z);return q;
+}
+static void source_lift(const Game *g,Creature *c,int slot){
+    float ground=terrain_height(g->terrain,c->body.pos.x,c->body.pos.z);
+    c->body.pos.y=ground;
+    if(!valid_room(g,slot))return;
+    const Building *b=&g->buildings[slot-1];RoomPlan p=room_plan(b);
+    if(source_room_contains(b,c->body.pos,.05f))
+        c->body.pos.y=fmaxf(ground,b->pos.y+p.deck+(p.source?.035f*p.sy:0));
+}
+/* Original frontier-move uses an endpoint circle resolver at radius .24.
+   Never steer a civilian via the hero's wider swept wall/animated leaf. */
+static void source_frontier_walk(Game *g,Creature *c,Vec3 goal,float dt,float speed){
+    Vec3 start=c->body.pos,d=vsub(goal,start);d.y=0;
+    float distance=vlen(d);if(distance<.15f)return;
+    Vec3 q=vadd(start,vmul(d,fminf(distance,speed*dt)/distance));
+    q=source_world_sweep(g,q,V3(0,0,0),.24f).pos;
+    float ground=terrain_height(g->terrain,q.x,q.z);
+    if(ground< -1.2f)return;
+    c->yaw=atan2f(d.x,d.z);q.y=ground;c->body.pos=q;
+}
+static void source_street_walk(Game *g,Creature *c,ResidentRoute *r,Vec3 goal,int activity,float dt,float speed){
+    Vec3 before=c->body.pos,q=reference_waypoint(g,c,r,goal,activity);
+    source_frontier_walk(g,c,q,dt,speed);
+    if(xzdist(before,q)>.35f&&xzdist(before,c->body.pos)<.002f)r->stuck+=dt;else r->stuck=0;
+}
+static bool first_friend_position(const Game *g,const Creature *c,const ResidentMind *m,Vec3 *out){
+    /* Source picks the first qualifying live contact, including an indoor
+       friend. An indoor/far first friend does not fall through to another. */
+    for(int k=0;k<5;k++){
+        const ResidentContact *q=&m->contacts[k];if(q->strength<2||!q->id)continue;
+        for(int i=0;i<g->creature_count;i++){
+            const Creature *f=&g->creatures[i];const ResidentLife *v=life_record(g,f);
+            if(v&&v->id==q->id&&f->town==c->town){if(v->room)return false;*out=f->body.pos;return xzdist(c->body.pos,*out)<30;}
+        }
+        for(int i=0;i<g->cold_count;i++){
+            const ColdCitizen *p=&g->cold_people[i];
+            if(cold_resident(p,c->town)&&p->life.id==q->id){if(p->life.room)return false;*out=p->pos;return xzdist(c->body.pos,*out)<30;}
+        }
+    }
+    return false;
+}
+static void source_resident_walk(Game *g,Creature *c,ResidentLife *l,ResidentRoute *r,ResidentMind *m,
+                                 const ColdCitizen *cold,uint16_t home,float span,float speed){
+    if(m->id!=l->id)*m=(ResidentMind){.id=l->id,.last_alarm=-100};
+    uint32_t id=resident_reference_identity(g,c,l);
+    Vec3 start=c->body.pos;
+    int steps=(int)fmaxf(1,ceilf(span/.24f));
+    float dt=span/steps;
+    for(int i=0;i<steps;i++){
+        if(!valid_room(g,l->room))l->room=0;
+        if(!valid_room(g,l->door))l->door=0;
+        int activity=resident_reference_activity(g,c,l);
+        const CitizenInjury *inj=ecology_citizen_injury(g,l->id);
+        bool fleeing=inj&&inj->until>g->time&&!l->room;
+        m->activity=(uint8_t)(fleeing?4:activity);m->activity_valid=1;
+        if(fleeing||(m->panic_until>g->time&&!l->room&&!l->door)){
+            Vec3 goal=m->panic_goal;
+            if(fleeing){Vec3 d=vsub(c->body.pos,inj->threat);d.y=0;goal=vadd(c->body.pos,vmul(vunit(d),8));}
+            r->ready=false;l->door=0;
+            source_frontier_walk(g,c,goal,dt,speed);continue;
+        }
+        int target=0;Vec3 work_goal={0};
+        bool project=false;
+        if(activity==1){
+            project=cold?(city_cold_worker_goal(g,cold,&work_goal)||civic_road_cold_worker_goal(g,cold,&work_goal)):
+                         (city_worker_goal(g,c,&work_goal)||civic_road_worker_goal(g,c,&work_goal));
+            if(!project&&valid_work(g,l->work,c))target=l->work;
+        }else if(activity==0&&valid_room(g,home))target=home;
+        int building=valid_room(g,target)?target:0;
+        if(l->room&&l->room!=building){
+            int old=l->room;
+            Vec3 door=door_point(g,old,1.05f);
+            r->ready=false;l->door=(uint16_t)old;
+            source_frontier_walk(g,c,door,dt,speed);
+            if(xzdist(c->body.pos,door)<.45f){l->room=l->door=0;source_lift(g,c,0);}
+            else source_lift(g,c,old);
+            continue;
+        }
+        if(building){
+            const Building *b=&g->buildings[building-1];
+            Vec3 door=door_point(g,building,1.05f);
+            bool approach=source_room_contains(b,c->body.pos,.04f)||l->door==building||xzdist(c->body.pos,door)<.65f;
+            if(approach){
+                Vec3 inside_goal=source_room_destination(g,building,id);
+                r->ready=false;
+                source_frontier_walk(g,c,inside_goal,dt,speed);
+                bool entered=source_room_contains(b,c->body.pos,-.08f);
+                l->room=entered?(uint16_t)building:0;
+                l->door=xzdist(c->body.pos,inside_goal)<.45f?0:(uint16_t)building;
+                if(entered)source_lift(g,c,building);
+            }else source_street_walk(g,c,r,door,activity,dt,speed);
+            continue;
+        }
+        l->room=l->door=0;
+        Vec3 local=resident_reference_local_target(c,activity),goal=village_world(c->town,local.x,local.z);
+        if(activity==2){
+            Vec3 peer;
+            if(first_friend_position(g,c,m,&peer)){Vec3 d=vsub(c->body.pos,peer);d.y=0;goal=vadd(peer,vmul(vunit(d),.9f));}
+        }
+        if(project)goal=work_goal;
+        else if(target&&activity==1){
+            const Building *b=&g->buildings[target-1];Vec3 d=vsub(town_defs[c->town].pos,b->pos);d.y=0;goal=vadd(b->pos,vmul(vunit(d),4.5f));
+        }
+        source_street_walk(g,c,r,goal,activity,dt,speed);
+    }
+    r->last_update=g->time;
+    r->motor=span>0?vmul(vsub(c->body.pos,start),1/span):V3(0,0,0);
+    c->body.velocity=r->motor;c->body.grounded=true;
+}
+void life_reference_move(Game *g,Creature *c,float span,float speed){
+    if(!g->terrain->reference_grid||!life_record(g,c)||span<=0)return;
+    int i=c-g->creatures;ResidentRoute *r=life_reference_route_state(g,c);
+    source_resident_walk(g,c,&g->life[i],r,&g->resident_minds[i],NULL,g->households[i].home,span,speed);
+}
+/* The same source walk and door state is used by dormant residents even
+   while outside the render actor budget. */
 void life_cold_step(Game *g,float dt){
     if(!g->terrain->reference_grid||(g->mode!=STORY&&g->mode!=SANDBOX))return;
     for(int i=0;i<g->cold_count;i++){
-        ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
+        ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey||p->town>=TOWN_COUNT)continue;
         ResidentLife *l=&p->life;ResidentRoute *r=&g->cold_routes[i];
         if(r->life_id!=l->id||r->count>5||r->next>r->count)*r=(ResidentRoute){.life_id=l->id,.last_update=g->time-1};
         Creature c={0};cold_apply(p,&c);c.body.radius=.24f;c.body.grounded=true;
@@ -671,52 +810,25 @@ void life_cold_step(Game *g,float dt){
 #else
         bool mobile=false;
 #endif
-        float distance_to_hero=xzdist(p->pos,g->hero.body.pos);
-        float span=life_reference_delta(distance_to_hero,fleeing,g->time-r->last_update,dt,id,mobile);
+        float span=life_reference_delta(xzdist(p->pos,g->hero.body.pos),fleeing,g->time-r->last_update,dt,id,mobile);
         if(span<=0)continue;
-        r->last_update=g->time;
-        ResidentMind *m=&p->mind;
-        if(m->id!=l->id)*m=(ResidentMind){.id=l->id,.last_alarm=-100};
-        int activity=resident_reference_activity(g,&c,l);
-        m->activity=(uint8_t)(fleeing?4:activity);m->activity_valid=1;
-        Vec3 local=resident_reference_local_target(&c,activity),goal=village_world(c.town,local.x,local.z);
-        if(activity==1&&valid_work(g,l->work,&c)){
-            const Building *b=&g->buildings[l->work-1];
-            Vec3 toward=vsub(town_defs[c.town].pos,b->pos);toward.y=0;
-            goal=b->role==FARM?vadd(b->pos,vmul(vunit(toward),4.5f)):door_point(g,l->work,1.05f);
-        }
-        if(activity==2)for(int k=0;k<5;k++){
-            ResidentContact contact=m->contacts[k];if(contact.strength<2)continue;
-            Vec3 friend_pos={0};bool found=false;
-            for(int j=0;j<g->creature_count;j++){const Creature *q=&g->creatures[j];const ResidentLife *f=life_record(g,q);
-                if(f&&f->id==contact.id&&q->town==c.town&&!f->room){friend_pos=q->body.pos;found=true;break;}}
-            if(!found)for(int j=0;j<g->cold_count;j++){const ColdCitizen *q=&g->cold_people[j];
-                if(cold_resident(q,c.town)&&q->life.id==contact.id&&!q->life.room){friend_pos=q->pos;found=true;break;}}
-            if(found&&xzdist(friend_pos,p->pos)<30){Vec3 d=vsub(p->pos,friend_pos);d.y=0;goal=vadd(friend_pos,vmul(vunit(d),.9f));break;}
-        }
-        if(fleeing){Vec3 d=vsub(p->pos,inj->threat);d.y=0;goal=vadd(p->pos,vmul(vunit(d),8));r->ready=false;}
-        else {
-            if(activity==0&&valid_room(g,p->home))goal=door_point(g,p->home,1.05f);
-            goal=route_room(g,&c,l,p->home,goal,activity);
-            if(l->room||l->door)r->ready=false;else goal=reference_waypoint(g,&c,r,goal,activity);
-        }
-        Vec3 before=p->pos,d=vsub(goal,before);d.y=0;float distance=vlen(d);
         float speed=fleeing?3.8f:resident_walk_speed(g,&c)*(l->stage==LIFE_CHILD?.82f:1);
-        if(distance>.15f){c.body.pos=vadd(before,vmul(d,fminf(distance,speed*span)/distance));}
-        if(!l->room&&!l->door)c.body.pos=reference_scenery_resolve(g->terrain,c.body.pos,.24f);
-        if(terrain_height(g->terrain,c.body.pos.x,c.body.pos.z)<-1.2f)c.body.pos=before;
-        c.body.pos.y=terrain_height(g->terrain,c.body.pos.x,c.body.pos.z);
-        game_room_resolve(g,&c.body,before);room_update(g,&c,l);
-        p->pos=c.body.pos;if(xzdist(before,p->pos)>.002f){p->yaw=atan2f(p->pos.x-before.x,p->pos.z-before.z);r->stuck=0;}
-        else if(distance>.35f)r->stuck+=span;
-        r->motor=vmul(vsub(p->pos,before),1/span);
+        source_resident_walk(g,&c,l,r,&p->mind,p,p->home,span,speed);
+        p->pos=c.body.pos;p->yaw=c.yaw;
     }
 }
 bool life_room_collision(const Game *g,const Creature *c){const ResidentLife *l=life_record(g,c);return l&&(l->room||l->door);}
 float life_arrival_radius(const Game *g,const Creature *c,float normal){const ResidentLife *l=life_record(g,c);int h=g->households[c-g->creatures].home;return l&&(l->room||l->door||(valid_room(g,h)&&resident_schedule_kind(g,c)==0)||(valid_room(g,l->work)&&resident_schedule_kind(g,c)==1))?.28f:normal;}
 bool life_door_occupied(const Game *g,int building,float radius){
     if(!valid_room(g,building+1))return false;Vec3 p=door_point(g,building+1,0);
-    for(int i=0;i<g->creature_count;i++)if(citizen(&g->creatures[i])&&xzdist(g->creatures[i].body.pos,p)<radius)return true;
+    float radius2=radius*radius;
+    for(int i=0;i<g->creature_count;i++)if(life_record(g,&g->creatures[i])){
+        Vec3 q=g->creatures[i].body.pos;float dx=q.x-p.x,dz=q.z-p.z;if(dx*dx+dz*dz<radius2)return true;
+    }
+    for(int i=0;i<g->cold_count;i++){
+        const ColdCitizen *c=&g->cold_people[i];if(!c->life.live||c->journey)continue;
+        float dx=c->pos.x-p.x,dz=c->pos.z-p.z;if(dx*dx+dz*dz<radius2)return true;
+    }
     return false;
 }
 void life_doors_step(Game *g){

@@ -567,25 +567,22 @@ static bool materialize_plot(Game *g,const SourceCivicPlot *p){
         if(p->role==CIVIC_PLOT_BENCH)g->civic_workbenches[town]=1;
         return true;
     }
-    int best=-1,score=-1;
+    int best=-1;
     for(int k=0;k<g->building_count;k++){
         const Building *b=&g->buildings[k];
         if(b->town!=town||b->built||g->city_lots[k].assigned||
            (g->city_projects[town].active&&g->city_projects[town].slot==k+1))continue;
         if(plot_matches(g,k,p)){best=k;break;}
-        /* Preserve reserved halls and farm slots, and use unassigned house
-           capacity before taking an unrelated planned residential slot. */
-        if(b->role==HALL||b->role==FARM)continue;
-        int v=(b->role==p->role?4:0)+(k%24<12?2:0);
-        if(v>score){best=k;score=v;}
     }
-    if(best<0)return false;
+    /* Preserve every other reserved founding lot. If the compact initial
+       table omitted this blueprint, append it without consuming a new ID. */
+    if(best<0){if(g->building_count>=MAX_BUILDINGS)return false;best=g->building_count++;}
     Building b={.pos=on_land(g,p->x,p->z),.yaw=p->yaw,.town=p->town,.role=p->role,
         .seed=p->seed,.built=true,.source_room=p->role==FARM?0:0xA7,.source_cottage=p->cottage};
     Vec3 raw=room_blueprint(&b);
     b.width=raw.x*p->sx;b.height=raw.y*p->sy;b.length=raw.z*p->sz;
     b.hp=b.max_hp=p->role==HALL?40:p->role==FARM?18:28;
-    g->buildings[best]=b;g->room_doors[best]=(RoomDoorState){0};
+    g->buildings[best]=b;g->source_building_ids[best]=p->id;g->room_doors[best]=(RoomDoorState){0};
     game_reindex_buildings(g);
     return true;
 }
@@ -1283,7 +1280,7 @@ static void step_creatures(Game *g, float dt) {
         float speed = 2.8f;
         float emergence=trial_spawn_age(g,c);
         bool source_motor=emergence>=0&&c->species==IMP;
-        bool source_resident=false;Vec3 resident_goal=c->body.pos;float resident_span=dt;ResidentRoute *route=NULL;
+        bool source_resident=false,source_resident_direct=false,source_resident_moved=false;float resident_span=dt;ResidentRoute *route=NULL;
         /* Remove only the previous locomotion component. Spell impulses,
            contact velocity and vertical physics remain in the rigid body. */
         if(source_motor){c->body.velocity=vsub(c->body.velocity,g->trial_motor[i]);g->trial_motor[i]=V3(0,0,0);}
@@ -1332,21 +1329,21 @@ static void step_creatures(Game *g, float dt) {
                 if(resident_span<=0)resident_span=dt;
                 route->last_update=g->time;
             }
-            resident_mind_observe_activity(g,c);
-            int activity=source_resident?resident_reference_activity(g,c,life_record(g,c)):resident_schedule_kind(g,c);
-            Vec3 dest = resident_destination(g, c);
-            dest=life_route(g,c,dest,activity);
-            dest=resident_mind_goal(g,c,dest,activity);
-            resident_goal=dest;
-            Vec3 delta = vsub(dest, c->body.pos);
-            delta.y = 0;
-            float d = vlen(delta);
-            float arrival=source_resident?.15f:resident_navigation_active(g,c)?.33f:life_arrival_radius(g,c,resident_arrival_radius(c));
-            if (d > arrival) {
-                desired = vunit(delta);
-                c->yaw = atan2f(desired.x, desired.z);
-            } else
-                desired = V3(0, 0, 0);
+            source_resident_direct=source_resident&&route&&c->body.mass_time<=0&&c->body.gravity_time<=0&&c->body.friction_time<=0&&
+                (life_room_collision(g,c)||fabsf(c->body.pos.y-terrain_height(g->terrain,c->body.pos.x,c->body.pos.z))<.35f)&&
+                vlen(vsub(c->body.velocity,route->motor))<.1f;
+            if(!source_resident_direct){
+                resident_mind_observe_activity(g,c);
+                int activity=source_resident?resident_reference_activity(g,c,life_record(g,c)):resident_schedule_kind(g,c);
+                Vec3 dest=resident_destination(g,c);
+                dest=life_route(g,c,dest,activity);
+                dest=resident_mind_goal(g,c,dest,activity);
+                Vec3 delta=vsub(dest,c->body.pos);delta.y=0;
+                float d=vlen(delta);
+                float arrival=source_resident?.15f:resident_navigation_active(g,c)?.33f:life_arrival_radius(g,c,resident_arrival_radius(c));
+                if(d>arrival){desired=vunit(delta);c->yaw=atan2f(desired.x,desired.z);}
+                else desired=V3(0,0,0);
+            }
             speed = c->soldier?2.1f:resident_walk_speed(g,c)*(resident_mind_fear(g,c)?1.8f:1);
             if(g->terrain->reference_grid){const ResidentLife *l=life_record(g,c);const CitizenInjury *r=l?ecology_citizen_injury(g,l->id):NULL;
                 if(r&&r->until>g->time&&!l->room)speed=3.8f;}
@@ -1391,16 +1388,10 @@ static void step_creatures(Game *g, float dt) {
             force=vmul(motor,c->body.mass/(fmaxf(.001f,drag)*dt));
             g->trial_motor[i]=motor;
         }
-        if(source_resident&&route&&c->body.mass_time<=0&&c->body.gravity_time<=0&&c->body.friction_time<=0&&
-           !life_room_collision(g,c)&&fabsf(c->body.pos.y-terrain_height(g->terrain,c->body.pos.x,c->body.pos.z))<.35f&&
+        if(source_resident_direct&&c->body.mass_time<=0&&c->body.gravity_time<=0&&c->body.friction_time<=0&&
            vlen(vsub(c->body.velocity,route->motor))<.1f){
-            float dist=xzdist(before,resident_goal),step=dist<.15f?0:fminf(dist,speed*resident_span);
-            Vec3 q=vadd(before,vmul(desired,step));
-            q=reference_scenery_resolve(g->terrain,q,.24f);
-            if(terrain_height(g->terrain,q.x,q.z)<-1.2f)q=before;
-            q.y=terrain_height(g->terrain,q.x,q.z);c->body.pos=q;c->body.grounded=true;
-            route->motor=resident_span>0?vmul(vsub(q,before),1/resident_span):V3(0,0,0);c->body.velocity=route->motor;
-            if(dist>.35f&&xzdist(q,before)<.002f)route->stuck+=resident_span;else route->stuck=0;
+            life_reference_move(g,c,resident_span,speed);
+            source_resident_moved=true;
         }else if(source_physics_active(g)&&source_ordinary_foe(g,c)){
             source_foe_step(g,c,vmul(desired,speed),dt);
         }else{
@@ -1412,8 +1403,10 @@ static void step_creatures(Game *g, float dt) {
            !(opening_prop_blocks(g->terrain,before,c->body.radius)||resources_blocks(g,before,c->body.radius))){
             c->body.pos.x=before.x;c->body.pos.z=before.z;c->body.velocity.x=c->body.velocity.z=0;
         }
-        if(source_resident||life_room_collision(g,c)||resident_navigation_active(g,c)||c->hostile)game_room_resolve(g,&c->body,before);
-        life_room_update(g,c);
+        if(!source_resident_moved){
+            if(source_resident||life_room_collision(g,c)||resident_navigation_active(g,c)||c->hostile)game_room_resolve(g,&c->body,before);
+            life_room_update(g,c);
+        }
         dungeon_resolve_move(g, &c->body, before);
         water_magic_body(g,&c->body,dt);
         water_wet_creature(g,c);
@@ -1772,7 +1765,43 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 61 };
+enum { C_SAVE_VERSION = 62 };
+typedef struct {size_t begin,bytes;} SaveGap;
+#define OLD_BUILDINGS 144u
+#define OLD_ROADS 96u
+#define SAVE_ARRAY_GAP(field,old) {offsetof(Game,field)+(old)*sizeof(((Game*)0)->field[0]),(sizeof(((Game*)0)->field)-((old)*sizeof(((Game*)0)->field[0])))}
+#define ROAD_GAP(t) {offsetof(Game,civic_roads)+(t)*sizeof(CivicRoadPlan)+OLD_ROADS*sizeof(CivicRoad),(CIVIC_ROAD_LIMIT-OLD_ROADS)*sizeof(CivicRoad)}
+static const SaveGap save_gaps[]={
+    SAVE_ARRAY_GAP(buildings,OLD_BUILDINGS),
+    SAVE_ARRAY_GAP(room_doors,OLD_BUILDINGS),
+    ROAD_GAP(0),ROAD_GAP(1),ROAD_GAP(2),ROAD_GAP(3),ROAD_GAP(4),ROAD_GAP(5),
+    SAVE_ARRAY_GAP(city_lots,OLD_BUILDINGS),
+    SAVE_ARRAY_GAP(life_auto_doors,OLD_BUILDINGS),
+    SAVE_ARRAY_GAP(source_building_ids,OLD_BUILDINGS)
+};
+#undef ROAD_GAP
+#undef SAVE_ARRAY_GAP
+static size_t old_save_offset(size_t current){
+    size_t removed=0;for(unsigned i=0;i<sizeof save_gaps/sizeof *save_gaps;i++)
+        if(current>=save_gaps[i].begin+save_gaps[i].bytes)removed+=save_gaps[i].bytes;
+    return current-removed;
+}
+/* Read older array layout while preserving every prior field and slot. Also
+   accept synthetic old-prefix fixtures made from the expanded layout. */
+static bool save_size_matches(uint32_t actual,size_t expected,size_t *selected){
+    *selected=expected;
+    return actual==expected||actual==old_save_offset(expected);
+}
+static bool read_save_payload(FILE *f,Game *g,size_t bytes,unsigned version,size_t expected){
+    if(version>=62||bytes==expected)return fread(g,bytes,1,f)==1;
+    unsigned char *dest=(unsigned char*)g;size_t cursor=0;
+    for(unsigned i=0;i<sizeof save_gaps/sizeof *save_gaps&&bytes;i++){
+        SaveGap gap=save_gaps[i];size_t n=gap.begin-cursor;if(n>bytes)n=bytes;
+        if(n&&fread(dest+cursor,n,1,f)!=1)return false;
+        bytes-=n;cursor=gap.begin+gap.bytes;
+    }
+    return !bytes||fread(dest+cursor,bytes,1,f)==1;
+}
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1782,78 +1811,78 @@ bool game_save(const Game *g, const char *path) {
     if (!f)
         return false;
     SaveHeader h = {{'T', 'A', 'N', 'U', 'K', 'I', 'C', 0}, C_SAVE_VERSION, g->seed, sizeof(Game)};
-    Game copy = *g;
-    copy.terrain = NULL;
-    copy.sound=(SoundState){0};
-    bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(&copy, sizeof copy, 1, f) == 1;
-    return fclose(f) == 0 && ok;
+    Game *copy=malloc(sizeof *copy);if(!copy){fclose(f);return false;}
+    *copy=*g;copy->terrain=NULL;copy->sound=(SoundState){0};
+    bool ok=fwrite(&h,sizeof h,1,f)==1&&fwrite(copy,sizeof *copy,1,f)==1;
+    free(copy);return fclose(f)==0&&ok;
 }
-bool game_load(Game *g, Terrain *terrain, const char *path) {
+static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *loaded){
+#define tmp (*loaded)
     FILE *f = fopen(path, "rb");
     if (!f)
         return false;
-    SaveHeader h;
-    Game tmp;
+    SaveHeader h;size_t expected=0;
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
-               (h.version == 60 && h.size == offsetof(Game,source_wild_citizen_target)) ||
-               (h.version == 59 && h.size == offsetof(Game,source_living_next)) ||
-               (h.version == 58 && h.size == offsetof(Game,source_boss)) ||
-               (h.version == 57 && h.size == offsetof(Game,source_plot_damage)) ||
-               (h.version == 56 && h.size == offsetof(Game,source_ground_shot)) ||
-               (h.version == 55 && h.size == offsetof(Game,source_hero_momentum)) ||
-               (h.version == 54 && h.size == offsetof(Game,source_adventure_difficulty)) ||
-               (h.version == 53 && h.size == offsetof(Game,source_foe_life)) ||
-               (h.version == 52 && h.size == offsetof(Game,source_rewards)) ||
-               (h.version == 51 && h.size == offsetof(Game,source_defeated)) ||
-               (h.version == 50 && h.size == offsetof(Game,source_forage_ready)) ||
-               (h.version == 49 && h.size == offsetof(Game,source_shop_bought)) ||
-               (h.version == 48 && h.size == offsetof(Game,source_ring_lull)) ||
-               (h.version == 47 && h.size == offsetof(Game,source_lore_extra)) ||
-               (h.version == 46 && h.size == offsetof(Game,civic_plot_mask)) ||
-               (h.version == 45 && h.size == offsetof(Game,resident_routes)) ||
-               (h.version == 44 && h.size == offsetof(Game,wildlife_experience)) ||
-               (h.version == 43 && h.size == offsetof(Game,source_life_serial)) ||
-               (h.version == 42 && h.size == offsetof(Game,civic_status)) ||
-               (h.version == 41 && h.size == offsetof(Game,military_pending)) ||
-               (h.version == 40 && h.size == offsetof(Game,civic_pending)) ||
-               (h.version == 39 && h.size == offsetof(Game,cold_people)) ||
-               (h.version == 38 && h.size == offsetof(Game,life_journey)) ||
-               (h.version == 37 && h.size == offsetof(Game,civic_established)) ||
-               (h.version == 36 && h.size == offsetof(Game,hero_wish_until)) ||
-               (h.version == 35 && h.size == offsetof(Game,hero_drive)) ||
-               (h.version == 34 && h.size == offsetof(Game,trial_phase_at)) ||
-               (h.version == 33 && h.size == offsetof(Game,notice_duration)) ||
-               (h.version == 32 && h.size == offsetof(Game,trial_birth)) ||
-               (h.version == 31 && h.size == offsetof(Game,vortex_absorbed_status)) ||
-               (h.version == 30 && h.size == offsetof(Game,weave_born)) ||
-               (h.version == 29 && h.size == offsetof(Game,weave_runtime)) ||
-               (h.version == 28 && h.size == offsetof(Game,glyph_clock)) ||
-               (h.version == 27 && h.size == offsetof(Game,status_clocks)) ||
-               (h.version == 26 && h.size == offsetof(Game,duel_stats)) ||
-               (h.version == 25 && h.size == offsetof(Game,rival_strikes)) ||
-               (h.version == 24 && h.size == offsetof(Game,sound)) ||
-               (h.version == 23 && h.size == offsetof(Game,elemental)) ||
-               (h.version == 22 && h.size == offsetof(Game,tactics)) ||
-               (h.version == 21 && h.size == offsetof(Game,resources)) ||
-               (h.version == 20 && h.size == offsetof(Game,refugees)) ||
-               (h.version == 19 && h.size == offsetof(Game,market_cargo)) ||
-               (h.version == 18 && h.size == offsetof(Game,economy)) ||
-               (h.version == 17 && h.size == offsetof(Game,journeys)) ||
-               (h.version == 16 && h.size == offsetof(Game,land_scars)) ||
-               (h.version == 15 && h.size == offsetof(Game,chronicle)) ||
-               (h.version == 14 && h.size == offsetof(Game,foe_minds)) ||
-               (h.version == 13 && h.size == offsetof(Game,resident_minds)) ||
-               (h.version == 12 && h.size == offsetof(Game,life)) ||
-               (h.version == 11 && h.size == offsetof(Game,city_projects)) ||
-               (h.version == 10 && h.size == offsetof(Game,civic_roads)) ||
-               (h.version == 9 && h.size == offsetof(Game,field_dose_time)) ||
-               (h.version == 8 && h.size == offsetof(Game,object_rotation)) ||
-               (h.version == 7 && h.size == offsetof(Game,room_doors)) ||
-               (h.version == 6 && h.size == offsetof(Game,combat)) ||
-               (h.version == 5 && h.size == offsetof(Game,wildlife_minds))) &&
-              h.seed <= 99999999 && fread(&tmp,h.size,1,f) == 1;
+               (h.version == 61 && save_size_matches(h.size,offsetof(Game,source_city_builder_id),&expected)) ||
+               (h.version == 60 && save_size_matches(h.size,offsetof(Game,source_wild_citizen_target),&expected)) ||
+               (h.version == 59 && save_size_matches(h.size,offsetof(Game,source_living_next),&expected)) ||
+               (h.version == 58 && save_size_matches(h.size,offsetof(Game,source_boss),&expected)) ||
+               (h.version == 57 && save_size_matches(h.size,offsetof(Game,source_plot_damage),&expected)) ||
+               (h.version == 56 && save_size_matches(h.size,offsetof(Game,source_ground_shot),&expected)) ||
+               (h.version == 55 && save_size_matches(h.size,offsetof(Game,source_hero_momentum),&expected)) ||
+               (h.version == 54 && save_size_matches(h.size,offsetof(Game,source_adventure_difficulty),&expected)) ||
+               (h.version == 53 && save_size_matches(h.size,offsetof(Game,source_foe_life),&expected)) ||
+               (h.version == 52 && save_size_matches(h.size,offsetof(Game,source_rewards),&expected)) ||
+               (h.version == 51 && save_size_matches(h.size,offsetof(Game,source_defeated),&expected)) ||
+               (h.version == 50 && save_size_matches(h.size,offsetof(Game,source_forage_ready),&expected)) ||
+               (h.version == 49 && save_size_matches(h.size,offsetof(Game,source_shop_bought),&expected)) ||
+               (h.version == 48 && save_size_matches(h.size,offsetof(Game,source_ring_lull),&expected)) ||
+               (h.version == 47 && save_size_matches(h.size,offsetof(Game,source_lore_extra),&expected)) ||
+               (h.version == 46 && save_size_matches(h.size,offsetof(Game,civic_plot_mask),&expected)) ||
+               (h.version == 45 && save_size_matches(h.size,offsetof(Game,resident_routes),&expected)) ||
+               (h.version == 44 && save_size_matches(h.size,offsetof(Game,wildlife_experience),&expected)) ||
+               (h.version == 43 && save_size_matches(h.size,offsetof(Game,source_life_serial),&expected)) ||
+               (h.version == 42 && save_size_matches(h.size,offsetof(Game,civic_status),&expected)) ||
+               (h.version == 41 && save_size_matches(h.size,offsetof(Game,military_pending),&expected)) ||
+               (h.version == 40 && save_size_matches(h.size,offsetof(Game,civic_pending),&expected)) ||
+               (h.version == 39 && save_size_matches(h.size,offsetof(Game,cold_people),&expected)) ||
+               (h.version == 38 && save_size_matches(h.size,offsetof(Game,life_journey),&expected)) ||
+               (h.version == 37 && save_size_matches(h.size,offsetof(Game,civic_established),&expected)) ||
+               (h.version == 36 && save_size_matches(h.size,offsetof(Game,hero_wish_until),&expected)) ||
+               (h.version == 35 && save_size_matches(h.size,offsetof(Game,hero_drive),&expected)) ||
+               (h.version == 34 && save_size_matches(h.size,offsetof(Game,trial_phase_at),&expected)) ||
+               (h.version == 33 && save_size_matches(h.size,offsetof(Game,notice_duration),&expected)) ||
+               (h.version == 32 && save_size_matches(h.size,offsetof(Game,trial_birth),&expected)) ||
+               (h.version == 31 && save_size_matches(h.size,offsetof(Game,vortex_absorbed_status),&expected)) ||
+               (h.version == 30 && save_size_matches(h.size,offsetof(Game,weave_born),&expected)) ||
+               (h.version == 29 && save_size_matches(h.size,offsetof(Game,weave_runtime),&expected)) ||
+               (h.version == 28 && save_size_matches(h.size,offsetof(Game,glyph_clock),&expected)) ||
+               (h.version == 27 && save_size_matches(h.size,offsetof(Game,status_clocks),&expected)) ||
+               (h.version == 26 && save_size_matches(h.size,offsetof(Game,duel_stats),&expected)) ||
+               (h.version == 25 && save_size_matches(h.size,offsetof(Game,rival_strikes),&expected)) ||
+               (h.version == 24 && save_size_matches(h.size,offsetof(Game,sound),&expected)) ||
+               (h.version == 23 && save_size_matches(h.size,offsetof(Game,elemental),&expected)) ||
+               (h.version == 22 && save_size_matches(h.size,offsetof(Game,tactics),&expected)) ||
+               (h.version == 21 && save_size_matches(h.size,offsetof(Game,resources),&expected)) ||
+               (h.version == 20 && save_size_matches(h.size,offsetof(Game,refugees),&expected)) ||
+               (h.version == 19 && save_size_matches(h.size,offsetof(Game,market_cargo),&expected)) ||
+               (h.version == 18 && save_size_matches(h.size,offsetof(Game,economy),&expected)) ||
+               (h.version == 17 && save_size_matches(h.size,offsetof(Game,journeys),&expected)) ||
+               (h.version == 16 && save_size_matches(h.size,offsetof(Game,land_scars),&expected)) ||
+               (h.version == 15 && save_size_matches(h.size,offsetof(Game,chronicle),&expected)) ||
+               (h.version == 14 && save_size_matches(h.size,offsetof(Game,foe_minds),&expected)) ||
+               (h.version == 13 && save_size_matches(h.size,offsetof(Game,resident_minds),&expected)) ||
+               (h.version == 12 && save_size_matches(h.size,offsetof(Game,life),&expected)) ||
+               (h.version == 11 && save_size_matches(h.size,offsetof(Game,city_projects),&expected)) ||
+               (h.version == 10 && save_size_matches(h.size,offsetof(Game,civic_roads),&expected)) ||
+               (h.version == 9 && save_size_matches(h.size,offsetof(Game,field_dose_time),&expected)) ||
+               (h.version == 8 && save_size_matches(h.size,offsetof(Game,object_rotation),&expected)) ||
+               (h.version == 7 && save_size_matches(h.size,offsetof(Game,room_doors),&expected)) ||
+               (h.version == 6 && save_size_matches(h.size,offsetof(Game,combat),&expected)) ||
+               (h.version == 5 && save_size_matches(h.size,offsetof(Game,wildlife_minds),&expected))) &&
+              h.seed <= 99999999 && read_save_payload(f,&tmp,h.size,h.version,expected);
     fclose(f);
     if (!ok || tmp.seed != h.seed || tmp.creature_count < 0 || tmp.creature_count > MAX_CREATURES ||
         tmp.building_count < 0 || tmp.building_count > MAX_BUILDINGS ||
@@ -2030,6 +2059,11 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         }
     }
     if(h.version<61)source_initial_registry(g,true);
+    if(h.version<62&&terrain->reference_grid)for(int town=0;town<TOWN_COUNT;town++){
+        unsigned b=g->city_projects[town].builder,r=g->civic_roads[town].builder;
+        if(b&&b<=(unsigned)g->creature_count&&g->life[b-1].live)g->source_city_builder_id[town]=g->life[b-1].id;
+        if(r&&r<=(unsigned)g->creature_count&&g->life[r-1].live)g->source_road_builder_id[town]=g->life[r-1].id;
+    }
     if(g->citizen_injury_count>MAX_CREATURES+COLD_CITIZEN_LIMIT)g->citizen_injury_count=0;
     if(h.version<43){
         for(int k=0;k<g->chronicle.recent_count;k++)g->chronicle_recent_clock[k]=g->chronicle.recent[k].day?120*(g->chronicle.recent[k].day-1):0;
@@ -2057,4 +2091,9 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     resources_init(g);
     land_use_sync(g);
     return true;
+}
+#undef tmp
+bool game_load(Game *g,Terrain *terrain,const char *path){
+    Game *loaded=malloc(sizeof *loaded);if(!loaded)return false;
+    bool ok=game_load_payload(g,terrain,path,loaded);free(loaded);return ok;
 }

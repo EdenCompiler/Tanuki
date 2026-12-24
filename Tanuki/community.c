@@ -1703,12 +1703,15 @@ static TechnologyDef technology(int town, int index) {
                            29, 9, 5, 3, STOREHOUSE, TECH_STORAGE};
 }
 static const Building *research_site(const Game *g, int town, BuildingKind role) {
+    const Building *site=NULL;uint32_t order=UINT32_MAX;
     for (int i = 0; i < g->building_count; ++i) {
         const Building *b = &g->buildings[i];
-        if (b->town == town && b->role == role && b->built && b->hp > 0)
-            return b;
+        if (b->town != town || b->role != role || !b->built || b->hp <= 0)continue;
+        if(!g->terrain->reference_grid)return b;
+        uint32_t id=civic_source_building_id(g,i);
+        if(!site||id<order){site=b;order=id;}
     }
-    return NULL;
+    return site;
 }
 static bool technology_intact(const Game *g, int town, int index) {
     const CivicTechnology *tech = &g->polity.research[town].tech[index];
@@ -1735,18 +1738,33 @@ int community_tool_bonus(const Game *g, int town) {
 int community_trade_bonus(const Game *g, int town) {
     return technology_active(g,town,0) && first_tech[town].effect == TECH_TRADE ? 3 : 0;
 }
-static const Creature *researcher(const Game *g, int town, uint32_t seed, bool *working) {
+/* Research is attached to a saved person, not a slot in the rendered
+ * actor pool. The preferred inventor may be off-screen indefinitely. */
+static const Creature *researcher(const Game *g, int town, uint32_t seed, bool *working,
+                                  Creature *snapshot,const ResidentLife **worker_life) {
     const Creature *best = NULL;
-    *working = false;
+    *working=false;*worker_life=NULL;
     if(g->terrain->reference_grid){
         uint32_t order=UINT32_MAX;
         for(int i=0;i<g->creature_count;i++){
             const Creature *c=&g->creatures[i];const ResidentLife *life=life_record(g,c);
             if(!life||c->town!=town||c->job!=JOB_WORKSHOP||life->stage!=LIFE_ADULT||life->hunger>=7)continue;
-            bool shift=resident_schedule_kind(g,c)==1;
-            if(c->seed==seed){*working=shift;return c;}
-            if(!best||(shift&&!*working)||(shift==*working&&life->id<order)){
-                best=c;*working=shift;order=life->id;
+            bool shift=resident_reference_activity(g,c,life)==1;
+            if(c->seed==seed){*working=shift;*worker_life=life;return c;}
+            uint32_t id=resident_reference_identity(g,c,life);
+            if(!best||(shift&&!*working)||(shift==*working&&id<order)){
+                best=c;*working=shift;order=id;*worker_life=life;
+            }
+        }
+        for(int i=0;i<g->cold_count;i++){
+            const ColdCitizen *p=&g->cold_people[i];const ResidentLife *life=&p->life;
+            if(p->town!=town||p->job!=JOB_WORKSHOP||life->stage!=LIFE_ADULT||life->hunger>=7)continue;
+            Creature c;if(!life_cold_snapshot(p,&c))continue;
+            bool shift=resident_reference_activity(g,&c,life)==1;
+            if(c.seed==seed){*snapshot=c;*working=shift;*worker_life=life;return snapshot;}
+            uint32_t id=resident_reference_identity(g,&c,life);
+            if(!best||(shift&&!*working)||(shift==*working&&id<order)){
+                *snapshot=c;best=snapshot;*working=shift;order=id;*worker_life=life;
             }
         }
         return best;
@@ -1760,6 +1778,7 @@ static const Creature *researcher(const Game *g, int town, uint32_t seed, bool *
         if (!best || c->seed == seed || (on_shift && !*working)) {
             best = c;
             *working = on_shift;
+            *worker_life=life_record(g,c);
         }
         if (c->seed == seed)
             break;
@@ -1786,6 +1805,14 @@ static uint8_t prototype_place(Game *g, const Building *site, int town, int inde
         ++slot;
     if (slot >= MAX_OBJECTS)
         return 0;
+    if(g->terrain->reference_grid){
+        Vec3 q;if(!chronicle_reference_yard(g,site,&q))return 0;
+        if(slot==g->object_count)g->object_count++;
+        g->objects[slot]=(WorldObject){.body={.pos=q,.radius=.90f,.mass=20},.kind=OBJECT_INVENTION,
+                                    .active=true,.integrity=24,.role=(uint8_t)(224+town*2+index)};
+        g->source_object_ids[slot]=source_entity_create(g);
+        return (uint8_t)(slot+1);
+    }
     for (int i = 0; i < 16; ++i) {
         float a = LEAF_TAU * i / 16+(g->terrain->reference_grid?site->yaw:0);
         float r = fmaxf(site->width,site->length) / 2 + 2.7f;
@@ -1842,7 +1869,8 @@ static void research_tick(Game *g, int town) {
     const Building *site = research_site(g,town,def.site);
     bool working;
     bool ref=g->terrain->reference_grid;
-    const Creature *worker = researcher(g,town,ref&&!r->project?0:t->researcher,&working);
+    Creature snapshot;const ResidentLife *worker_life;
+    const Creature *worker = researcher(g,town,ref&&!r->project?0:t->researcher,&working,&snapshot,&worker_life);
     if ((ref&&reference_closed(g,town))||v->hunger || v->population < def.population || v->food < 3 + 2 * ((v->population + 5)/6) ||
         !site || !worker)
         return;
@@ -1855,7 +1883,7 @@ static void research_tick(Game *g, int town) {
         t->work = 0;
         t->researcher = worker->seed;
         snprintf(event,sizeof event,"%s began experiments into %s.",resident_name(worker),def.title);
-        if(ref)chronicle_research(g,town,index,worker,event);
+        if(ref)chronicle_research_person(g,town,index,worker,worker_life,event);
         community_record(g,CIVIC_RESEARCH,town,event);
         return;
     }
@@ -1877,7 +1905,7 @@ static void research_tick(Game *g, int town) {
     }
     t->completed = true;
     r->project = 0;
-    chronicle_invention(g,town,index,worker,event,first);
+    chronicle_invention_person(g,town,index,worker,worker_life,event,first);
     community_record(g,CIVIC_DISCOVERY,town,event);
 }
 

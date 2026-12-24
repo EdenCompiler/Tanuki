@@ -7,6 +7,8 @@
 #include "room_plan.h"
 #include "community.h"
 #include "railway.h"
+#include "roads.h"
+#include "land_use.h"
 #include <stdio.h>
 #include <string.h>
 const char *city_tier(int population){return population>=72?"City":population>=36?"Town":population>=14?"Village":"Hamlet";}
@@ -86,7 +88,8 @@ typedef struct {float x,z,r;} CityObstacle;
 typedef struct {float x,z;} CityPoint;
 #include "r39_city_obstacles.h"
 #define CITY_OBSTACLE_CAP (sizeof source_city_obstacles/sizeof *source_city_obstacles + MAX_BUILDINGS + TOWN_COUNT*3)
-static float source_structure_radius(const Building *b){
+float city_reference_structure_radius(const Game *g,const Building *b){
+    (void)g;
     if(b->role==FARM)return 4.7f;
     if(b->role==HALL)return .15f+.5f*hypotf(b->width,b->length);
     RoomPlan p=room_plan(b);
@@ -106,6 +109,24 @@ static bool source_clear_lot(Vec3 p,float r,const CityObstacle *ob,unsigned n){
         float dx=ob[i].x-p.x,dz=ob[i].z-p.z,d=r+ob[i].r+1.8f;
         if(dx*dx+dz*dz<=d*d)return false;
     }
+    return true;
+}
+bool city_reference_site_flat(const Game *g,Vec3 p,float radius){return flat(g,p,radius);}
+bool city_reference_site_clear(const Game *g,Vec3 p,float radius){
+    for(unsigned i=0;i<sizeof source_city_obstacles/sizeof *source_city_obstacles;i++){
+        const CityObstacle *o=&source_city_obstacles[i];float dx=o->x-p.x,dz=o->z-p.z,r=radius+o->r+1.8f;
+        if(dx*dx+dz*dz<=r*r)return false;
+    }
+    for(int i=0;i<g->building_count;i++){
+        const Building *b=g->buildings+i;if(!g->city_lots[i].assigned||!b->built)continue;
+        if(xzdist(p,b->pos)<=radius+city_reference_structure_radius(g,b)+1.8f)return false;
+    }
+    for(int town=0;town<TOWN_COUNT;town++){
+        const HistoryMonument *m=g->chronicle.monuments+town;
+        if(m->placed&&xzdist(p,m->pos)<=radius+.70f+1.8f)return false;
+    }
+    for(int i=0;i<g->object_count;i++)if(g->objects[i].kind==OBJECT_INVENTION&&g->objects[i].active&&
+        xzdist(p,g->objects[i].body.pos)<=radius+.90f+1.8f)return false;
     return true;
 }
 static bool source_clear_link(const Game *g,Vec3 a,Vec3 b,const CityObstacle *ob,unsigned n){
@@ -136,7 +157,7 @@ bool city_reference_search(const Game *g,int town,int district,uint32_t seed,Bui
     int ordered[MAX_BUILDINGS],count=0;
     for(int i=0;i<g->building_count;i++)if(g->city_lots[i].assigned&&g->buildings[i].built){
         const Building *b=&g->buildings[i];
-        city_obstacle_add(obstacles,&no,center,(CityObstacle){b->pos.x,b->pos.z,source_structure_radius(b)});
+        city_obstacle_add(obstacles,&no,center,(CityObstacle){b->pos.x,b->pos.z,city_reference_structure_radius(g,b)});
         if(b->town==town&&b->hp>0){int j=count++;while(j&&g->buildings[ordered[j-1]].seed>b->seed){ordered[j]=ordered[j-1];j--;}ordered[j]=i;}
     }
     for(int t=0;t<TOWN_COUNT;t++){
@@ -223,18 +244,26 @@ static bool project_cost(Game *g,int town,BuildingKind role,bool pay){
     if(pay){r->wood-=wood;r->stone-=stone;v->tools-=tools;}
     return true;
 }
-static int worker(const Game *g,int town){
-    if(g->terrain->reference_grid){
-        int best=-1;bool best_shift=false;uint32_t id=UINT32_MAX;
-        for(int i=0;i<g->creature_count;i++){
-            const Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
-            if(!l||c->town!=town||l->stage==LIFE_CHILD||l->hunger>8||
-               (g->civic_roads[town].active&&g->civic_roads[town].builder==i+1))continue;
-            bool shift=resident_schedule_kind(g,c)==1;
-            if(best<0||(shift&&!best_shift)||(shift==best_shift&&l->id<id)){best=i;best_shift=shift;id=l->id;}
-        }
-        return best;
+typedef struct {int slot;uint32_t id,order;bool work;} CityCrew;
+static void crew_option(CityCrew *best,int slot,uint32_t id,uint32_t order,bool work){
+    if(!best->id||(work&&!best->work)||(work==best->work&&order<best->order))*best=(CityCrew){slot,id,order,work};
+}
+static CityCrew reference_worker(const Game *g,int town){
+    CityCrew best={.slot=-1,.order=UINT32_MAX};
+    for(int i=0;i<g->creature_count;i++){
+        const Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
+        if(!l||c->town!=town||l->stage==LIFE_CHILD||l->hunger>8||civic_road_builder_is(g,town,l->id))continue;
+        crew_option(&best,i,l->id,resident_reference_identity(g,c,l),resident_reference_activity(g,c,l)==1);
     }
+    for(int i=0;i<g->cold_count;i++){
+        const ColdCitizen *p=g->cold_people+i;const ResidentLife *l=&p->life;
+        if(!l->live||p->journey||p->town!=town||l->stage==LIFE_CHILD||l->hunger>8||civic_road_builder_is(g,town,l->id))continue;
+        Creature c={.citizen=true,.seed=l->seed,.name_key=p->name_key,.town=p->town,.role=p->role,.temperament=p->temperament,.species=(Species)p->species,.job=p->job};
+        crew_option(&best,-1,l->id,resident_reference_identity(g,&c,l),resident_reference_activity(g,&c,l)==1);
+    }
+    return best;
+}
+static int worker(const Game *g,int town){
     int fallback=-1;
     for(int i=0;i<g->creature_count;i++){
         const Creature *c=&g->creatures[i];
@@ -251,24 +280,35 @@ void city_growth_tick(Game *g){
     for(int t=0;t<TOWN_COUNT;t++){
         Town *v=&g->towns[t];CityProject *p=&g->city_projects[t];
         if(v->destroyed||v->hunger||v->food<3+2*economy_demand(v->population))continue;
-        int crew=worker(g,t);if(crew<0)continue;
+        bool source=g->terrain->reference_grid;CityCrew crew={0};
+        if(source)crew=reference_worker(g,t);else {int a=worker(g,t);if(a>=0)crew=(CityCrew){a,(uint32_t)a+1,0,resident_schedule_kind(g,&g->creatures[a])==1};}
+        if(!crew.id)continue;
         if(p->active){
-            p->builder=crew+1;if(resident_schedule_kind(g,&g->creatures[crew])!=1)continue;
+            p->builder=(uint16_t)(crew.slot+1);if(source)g->source_city_builder_id[t]=crew.id;
+            if(!crew.work)continue;
             if(++p->work<p->required)continue;
             int slot=p->slot-1;
-            if(slot<0||slot>=g->building_count||g->buildings[slot].built){p->active=false;continue;}
+            if(slot<0||slot>=g->building_count||g->buildings[slot].built){p->active=false;g->source_city_builder_id[t]=0;continue;}
             g->buildings[slot]=p->building;g->buildings[slot].built=true;
             g->source_building_ids[slot]=source_entity_create(g);
             g->city_lots[slot]=(CityLot){p->anchor,p->district,true};g->room_doors[slot]=(RoomDoorState){0};
             char msg[96];snprintf(msg,sizeof msg,"%s opened a new %s district building.",town_defs[t].name,city_district_name(p->district));
-            community_record(g,CIVIC_REPAIR,t,msg);p->active=false;changed=true;
+            community_record(g,CIVIC_REPAIR,t,msg);p->active=false;g->source_city_builder_id[t]=0;changed=true;
         }else{
             int d=city_demand_kind(g,t);if(!d||!project_cost(g,t,role_of(t,d),false))continue;
-            int slot=-1;for(int i=g->building_count-1;i>=0;i--)if(g->buildings[i].town==t&&i%24>=12&&g->buildings[i].role!=FARM&&!g->buildings[i].built){slot=i;break;}
+            int slot=-1;
+            if(source){if(g->building_count<MAX_BUILDINGS)slot=g->building_count;}
+            else for(int i=g->building_count-1;i>=0;i--)if(g->buildings[i].town==t&&i%24>=12&&g->buildings[i].role!=FARM&&!g->buildings[i].built){slot=i;break;}
             if(slot<0)continue;
             Building proposal;Vec3 anchor;
             if(!choose_lot(g,t,d,slot,&proposal,&anchor)||!project_cost(g,t,(BuildingKind)proposal.role,true))continue;
-            g->city_serial++;*p=(CityProject){.building=proposal,.anchor=anchor,.slot=slot+1,.builder=crew+1,
+            if(source){
+                /* A source city never overwrites an authored founding plot.
+                   Reserve a new physical slot only after the lot and cost succeed. */
+                g->building_count++;g->buildings[slot]=proposal;g->buildings[slot].built=false;
+                g->source_city_builder_id[t]=crew.id;changed=true;
+            }
+            g->city_serial++;*p=(CityProject){.building=proposal,.anchor=anchor,.slot=slot+1,.builder=(uint16_t)(crew.slot+1),
                 .district=d,.required=proposal.role==HALL?4:2,.active=true};
         }
     }
@@ -309,9 +349,18 @@ bool city_home_goal(const Game *g,const Creature *c,Vec3 *goal){
 }
 bool city_worker_goal(const Game *g,const Creature *c,Vec3 *goal){
     if(c->town<0||c->town>=TOWN_COUNT)return false;const CityProject *p=&g->city_projects[c->town];
-    if(!p->active||p->builder!=(uint16_t)(c-g->creatures+1))return false;
+    if(!p->active)return false;
+    if(g->terrain->reference_grid&&g->source_city_builder_id[c->town]){
+        const ResidentLife *l=life_record(g,c);if(!l||l->id!=g->source_city_builder_id[c->town])return false;
+    }else if(p->builder!=(uint16_t)(c-g->creatures+1))return false;
     *goal=g->terrain->reference_grid?p->building.pos:room_world(&p->building,V3(0,0,room_front(room_plan(&p->building),false)+1.15f));
     goal->y=terrain_height(g->terrain,goal->x,goal->z);return true;
+}
+bool city_cold_worker_goal(const Game *g,const ColdCitizen *c,Vec3 *goal){
+    if(!c||!c->life.live||c->journey||c->town>=TOWN_COUNT||!g->terrain->reference_grid)return false;
+    const CityProject *p=&g->city_projects[c->town];
+    if(!p->active||g->source_city_builder_id[c->town]!=c->life.id)return false;
+    *goal=p->building.pos;goal->y=terrain_height(g->terrain,goal->x,goal->z);return true;
 }
 bool city_road_anchor(const Game *g,int building,Vec3 *anchor){
     if(building<0||building>=g->building_count||!g->city_lots[building].assigned)return false;

@@ -57,9 +57,9 @@ bool spatial_grid_sweep_query(const SpatialGrid *grid, Vec3 start, Vec3 end, flo
                               size_t capacity, SpatialResult *result);
 /* The same index in a bounded, pointer-free snapshot for worlds with known
    static capacities. Copies remain valid and no destructor is necessary. */
-#define SPATIAL_FIXED_ENTRIES 256u
-#define SPATIAL_FIXED_CELLS 2048u
-#define SPATIAL_FIXED_LINKS 1024u
+#define SPATIAL_FIXED_ENTRIES 1024u
+#define SPATIAL_FIXED_CELLS 8192u
+#define SPATIAL_FIXED_LINKS 8192u
 typedef struct {
     SpatialEntry entries[SPATIAL_FIXED_ENTRIES];
     SpatialCell cells[SPATIAL_FIXED_CELLS];
