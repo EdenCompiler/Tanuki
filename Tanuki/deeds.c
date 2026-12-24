@@ -315,7 +315,7 @@ bool drum_tick(Game *g) {
         if(source){c->rooting=1;c->status_time=fmaxf(c->status_time,stun);}
         c->recover = fmaxf(c->recover, stun);
         c->timer = fmaxf(c->timer, stun);
-        if(!source_foe_poise(g,c))c->body.velocity = vadd(c->body.velocity, vmul(vunit(V3(delta.x, 0, delta.z)), 6));
+        if(!source_foe_poise(g,c)){Vec3 impulse=vmul(vunit(V3(delta.x,0,delta.z)),6);if(source_physics_active(g))source_foe_add_momentum(g,c,impulse);else c->body.velocity=vadd(c->body.velocity,impulse);}
         if(!source)game_damage(g,c,1);hit=true;
     }
     for (int i = 0; i < MAX_PROJECTILES; i++) {

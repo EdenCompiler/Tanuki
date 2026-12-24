@@ -532,6 +532,9 @@ typedef struct {
     _Alignas(8) SourceFoeLife source_foe_life[MAX_CREATURES];
     _Alignas(8) uint8_t source_adventure_difficulty; /* 0 Normal, 1 Gentle, 2 Fierce; zero migrates old saves. */
     uint8_t source_foe_difficulty[MAX_CREATURES]; /* Each spawn captures HP and mon difficulty. */
+    _Alignas(8) Vec3 source_hero_momentum,source_hero_drift;
+    struct {Vec3 momentum,drive;uint32_t seed;bool driving;} source_kinetic_foe[MAX_CREATURES];
+    uint8_t source_arcane_pending[MAX_OBJECTS];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

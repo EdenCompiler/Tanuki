@@ -20,7 +20,7 @@ static void reset(Game *g){
     g->hero.rank=5;g->hero.max_ink=g->hero.ink=20;g->hero.specialization[MANDALA]=0;
     g->hero.body.mass=1;g->hero.body.friction=9;g->hero.body.gravity_scale=1;
     g->hero.body.mass_time=g->hero.body.friction_time=g->hero.body.gravity_time=0;
-    g->hero.body.velocity=V3(0,0,0);g->hero.yaw=0;
+    g->hero.body.velocity=V3(0,0,0);g->hero.yaw=0;source_hero_clear_physics(g);
     g->creature_count=0;g->object_count=1;
     g->objects[0]=(WorldObject){.active=true,.movable=true,.kind=OBJECT_STONE,
        .body={.pos=vadd(g->hero.body.pos,V3(0,0,2)),.mass=2,.friction=.8f,.gravity_scale=1,.radius=.3f}};
@@ -49,7 +49,7 @@ int main(void){
                 if(q->field==0){near(b->gravity_scale,q->value*.01f);near(b->gravity_time,q->value==original?0:q->duration);}
                 else if(q->field==1){near(b->mass,base*q->value*.01f);near(b->mass_time,q->value==original?0:q->duration);}
                 else if(q->field==2){near(b->friction,base*q->value*.01f);near(b->friction_time,q->value==original?0:q->duration);}
-                else near(kinetic_read(g,b,false,q->field==4),q->value);
+                else near(source_kinetic_read(g,b,q->field==4),q->value);
             }
             cases++;
         }

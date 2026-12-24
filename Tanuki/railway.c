@@ -1,6 +1,7 @@
 #include "../Leaf/precision.h"
 #include "../Leaf/surface.h"
 #include "railway.h"
+#include "kinetics.h"
 #include "../Leaf/architecture.h"
 #include <string.h>
 #include <stdlib.h>
@@ -217,7 +218,7 @@ bool railway_ride(Game *g,int from,int to){
         Body *b=&g->hero.body;b->pos=p;b->velocity=V3(0,0,0);b->grounded=true;
         b->mass=1;b->friction=9;b->gravity_scale=1;b->gravity_time=b->mass_time=b->friction_time=0;
         b->base_mass=b->base_friction=0;
-        g->hero_drive=(BodyDrive){0};g->hero.dodge=g->hero.attack_cd=g->hero.combo_until=0;g->hero.combo=0;
+        g->hero_drive=(BodyDrive){0};source_hero_clear_physics(g);g->hero.dodge=g->hero.attack_cd=g->hero.combo_until=0;g->hero.combo=0;
         g->time+=from==1||to==1?24.f:48.f;
         char notice[96];snprintf(notice,sizeof notice,"Rail arrival: %s.",town_defs[towns[to]].name);game_notice_for(g,notice,4);return true;
     }

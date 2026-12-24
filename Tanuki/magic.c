@@ -1809,7 +1809,8 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         if(p==PROP_GRAVITY_PERCENT && b->gravity_time>0) value=100*b->gravity_scale;
         if(p==PROP_MASS_PERCENT && b->mass_time>0) value=100*b->mass/fmaxf(.05f,b->base_mass);
         if(p==PROP_FRICTION_PERCENT && b->friction_time>0) value=100*b->friction/fmaxf(.001f,b->base_friction);
-        if(p==PROP_RADIAL_MOMENTUM||p==PROP_LIFT_MOMENTUM) value=kinetic_read(g,b,false,p==PROP_LIFT_MOMENTUM);
+        if(p==PROP_RADIAL_MOMENTUM||p==PROP_LIFT_MOMENTUM)
+            value=source_physics_active(g)?source_kinetic_read(g,b,p==PROP_LIFT_MOMENTUM):kinetic_read(g,b,false,p==PROP_LIFT_MOMENTUM);
         return (PropertyRef){.value=roundf(value),.body=b,.creature=c,.object=o,.valid=true,.write=true};
     }
     case PROP_GRAVITY:
@@ -1966,9 +1967,11 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         if(field>=0){
             float base=field==0?1:field==1?(b->mass_time>0?b->base_mass:b->mass):
                      (b->friction_time>0?b->base_friction:b->friction);
-            body_override(b,field,base*new*.01f,seconds);
+            if(source_physics_active(g))source_kinetic_override(g,b,field,base*new*.01f,seconds);
+            else body_override(b,field,base*new*.01f,seconds);
         }else if(b){
-            if(p==PROP_LIFT_MOMENTUM)kinetic_set(g,b,new,false,true);
+            if(source_physics_active(g))source_kinetic_set(g,b,new,p==PROP_LIFT_MOMENTUM);
+            else if(p==PROP_LIFT_MOMENTUM)kinetic_set(g,b,new,false,true);
             else {
                 Vec3 axis=kinetic_axis(g,b,false);
                 float v=new/fmaxf(.2f,b->mass);
@@ -2718,6 +2721,13 @@ bool magic_travel_blocks(const Game *g,Vec3 from,Vec3 to,float next_y,bool groun
             return h>next_y+.15f||(grounded&&!jumping&&h-terrain_height(g->terrain,from.x,from.z)>.005f+.82f*xzdist(from,to));
     }
     return false;
+}
+void magic_travel_safe_restore(Game *g){
+    if(!source_physics_active(g)||!travel_open(g)||magic_travel_tide(g)||!g->hero.travel_has_bank)return;
+    Hero *h=&g->hero;if(travel_dry(g,h->body.pos)||!travel_dry(g,h->travel_bank))return;
+    h->body.pos=h->travel_bank;h->body.pos.y=terrain_height(g->terrain,h->body.pos.x,h->body.pos.z);
+    h->body.velocity=V3(0,0,0);h->body.grounded=true;
+    game_notice(g,"Tidewalk faded; the current carried you back to the bank.");
 }
 bool magic_travel_land(Game *g, Vec3 previous) {
     if (!travel_open(g)) return false;

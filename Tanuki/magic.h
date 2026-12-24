@@ -108,6 +108,7 @@ bool magic_travel_wind(const Game *g);
 bool magic_travel_blocks(const Game *g,Vec3 from,Vec3 to,float next_y,bool grounded,bool jumping);
 float magic_travel_jump(const Game *game);
 void magic_travel_glide(Game *game, bool jump_held, float dt);
+void magic_travel_safe_restore(Game *game);
 bool magic_travel_land(Game *game, Vec3 previous);
 typedef enum { SET, ADD, SUBTRACT } Rewrite;
 typedef enum { LESS, GREATER, EQUAL, LEQ, GEQ, NEQ } Comparison;

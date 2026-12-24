@@ -691,3 +691,13 @@ void dungeon_camera(const Game *g, Vec3 focus, Vec3 *eye, Vec3 *aim) {
     *aim = target;
     *eye = vadd(vadd(target, vmul(back, distance)), V3(0, rise, 0));
 }
+size_t dungeon_source_gate_circles(const Game *g,float *packed,size_t capacity){
+    int id=dungeon_near(g->hero.body.pos,18);
+    if(id<0||dungeon_phase(g,id)>=RUIN_READY)return 0;
+    size_t n=0;
+    for(size_t j=source_ruin_offsets[id];j<source_ruin_offsets[id+1]&&n<capacity;j++){
+        const SourceRuinCircle *c=source_ruin_circles+j;if(!c->gate)continue;
+        packed[n*3]=c->x;packed[n*3+1]=c->z;packed[n*3+2]=c->r;n++;
+    }
+    return n;
+}

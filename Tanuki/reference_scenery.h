@@ -17,4 +17,7 @@ bool reference_scenery_render(Mesh *out,const Terrain *terrain,Vec3 focus,float 
    select source mid/far meshes; level 3 additionally compacts far meshes. */
 bool reference_scenery_chunk(Mesh *out,const Terrain *terrain,int cx,int cz,unsigned level,
                              SceneryOccluders *occluders,SceneryExclusion exclusion,void *user);
+#include "../Leaf/physics.h"
+DiscSweep reference_scenery_sweep(const Terrain *terrain,Vec3 from,Vec3 delta,float radius,const float *extra,size_t extra_count);
+
 #endif

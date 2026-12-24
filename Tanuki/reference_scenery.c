@@ -249,3 +249,24 @@ bool reference_scenery_chunk(Mesh *out,const Terrain *t,int cx,int cz,unsigned l
     return true;
 fail:out->count=first;out->failed=false;if(o)o->count=oc;return false;
 }
+
+DiscSweep reference_scenery_sweep(const Terrain *t,Vec3 from,Vec3 delta,float radius,const float *extra,size_t extra_count){
+    if(!reference_scenery_active(t))return leaf_sweep_disc_slide(from,delta,radius,extra,extra_count);
+    Scene *s=scene_for(t);
+    Vec3 p=reference_scenery_resolve(t,from,radius);p=leaf_resolve_circles(p,radius,extra,extra_count);
+    bool hit=p.x!=from.x||p.z!=from.z;delta.y=0;
+    for(int pass=0;pass<3;pass++){
+        if(delta.x*delta.x+delta.z*delta.z<1e-10f)break;
+        uint32_t ids[128];SpatialResult result;
+        if(!spatial_grid_sweep_query(&s->circles_grid,p,vadd(p,delta),radius,1,&s->scratch,ids,128,&result))break;
+        DiscContact c={.time=1};bool scan=result.matched>128;
+        for(size_t k=0;k<(scan?s->nc:result.matched);k++){
+            Circle q=s->circles[scan?k:ids[k]];
+            if(land_use_clearance(t,q.x,q.z,q.r*1.45f))continue;
+            float packed[]={q.x,q.z,q.r};c=leaf_disc_contact(p,delta,radius,packed,1,c);
+        }
+        c=leaf_disc_contact(p,delta,radius,extra,extra_count,c);
+        leaf_disc_slide_contact(&p,&delta,c);hit|=c.hit;if(!c.hit)break;
+    }
+    return (DiscSweep){p,hit};
+}

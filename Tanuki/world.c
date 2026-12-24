@@ -15,6 +15,7 @@
 #include "city.h"
 #include "roads.h"
 #include "matter_props.h"
+#include "kinetics.h"
 #include "room_doors.h"
 #include "room_contents.h"
 #include "combat.h"
@@ -120,6 +121,7 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
                     .breed = 120 + random01(g) * 120,
                     .last_chat_day = -1};
     g->source_foe_life[i]=(SourceFoeLife){0};g->source_foe_difficulty[i]=g->source_adventure_difficulty;
+    memset(&g->source_kinetic_foe[i],0,sizeof g->source_kinetic_foe[i]);g->source_kinetic_foe[i].seed=c->seed;
     if(hostile&&source_foe_hit_hearts(g,s)>0){
         float factor=source_difficulty_factor(g,ADVENTURE_HP);
         if(factor!=1){float scaled=source_foe_max_hearts(g,s),normal=source_foe_base_hearts(g,s);
@@ -654,8 +656,10 @@ Vec3 field_vector(const Field *f, Vec3 p) {
 /* Source heights are local to the terrain, not a flat slab at the
  * anchor. Preserve a deliberately elevated anchor's offset and water level. */
 static Vec3 field_local_point(const Game *g,const Field *f,Vec3 p){
-    if(g&&g->terrain&&!f->atmospheric)
-        p.y-=water_magic_height(g->terrain,p.x,p.z)-water_magic_height(g->terrain,f->pos.x,f->pos.z);
+    if(g&&g->terrain&&!f->atmospheric){
+        if(source_physics_active(g))p.y+=f->pos.y-terrain_height(g->terrain,p.x,p.z);
+        else p.y-=water_magic_height(g->terrain,p.x,p.z)-water_magic_height(g->terrain,f->pos.x,f->pos.z);
+    }
     return p;
 }
 bool field_contains_world(const Game *g,const Field *f,Vec3 p){return field_contains(f,field_local_point(g,f,p));}
@@ -951,7 +955,18 @@ void game_step_fields(Game *g,float dt){
         bool pulse=g->time+.00001f>=clock->next_hit;
         float damage=arcane?4*clampf(ceilf(f->power/3),1,3):moving?4:0;
         if(f->atmospheric)damage=0; /* dedicated natural vortex retains its force and damage model */
-        weave_impulse(&g->hero.body,field_vector_world(g,f,g->hero.body.pos),dt,8,true);
+        Vec3 hero_force=field_vector_world(g,f,g->hero.body.pos);
+        if(source_physics_active(g)){
+            hero_force.y=0;if(vdot(hero_force,hero_force)>.01f)source_hero_add_momentum(g,vmul(hero_force,dt),8);
+            for(int j=0;j<g->object_count;j++){
+                WorldObject *o=g->objects+j;if(!kinetic_natural(o)&&o->kind!=OBJECT_ARCANE_STONE)continue;
+                if(!o->active||o->shrine||!o->movable||!field_contains_world(g,f,o->body.pos))continue;
+                Vec3 force=field_vector_world(g,f,o->body.pos);
+                if(f->flow==UPDRAFT&&!f->atmospheric)o->body.velocity.y=clampf(o->body.velocity.y+12*f->power*dt/fmaxf(.05f,o->body.mass),-8,7);
+                force.y=0;if(vdot(force,force)>.0001f)body_source_push(&o->body,vmul(force,dt),o->kind==OBJECT_ARCANE_STONE?22:10);
+            }
+        }
+        else weave_impulse(&g->hero.body,hero_force,dt,8,true);
         for(int d=0;d<MAX_DOSES;d++)
             if(g->doses[d].life>0&&(f->atmospheric?vortex_core_contains(f,g->doses[d].pos):field_contains_world(g,f,g->doses[d].pos))){
                 field_deposit_matter(g,f,g->doses[d].element,g->doses[d].life);g->doses[d].life=0;
@@ -960,8 +975,11 @@ void game_step_fields(Game *g,float dt){
         for(int j=0;j<g->creature_count;j++){
             Creature *c=&g->creatures[j];
             if(!c->alive||!field_contains_world(g,f,c->body.pos))continue;
-            bool ordinary=weave_ordinary_foe(c);
-            if(ordinary||!c->hostile)
+            bool ordinary=source_physics_active(g)?source_ordinary_foe(g,c):weave_ordinary_foe(c);
+            if(source_physics_active(g)&&source_ordinary_foe(g,c)){
+                Vec3 force=field_vector_world(g,f,c->body.pos);force.y=0;
+                if(vdot(force,force)>.0001f)source_foe_add_momentum(g,c,vmul(force,dt));
+            }else if(!source_physics_active(g)&&(ordinary||!c->hostile))
                 weave_impulse(&c->body,field_vector_world(g,f,c->body.pos),dt,10,true);
             if(!f->atmospheric&&c->hostile){
                 uint64_t bit=UINT64_C(1)<<(j%64),*visited=&f->contacted[j/64];
@@ -1120,8 +1138,10 @@ static void step_creatures(Game *g, float dt) {
         if (ecology_move(g, c, dt))
             continue;
         float dist = xzdist(c->body.pos, h->body.pos);
-        if (dist > 95 && c->town < 0)
+        if (dist > 95 && c->town < 0){
+            if(source_physics_active(g))body_source_expire(&c->body,dt,false);
             continue;
+        }
         Vec3 dir = vsub(h->body.pos, c->body.pos);
         dir.y = 0;
         dir = vunit(dir);
@@ -1247,6 +1267,8 @@ static void step_creatures(Game *g, float dt) {
             q.y=terrain_height(g->terrain,q.x,q.z);c->body.pos=q;c->body.grounded=true;
             route->motor=resident_span>0?vmul(vsub(q,before),1/resident_span):V3(0,0,0);c->body.velocity=route->motor;
             if(dist>.35f&&xzdist(q,before)<.002f)route->stuck+=resident_span;else route->stuck=0;
+        }else if(source_physics_active(g)&&source_ordinary_foe(g,c)){
+            source_foe_step(g,c,vmul(desired,speed),dt);
         }else{
             body_step_traction(&c->body, force, terrain_height, g->terrain, dt, grip);
             if(route)route->motor=c->body.velocity;
@@ -1395,6 +1417,12 @@ void game_step(Game *g, MoveInput in, float dt) {
         trial_tick(g, dt, true);
         return;
     }
+    bool source_step=source_physics_active(g);
+    if(source_step){
+        AirClimate air=climate_air(region_at(h->body.pos),g->time);
+        g->ambient_pressure=air.pressure;g->ambient_humidity=air.humidity;g->ambient_temperature=air.temperature;g->ambient_wind=air.shear;
+        magic_atmosphere_refresh(g);game_step_fields(g,dt);magic_travel_safe_restore(g);
+    }
     h->yaw += in.turn * dt;
     h->attack_cd = fmaxf(0, h->attack_cd - dt);
     h->dodge = fmaxf(0, h->dodge - dt);
@@ -1436,6 +1464,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         target=vmul(g->combat.roll_direction,pace);rate=38;
     }
     const bool flying=g->mode==SANDBOX&&g->creative_flight;
+    bool physical=source_physics_active(g);Vec3 source_wanted=before,source_drift=V3(0,0,0);
     if(flying){
         g->hero_drive.ready=false;
         h->body.velocity=V3(direction.x*16,in.vertical*12,direction.z*16);
@@ -1443,6 +1472,33 @@ void game_step(Game *g, MoveInput in, float dt) {
         float surface=terrain_height(g->terrain,h->body.pos.x,h->body.pos.z);
         h->body.pos.y=clampf(h->body.pos.y,surface+.3f,surface+40);
         h->body.grounded=false;
+    }else if(physical){
+        Body *b=&h->body;body_source_expire(b,dt,false);
+        float mass=b->mass_time>0?b->mass/fmaxf(.05f,b->base_mass):1;
+        float friction=(b->friction_time>0?b->friction/fmaxf(.05f,b->base_friction):1)*world_ground_traction(g,b->pos);
+        source_drift=body_source_momentum_step(&g->source_hero_momentum,mass,friction,dt);
+        Vec3 prior=g->hero_drive.ready?g->source_hero_drift:V3(0,0,0);
+        Vec3 vel=body_source_player_velocity(b->velocity,prior,target,rate,mass,friction,b->grounded,source_drift,dt);
+        Vec3 delta=vmul(vel,dt);source_wanted=vadd(before,delta);
+        Vec3 p=before;int steps=vdot(source_drift,source_drift)>.0001f?(int)fmaxf(1,ceilf(xzdist(before,source_wanted)/.30f)):1;
+        Vec3 part=vmul(delta,1.f/steps);
+        for(int k=0;k<steps;k++){
+            DiscSweep swept=source_world_sweep(g,p,part,.5f);
+            if(steps>1&&(terrain_height(g->terrain,swept.pos.x,swept.pos.z)<(magic_travel_tide(g)?-1e6f:-1.2f)||
+               magic_travel_blocks(g,p,swept.pos,before.y,b->grounded,jumping)))break;
+            Vec3 wanted=vadd(p,part);p=swept.pos;if(steps>1&&xzdist(wanted,p)>.05f)break;
+        }
+        p=leaf_clamp_world_circle(p,1782);
+        bool blocked=magic_travel_blocks(g,before,p,before.y+b->velocity.y*dt,b->grounded,jumping);
+        if(blocked)p=before;
+        float gravity=b->gravity_scale>0?b->gravity_scale:1;
+        if(magic_travel_wind(g))gravity=fmaxf(1,gravity);
+        float floor=terrain_height(g->terrain,p.x,p.z);if(magic_travel_tide(g))floor=fmaxf(floor,-1.2f);
+        b->pos.x=p.x;b->pos.z=p.z;body_source_player_vertical(b,before.y,floor,26*g->gravity*gravity,jumping,sailing,dt);
+        b->velocity.x=dt>0?(p.x-before.x)/dt:0;b->velocity.z=dt>0?(p.z-before.z)/dt:0;
+        g->hero_drive.ready=true;
+        g->source_hero_drift=blocked||xzdist(source_wanted,p)>.05f?V3(0,0,0):source_drift;
+        if(blocked||xzdist(source_wanted,p)>.05f)g->source_hero_momentum=V3(0,0,0);
     }else{
         float grip=h->body.grounded?world_ground_traction(g,h->body.pos):1;
         float pre_vy=h->body.velocity.y;bool pre_grounded=h->body.grounded;
@@ -1458,8 +1514,7 @@ void game_step(Game *g, MoveInput in, float dt) {
             g->hero_drive.ready=false;
         }
     }
-    h->body.pos.x = clampf(h->body.pos.x, -1780, 1780);
-    h->body.pos.z = clampf(h->body.pos.z, -1780, 1780);
+    if(!physical){h->body.pos.x=clampf(h->body.pos.x,-1780,1780);h->body.pos.z=clampf(h->body.pos.z,-1780,1780);}
     if (!flying && (g->mode == STORY || g->mode == SANDBOX) &&
         h->body.pos.y < terrain_height(g->terrain, h->body.pos.x, h->body.pos.z) + 2 &&
         (opening_prop_blocks(g->terrain, h->body.pos, h->body.radius)||
@@ -1475,7 +1530,14 @@ void game_step(Game *g, MoveInput in, float dt) {
     bool on_rail=!flying&&railway_resolve(g,&h->body,before);
     if (!flying && !on_rail && !magic_travel_land(g, before))water_magic_body(g,&h->body,dt);
     landmarks_ring_clamp(g);
-    body_drive_finish(&h->body,&g->hero_drive);
+    if(physical){
+        if(dt>0){h->body.velocity.x=(h->body.pos.x-before.x)/dt;h->body.velocity.z=(h->body.pos.z-before.z)/dt;}
+        if(xzdist(source_wanted,h->body.pos)>.05f){g->source_hero_drift=V3(0,0,0);g->source_hero_momentum=V3(0,0,0);}
+        source_hero_contact_props(g,before);
+        g->hero_drive.motor=vsub(V3(h->body.velocity.x,0,h->body.velocity.z),g->source_hero_drift);
+        g->hero_drive.drift=g->source_hero_drift;g->hero_drive.mass=h->body.mass;
+        g->hero_drive.last_velocity=V3(h->body.velocity.x,0,h->body.velocity.z);g->hero_drive.last_position=h->body.pos;
+    }else body_drive_finish(&h->body,&g->hero_drive);
     g->combat.stride+=xzdist(before,h->body.pos);
     if(!g->combat.slashing&&!g->combat.rolling&&!drum_busy(g)&&g->time>=g->combat.hurt_until&&
        h->body.velocity.x*h->body.velocity.x+h->body.velocity.z*h->body.velocity.z>.25f)
@@ -1490,7 +1552,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         h->ink = fminf(h->max_ink, h->ink + dt * regen);
     }
     gear_collect(g,dt);
-    game_step_fields(g,dt);
+    if(!source_step)game_step_fields(g,dt);
     step_shots(g, dt);
     if (g->mode == STORY || g->mode == SANDBOX) {
         AirClimate air = climate_air(region_at(h->body.pos), g->time);
@@ -1530,6 +1592,10 @@ void game_step(Game *g, MoveInput in, float dt) {
         h->ink = h->max_ink;
         h->body.pos = on_land(g, OPENING_X, g->mode==TRAINING?-3.f:OPENING_Z);
         h->body.velocity = V3(0, 0, 0);
+        if(source_physics_active(g)){
+            source_hero_clear_physics(g);memset(g->doses,0,sizeof g->doses);
+            for(int k=0;k<MAX_FIELDS;k++)if(g->fields[k].atmospheric)g->fields[k].active=false;
+        }
         game_notice(g, "Returned to the moon shrine.");
     }
     for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -1571,7 +1637,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 55 };
+enum { C_SAVE_VERSION = 56 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1596,6 +1662,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 55 && h.size == offsetof(Game,source_hero_momentum)) ||
                (h.version == 54 && h.size == offsetof(Game,source_adventure_difficulty)) ||
                (h.version == 53 && h.size == offsetof(Game,source_foe_life)) ||
                (h.version == 52 && h.size == offsetof(Game,source_rewards)) ||
@@ -1679,6 +1746,9 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         if((p->born_valid||p->dying)&&(!isfinite(p->born)||!isfinite(p->dead_at)||!isfinite(p->gape_until)||p->born<0||p->born>tmp.time||p->dead_at>tmp.time||p->gape_until<0))return false;
     }
     if(tmp.source_adventure_difficulty>2)return false;
+    if(!isfinite(vlen(tmp.source_hero_momentum))||!isfinite(vlen(tmp.source_hero_drift)))return false;
+    for(int k=0;k<MAX_CREATURES;k++)if(!isfinite(vlen(tmp.source_kinetic_foe[k].momentum))||!isfinite(vlen(tmp.source_kinetic_foe[k].drive)))return false;
+    for(int k=0;k<MAX_OBJECTS;k++)if(tmp.source_arcane_pending[k]>1)return false;
     if(tmp.source_story_flags>3||tmp.source_folk_flags>63||tmp.source_shop_bought[0]>3||tmp.source_shop_bought[1]>3||tmp.source_shop_bought[2]>2||tmp.source_shop_bought[3]>99||tmp.source_shop_bought[4]>99)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;

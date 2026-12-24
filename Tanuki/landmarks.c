@@ -1,3 +1,4 @@
+#include "kinetics.h"
 #include "magic.h"
 #include "chronicle.h"
 #include "landmarks.h"
@@ -211,7 +212,7 @@ bool landmarks_waystone_travel(Game *g,int index){
     Vec3 p=stops[index].pos;if(index)p.z+=3;
     p.y=terrain_height(g->terrain,p.x,p.z);
     g->hero.body.pos=p;g->hero.body.velocity=V3(0,0,0);g->hero.body.grounded=true;
-    g->hero_drive=(BodyDrive){0};
+    g->hero_drive=(BodyDrive){0};if(source_physics_active(g))source_hero_clear_physics(g);
     char message[96];snprintf(message,sizeof message,"You glide to %s.",stops[index].name);game_notice_for(g,message,3);
     return true;
 }

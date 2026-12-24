@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.146 programmable Loom and VM restarts)
+# Tanuki and the Quoted Moon — Leaf native C port (0.147 precise source physics)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -653,3 +653,7 @@ See [native advanced spell VM](docs/R39-NATIVE-ADVANCED-VM.md).
 ## 0.146 — Programmable Loom and VM restarts
 
 See [Loom and restart parity](docs/R39-LOOM-RESTART-PARITY.md).
+
+## 0.147 — Precise source physics
+
+See [source physics parity](docs/R39-PRECISE-PHYSICS.md).

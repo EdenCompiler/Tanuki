@@ -165,6 +165,10 @@ bool world_deposit_matter(Game *g, Vec3 point, Element element, bool apply) {
 
 float world_ground_traction(const Game *g, Vec3 point) {
     float factor = 1;
+    if(source_physics_active(g)){
+        const Dose *best=NULL;for(int i=0;i<MAX_DOSES;i++){const Dose *d=&g->doses[i];if(d->life>0&&xzdist(point,d->pos)<1.5f&&(!best||d->life>best->life))best=d;}
+        return !best?1:best->element==ICE?.3f:best->element==WATER?.65f:1;
+    }
     for (int i = 0; i < MAX_DOSES; ++i) {
         const Dose *d = &g->doses[i];
         if (d->life > 0 && xzdist(point, d->pos) < d->radius &&
@@ -274,12 +278,15 @@ void object_conjure_boulder(Game *g) {
     if (!slot)
         slot = &g->objects[g->object_count++];
     Vec3 direction = V3(sinf(g->hero.yaw), 0, cosf(g->hero.yaw));
-    Vec3 pos = vadd(g->hero.body.pos, vadd(vmul(direction, 1.1f), V3(0, .6f, 0)));
+    bool source=source_physics_active(g);
+    Vec3 pos = vadd(g->hero.body.pos, vadd(vmul(direction, source?1.7f:1.1f), V3(0, source?0:.6f, 0)));
+    if(source)pos.y=terrain_height(g->terrain,pos.x,pos.z);
     *slot = (WorldObject){
-        .body = {.pos = pos, .velocity = vadd(vmul(direction, 12), V3(0, 1.5f, 0)),
+        .body = {.pos = pos, .velocity = vadd(vmul(direction, source?17.f/1.6f:12), V3(0, source?3.2f:1.5f, 0)),
                  .mass = 1.6f, .friction = .50f, .radius = .68f, .gravity_scale = 1},
         .kind = OBJECT_ARCANE_STONE, .active = true, .movable = true, .lifetime = 8
     };
+    g->source_arcane_pending[slot-g->objects]=source;
     g->object_rotation[slot-g->objects]=(Quat){0,0,0,1};
     game_burst(g, pos, RGB(.67f, .48f, .97f), 10);
 }
@@ -337,7 +344,7 @@ bool world_move_field(Game *g, Field *f, float dt) {
         /* Wind drifts rather than acting like a launched solid projectile.
            Keep the source circle inside the native world's terrain bounds. */
         Vec3 p=vadd(f->pos,V3(.65f*dt*sinf(f->yaw),0,.65f*dt*cosf(f->yaw)));
-        float radius=TERRAIN_SIZE*.5f-20,d=hypotf(p.x,p.z);
+        float radius=TERRAIN_SIZE*.5f-(source_physics_active(g)?18:20),d=hypotf(p.x,p.z);
         if(d>radius){p.x*=radius/d;p.z*=radius/d;}
         p.y=water_magic_height(g->terrain,p.x,p.z);f->pos=p;return true;
     }
@@ -346,6 +353,12 @@ bool world_move_field(Game *g, Field *f, float dt) {
     Vec3 before = f->pos;
     Vec3 velocity = V3(sinf(f->yaw) * f->speed, 0, cosf(f->yaw) * f->speed);
     Vec3 wanted = vadd(before, vmul(velocity, dt));
+    if(source_physics_active(g)){
+        if(terrain_height(g->terrain,wanted.x,wanted.z)<-1.2f||hypotf(wanted.x,wanted.z)>1781.7f)return false;
+        DiscSweep hit=source_world_sweep(g,before,vmul(velocity,dt),.16f);
+        if(hit.hit)return false;
+        f->pos=wanted;f->pos.y=terrain_height(g->terrain,wanted.x,wanted.z);return true;
+    }
     Body center = {.pos = wanted, .velocity = velocity,
                    .radius = f->atmospheric?clampf(f->radius*.15f,.12f,.45f):.16f};
     object_walls(g, &center, before);
@@ -362,6 +375,19 @@ bool world_move_field(Game *g, Field *f, float dt) {
 static void object_impact(Game *g, WorldObject *o, Vec3 before) {
     Body *b = &o->body;
     float speed = hypotf(b->velocity.x, b->velocity.z);
+    if(source_physics_active(g)&&matter_shape(o->kind)&&!o->shrine){
+        if(speed<=2.1f||b->pos.y-terrain_height(g->terrain,b->pos.x,b->pos.z)>1.7f||g->time<o->impact_ready)return;
+        for(int k=0;k<g->creature_count;k++){
+            Creature *c=&g->creatures[k];if(!c->alive||!c->hostile||c->gape>0||xzdist(b->pos,c->body.pos)>=b->radius+c->body.radius)continue;
+            float power=o->kind==OBJECT_ARCANE_STONE?12:4;
+            game_damage_status_limit(g,c,power,DAMAGE_GUARD,power);
+            if(c->alive&&o->element!=NONE)world_apply_element(g,c,o->element,power);
+            b->velocity.x=b->velocity.z=0;o->impact_ready=g->time+.8f;
+            game_burst(g,vadd(b->pos,V3(0,.5f,0)),RGB(.7f,.6f,.46f),7);return;
+        }
+        return;
+    }
+
     if (speed < 2.8f || g->time < o->impact_ready || o->shrine)
         return;
     Creature *best = NULL;
@@ -400,6 +426,12 @@ void objects_step(Game *g, float dt) {
             game_burst(g, o->body.pos, RGB(.67f, .48f, .97f), 8);
             continue;
         }
+        bool source=source_physics_active(g)&&matter_shape(o->kind)&&o->kind!=OBJECT_LOG&&!o->shrine;
+        if(source&&g->source_arcane_pending[i]){
+            g->source_arcane_pending[i]=0;
+            DiscSweep test=source_world_sweep(g,o->body.pos,V3(0,0,0),o->body.radius);
+            if(xzdist(test.pos,o->body.pos)>.1f||terrain_height(g->terrain,o->body.pos.x,o->body.pos.z)<-1.2f){o->active=false;continue;}
+        }
         Vec3 force = V3(0, 0, 0);
         for (int k = 0; k < MAX_FIELDS; k++) {
             Field *f = &g->fields[k];
@@ -418,6 +450,18 @@ void objects_step(Game *g, float dt) {
                 o->element = NONE;
         }
         Vec3 before = o->body.pos;
+        if(source){
+            /* Field impulses have already been applied in source clock order. */
+            const MatterShape *material=matter_shape(o->kind);
+            float relative=o->body.pos.y-terrain_height(g->terrain,o->body.pos.x,o->body.pos.z);
+            float grip=(o->element==ICE?.25f:o->element==WATER?.55f:1)*world_ground_traction(g,before);
+            bool active=xzdist(g->hero.body.pos,before)<38||fabsf(o->body.velocity.x)+fabsf(o->body.velocity.z)>1e-6f||relative>.02f||fabsf(o->body.velocity.y)>.001f;
+            if(active){
+                body_source_prop_step(&o->body,source_world_height,source_world_sweep,g,dt,(SourcePropSpec){18,material->bounce,grip,-1.2f,1782});
+                matter_roll(g,i,before);object_impact(g,o,before);
+            }else body_source_expire(&o->body,dt,true);
+            continue;
+        }
         kinetic_buoyancy(g,o,&force,dt);float fall=o->body.velocity.y;
         o->body.velocity.x = clampf(o->body.velocity.x, -36, 36);
         o->body.velocity.z = clampf(o->body.velocity.z, -36, 36);
@@ -444,6 +488,16 @@ void objects_step(Game *g, float dt) {
         WorldObject *a = &g->objects[i];
         if (!a->active || !a->movable)
             continue;
+        if(source_physics_active(g)&&matter_shape(a->kind)&&a->kind!=OBJECT_LOG&&!a->shrine){
+            if(xzdist(g->hero.body.pos,a->body.pos)>=40)continue;
+            for(int j=i+1;j<g->object_count;j++){
+                WorldObject *b=&g->objects[j];
+                if(!b->active||!b->movable||b->shrine||b->kind==OBJECT_LOG||!matter_shape(b->kind)||xzdist(a->body.pos,b->body.pos)>=2)continue;
+                float impulse=body_source_pair(&a->body,&b->body,source_world_height,source_world_sweep,g,a->kind==OBJECT_ARCANE_STONE?22:10,b->kind==OBJECT_ARCANE_STONE?22:10);
+                if(impulse>.001f)exchange_matter(a,b);
+            }
+            continue;
+        }
         for (int j = 0; j < g->object_count; ++j) {
             WorldObject *b = &g->objects[j];
             if (i == j || !b->active || (b->movable && j < i) || b->kind == OBJECT_WATER ||

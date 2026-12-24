@@ -30,4 +30,6 @@ void dungeon_dynamic_mesh(Mesh *mesh, const Game *game, Vec3 focus);
 void cavern_static_mesh(Mesh *mesh, int cave, const Terrain *terrain);
 void dungeon_camera(const Game *game, Vec3 focus, Vec3 *eye, Vec3 *aim);
 
+size_t dungeon_source_gate_circles(const Game *game,float *packed,size_t capacity);
+
 #endif

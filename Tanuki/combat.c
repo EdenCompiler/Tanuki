@@ -81,6 +81,7 @@ static bool receive(Game *g,Creature *attacker,Vec3 source,float power,bool hear
     Vec3 away=vsub(h->body.pos,source);away.y=0;
     if(vlen(away)<.05f)away=V3(-sinf(h->yaw),0,-cosf(h->yaw));
     g->hero_drive.ready=false;
+    if(source_physics_active(g))g->source_hero_drift=V3(0,0,0);
     Vec3 push=vmul(vunit(away),9.f);h->body.velocity.x=push.x;h->body.velocity.z=push.z;
     game_burst(g,vadd(h->body.pos,V3(0,.4f,0)),RGB(.91f,.22f,.17f),12);
     return true;
@@ -114,6 +115,7 @@ static void begin_claw_aim(Game *g,float yaw){
     c->slashing=true;c->contact_done=false;c->buffered=false;
     h->attack_cd=CLAW_DURATION;
     g->hero_drive.ready=false;
+    if(source_physics_active(g))g->source_hero_drift=V3(0,0,0);
     h->body.velocity.x=5.5f*sinf(c->slash_yaw);
     h->body.velocity.z=5.5f*cosf(c->slash_yaw);
 }
@@ -184,8 +186,11 @@ static void strike(Game *g){
         if(d>reach+foe->body.radius||(!spin&&d>.15f&&vdot(offset,forward)<d*.2674988f))continue;
         float before=foe->hp;c->in_claw_contact=true;float dealt=game_damage_status(g,foe,power,DAMAGE_GUARD);c->in_claw_contact=false;
         if(dealt<=0){hit=true;continue;}
-        if(foe->alive&&!foe->boss_anchored&&foe->gape<=0&&!source_foe_poise(g,foe))
-            foe->body.velocity=vadd(foe->body.velocity,vmul(d<.15f?forward:vunit(offset),spin?7:3));
+        if(foe->alive&&!foe->boss_anchored&&foe->gape<=0&&!source_foe_poise(g,foe)){
+            Vec3 impulse=vmul(d<.15f?forward:vunit(offset),spin?7:3);
+            if(source_physics_active(g))source_foe_add_momentum(g,foe,impulse);
+            else foe->body.velocity=vadd(foe->body.velocity,impulse);
+        }
         impact(g,vadd(foe->body.pos,V3(0,.72f,0)),c->slash_yaw,before-foe->hp,spin?1.15f:.85f,spin?2:1);
         sound_emit(g,LEAF_CUE_IMPACT,foe->body.pos,.68f,true);
         hit=true;c->connections++;
