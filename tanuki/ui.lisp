@@ -99,6 +99,12 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
 
 (defun compact-shrine (g)
   "A single actionable line instead of permanent lore paragraphs."
+  (when (dungeon-active-p (game-world g))
+    (let ((d (dungeon-current g)) (q (dungeon-objective g)))
+      (return-from compact-shrine
+        (append (folio-card 18 104 247 45 :r 9)
+                (list (ui-text 30 112 1.55 (clip-text (third d) 26) +ui-gold+)
+                      (ui-text 30 132 1.30 (clip-text (quest-title q) 30) +ui-paper+))))))
   (multiple-value-bind (shrine distance) (nearest-shrine g)
     (when (and shrine (< distance 32.0) (not (member (shrine-id shrine) (game-solved g))))
       (let ((locked (notevery (lambda (r) (member r (game-solved g))) (shrine-requires shrine)))
@@ -327,6 +333,12 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                 (pips 420 78 total left 22 10 6 (v4 0.85 0.45 1.0 1.0) (v4 0.2 0.1 0.28 0.9)))))))
 
 (defun hud-prompt (g)
+  (let ((prompt (dungeon-interaction g)))
+    (when prompt
+      (return-from hud-prompt
+        (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25)
+                (list (ui-text 480 579 1.55 (clip-text prompt 41) +ui-paper+))))))
+  (when (dungeon-active-p (game-world g)) (return-from hud-prompt nil))
   (let ((action (room-action g)))
     (when action (return-from hud-prompt
                    (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25)
@@ -372,6 +384,13 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                                                        (string-downcase (symbol-name (entity-prop e :eco-state :wander)))) +ui-paper+))))))
 
 (defun hud-shrine-hint (g)
+  (when (dungeon-active-p (game-world g))
+    (let* ((d (dungeon-current g)) (q (dungeon-objective g))
+           (lines (wrap-text (quest-text q) 31)))
+      (return-from hud-shrine-hint
+        (append (list (panel 18 154 322 (+ 36 (* 15 (length lines))))
+                      (ui-text 30 164 1.8 (clip-text (third d) 25) +ui-gold+))
+                (text-block 30 186 1.5 lines +ui-white+ :line-height 15)))))
   (multiple-value-bind (shrine distance) (nearest-shrine g)
     (when (and shrine (< distance 32.0))
       (let* ((locked (notevery (lambda (r) (member r (game-solved g))) (shrine-requires shrine)))

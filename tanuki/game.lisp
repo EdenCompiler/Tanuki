@@ -64,14 +64,14 @@ or NIL. Letters come out small; the search does not mind."
 (defun built-in-mods ()
   "The mods that are the game itself, in the order they are written."
   (list +core-mod+ +shrines-mod+ +combat-mod+ +vfx-mod+ +lore-mod+ +visuals-mod+ +creatures-mod+ +margin-creatures-mod+ +deeds-mod+ +margins-mod+
-        +arsenal-mod+ +elemental-mod+ +traversal-mod+ +lang-mod+ +world-script-mod+ +rivals-mod+ +tutorial-mod+ +frontier-mod+ +demo-mod+ +ruins-mod+ +bestiary-mod+ +gear-mod+ +witness-mod+ +heritage-mod+))
+        +arsenal-mod+ +elemental-mod+ +traversal-mod+ +lang-mod+ +world-script-mod+ +rivals-mod+ +tutorial-mod+ +frontier-mod+ +demo-mod+ +ruins-mod+ +bestiary-mod+ +gear-mod+ +witness-mod+ +heritage-mod+ +roaming-mod+))
 
 (defun built-in-mod-names () (mapcar #'game-mod-name (built-in-mods)))
 
 (defvar *base-mod-registry* nil)
 (defun base-mod-registry ()
   "Built-ins are immutable; authoring validation and startup share the base."
-  (or *base-mod-registry* (setf *base-mod-registry* (install-mods (empty-registry) (built-in-mods)))))
+  (or *base-mod-registry* (setf *base-mod-registry* (crime-registry (install-mods (empty-registry) (built-in-mods))))))
 (defun make-registry-with (mods)
   "The base game plus MODS (a list of game-mod values), installed in dependency order."
   (install-mods (base-mod-registry) mods))
@@ -85,6 +85,8 @@ or NIL. Letters come out small; the search does not mind."
 (defun game-reset (g &key (difficulty :normal) (intro t) (earned-magic intro))
   "PURE: G with a brand-new adventure: the valley as it was, the tanuki at the circle, nothing solved. What
 belongs to the program rather than the story (registry, terrain, settings, what is on disk) is kept."
+  (when (dungeon-active-p (game-world g))
+    (setf g (dungeon-parent-map g)))
   (when (and (fboundp 'campaign-atlas-remote-p) (campaign-atlas-remote-p (game-world g)))
     (setf g (campaign-atlas-install-map g :quoted-valley)))
   (let* ((registry (game-registry g))
@@ -265,7 +267,7 @@ earning words), otherwise the ones that have been restored."
 (defun npc-display-name (g nid)
   "Procedurally born citizens have no static registry row."
   (let ((npc (registry-npc (game-registry g) nid)))
-    (cond (npc (npc-name npc))
+    (cond ((crime-npc-key (game-world g) nid) (crime-name (crime-npc-key (game-world g) nid))) (npc (npc-name npc))
           ((campaign-atlas-npc-info (game-world g) nid)
            (first (campaign-atlas-npc-info (game-world g) nid)))
           ((npc-village-id nid) (resident-name (resident-of nid)))
@@ -334,6 +336,7 @@ turned, so the pause costs nothing but a beat of weight."
 
 (defun begin-talk (g entity)
   "Start the conversation of the NPC standing at ENTITY. Its dialogue function sees the world as it is now."
+  (when (entity-prop entity :crime-case) (return-from begin-talk (crime-begin-talk g entity)))
   (let* ((registry (game-registry g)) (nid (entity-prop entity :npc))
          (npc (or (registry-npc registry nid)
                   (campaign-atlas-npc (game-world g) nid (entity-pos entity))
@@ -498,6 +501,7 @@ turned, so the pause costs nothing but a beat of weight."
 
 (defun current-quest (g)
   "The first unfinished main objective, or NIL outside a story session."
+  (when (dungeon-active-p (game-world g)) (return-from current-quest (dungeon-objective g)))
   (when (and (not (side-trip-p g)) (campaign-p (game-world g))) (return-from current-quest (campaign-current-quest g)))
   (when (or (creative-p g) (living-world-p (game-world g))) (return-from current-quest nil))
   (if (pilgrimage-p (game-world g)) (pilgrimage-current-quest g)
@@ -508,6 +512,8 @@ turned, so the pause costs nothing but a beat of weight."
 (defun cho-hint (g)
   "Cho the moth helps. Beside a shrine that is still waiting, each ask climbs a rung of its ladder (see primer.lisp); anywhere
 else she reads the next objective aloud."
+  (when (dungeon-active-p (game-world g))
+    (return-from cho-hint (game-say g (format nil "Cho: ~A" (quest-text (dungeon-objective g))) 7f0)))
   (when (and (not (side-trip-p g)) (campaign-p (game-world g)))
     (let ((q (campaign-current-quest g))) (return-from cho-hint (game-say g (format nil "Cho: ~A" (if q (quest-text q) "The covenant is complete. You can still explore, trade, and take side quests.")) 9f0))))
   (when (living-world-p (game-world g)) (return-from cho-hint (game-say g "Cho: This is your life. Explore, trade, study glyphs, visit a temple or choose how to face the border wars." 7.0)))
@@ -878,6 +884,7 @@ turns it back on whoever threw it."
           ((and (input-pressed-p input :confirm) (pilgrimage-near g)) (pilgrimage-interact g))
           ((and (input-pressed-p input :confirm) (witness-near g)) (witness-interact g))
           ((and (input-pressed-p input :confirm) (caravan-near g)) (caravan-interact g))
+          ((and (input-pressed-p input :confirm) (dungeon-interaction g)) (dungeon-interact g))
           ((and (input-pressed-p input :confirm) (ruin-interaction g)) (ruin-interact g))
           ((and (input-pressed-p input :confirm) (heritage-near g)) (heritage-interact g (heritage-near g)))
           ((and (input-pressed-p input :letter-y) (gear-near-node g)) (gear-harvest g))
@@ -930,7 +937,8 @@ turns it back on whoever threw it."
   (unless (macro-function 'r15-sim-timed)
     (defmacro r15-sim-timed (category form) (declare (ignore category)) form)))
 (defun step-explore (g input dt)
-  (when (campaign-atlas-remote-p (game-world g)) (return-from step-explore (campaign-atlas-step g input dt)))
+  (when (or (dungeon-active-p (game-world g)) (campaign-atlas-remote-p (game-world g)))
+    (return-from step-explore (campaign-atlas-step g input dt)))
   (when (boundp '*r15-sim-costs*) (clrhash *r15-sim-costs*))
   (if (frozen-p g)
       (freeze-step g input dt)

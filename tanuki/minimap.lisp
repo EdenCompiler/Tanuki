@@ -337,8 +337,15 @@
 
 (defun atlas-landmarks (g &key overview)
   "Map pins that preserve discovery; dynamic NPCs and dangers use entity positions."
+  (when (dungeon-active-p (game-world g))
+    (return-from atlas-landmarks
+      (append (dungeon-map-pins g)
+              (loop for e in (world-entity-list (game-world g))
+                    when (and (entity-foe (game-registry g) e) (foe-alive-p e))
+                      collect (list :foe (v3-x (entity-pos e)) (v3-z (entity-pos e)))))))
   (let ((world (game-world g)) (terrain (game-terrain g)) (registry (game-registry g)))
     (append
+     (dungeon-map-pins g)
      (ruin-pins g)
      (heritage-map-pins g)
      (loop for e in (world-of-kind world :patron-temple) for p = (entity-pos e)

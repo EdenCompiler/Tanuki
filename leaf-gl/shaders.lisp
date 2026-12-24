@@ -93,7 +93,7 @@
   (defun blight-colour ((vec3 base) (float corruptible) (float rest-amount)) vec3
     (let ((float lum (dot base (vec3 0.3 0.59 0.11)))
           (float alive (max (- 1.0 corruptible) (smoothstep 0.2 0.6 rest-amount))))
-      (return (mix (vec3 (+ .075 (* .43 lum))) base alive))))
+      (return (mix (mix (vec3 (* lum .5)) (vec3 .17 .13 .26) .55) base alive))))
 
   ;; The painted valley uses a warm key, violet shadows and broad bands
   ;; instead of shiny material relief. Lanterns still provide local light.
@@ -458,7 +458,6 @@
          (setf albedo (mix albedo (vec3 .72 .80 .86) (* season-leaf (.w season) (+ .32 (* .62 (smoothstep .10 .8 (.y n))))))))
        (let ((vec3 base (blight-colour albedo (.y v-params) rest-amount)))
          (let ((vec3 col (shade-material base n v-world view-dir rough metal occ)))
-           (setf col (mix (vec3 (dot col (vec3 .30 .59 .11))) col (max (- 1.0 (.y v-params)) (smoothstep .15 .65 rest-amount))))
            (incf col (* (.rgb v-color) (.x v-params) 1.5))
            (setf frag-color (vec4 (apply-fog col v-world) (.a v-color)))))))))
 
@@ -533,11 +532,13 @@
                  (setf living (mix living (mix (vec3 0.96 0.64 0.46) (vec3 0.95 0.87 0.58) (step 0.9 r))
                                    (* pollen 0.24 (smoothstep 0.38 0.73 rest-amount))))
                  ;; Blighted pigments have been erased. Restoration returns each biome's actual color.
-                 (let ((vec3 blight (vec3 (+ .10 (* .48 (dot living (vec3 .30 .59 .11))))))
-                       (float ink (smoothstep 0.48 0.82 (fbm2 (* (.xz p) 0.22)))))
-                   (setf blight (mix blight (vec3 .32 .32 .32) (* (.w season) .60)))
-                   (setf blight (mix blight (vec3 .12 .12 .12) (* 0.36 ink)))
-                   (setf blight (mix blight (vec3 .11 .11 .11) (* dash (step 0.24 r) 0.18)))
+                 (let ((vec3 blight (mix (vec3 (* .45 (dot living (vec3 .30 .59 .11)))) (vec3 .15 .11 .23) .55))
+                       (float ink (smoothstep 0.48 0.82 (fbm2 (* (.xz p) 0.22))))
+                       (float hatch (abs (sin (* 7.0 (+ (* (.x p) .9) (* (.z p) .55) (* 4.0 blotch)))))))
+                   (setf blight (mix blight (vec3 .29 .27 .39) (* (.w season) .40)))
+                   (setf blight (* blight (- 1.0 (* .40 (smoothstep .88 .96 hatch)))))
+                   (setf blight (mix blight (vec3 .03 .02 .06) (* .45 ink)))
+                   (setf blight (mix blight (vec3 .08 .05 .13) (* dash (step 0.24 r) 0.18)))
                    (let ((vec3 pigment (mix blight living (smoothstep 0.25 0.63 rest-amount)))
                          (float edge (* (smoothstep 0.27 0.49 rest-amount)
                                         (- 1.0 (smoothstep 0.49 0.74 rest-amount)))))
@@ -554,10 +555,9 @@
                                                (+ .23 (* .40 rest-amount) (* .25 grain)))))
                          (setf pigment (mix pigment clay (* path (+ .21 (* .14 grain)))))
                          (setf pigment (mix pigment gravel (* court (+ .39 (* .18 grain)))))))
-                     (setf pigment (mix (vec3 (dot pigment (vec3 .30 .59 .11))) pigment (smoothstep .15 .65 rest-amount)))
+                     (setf pigment (mix (mix blight (vec3 (* .5 (dot pigment (vec3 .30 .59 .11)) )) .15) pigment (smoothstep .15 .65 rest-amount)))
                      (let ((vec3 col (shade-illustration pigment n p)))
-                       (setf col (mix (vec3 (dot col (vec3 .30 .59 .11))) col (smoothstep .15 .65 rest-amount)))
-                       (incf col (* (vec3 0.66 0.42 0.17) edge 0.40))
+                       (incf col (* (vec3 1.0 .70 .28) edge .55))
                        (setf frag-color (vec4 (apply-fog col p) 1.0))))))))))))))
 
 (define-shader glow-shader
@@ -651,7 +651,7 @@
                                           (smoothstep .20 .8 stroke))))
                    (setf col (mix col (vec3 0.48 0.68 0.74) (* stroke .20)))
                    (incf col (* caustic detail (vec3 .19 .30 .34) (+ .25 (* .75 fres))))))
-               (setf col (mix (vec3 (dot col (vec3 .30 .59 .11))) col (smoothstep .10 .65 (restoration p))))
+               (setf col (mix (mix (vec3 (* .5 (dot col (vec3 .30 .59 .11)))) (vec3 .13 .10 .23) .50) col (smoothstep .10 .65 (restoration p))))
                (setf frag-color (vec4 (apply-fog col p) (mix 0.74 0.96 fres))))))))))))))
 
 (define-shader sky-shader

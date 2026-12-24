@@ -173,7 +173,7 @@ handles the public reputation penalty independently."
 
 (defun social-row-y (g index)
   (+ (if (eq (getf (game-scene g) :social-stage) :stance) 500 470) (* 36 index)))
-(defun social-menu-p (g) (member (getf (game-scene g) :social-stage) '(:hub :stance :personal :speech-choice :campaign)))
+(defun social-menu-p (g) (member (getf (game-scene g) :social-stage) '(:hub :stance :personal :speech-choice :campaign :crime)))
 (defun social-resident-options (g)
   "Rows: (action label detail enabled). Index zero is always the safe exit."
   (let* ((scene (game-scene g)) (nid (getf scene :npc)) (w (game-world g))
@@ -197,6 +197,7 @@ handles the public reputation penalty independently."
   (let* ((scene (game-scene g)) (nid (getf scene :npc)) (stage (getf scene :social-stage))
          (campaign (campaign-speech-rows g)))
     (case stage
+      (:crime (crime-row-options g))
       (:personal (speech-topic-rows g))
       (:speech-choice (speech-choice-rows g))
       (:campaign (cons (list :hub "Back" "" t) campaign))
@@ -251,6 +252,8 @@ handles the public reputation penalty independently."
   (let* ((row (nth index (social-options g))) (action (first row))
          (w (game-world g)) (nid (getf (game-scene g) :npc)))
     (when (and row (fourth row))
+      (when (and (eq (getf (game-scene g) :social-stage) :crime) (not (eq action :leave)))
+        (return-from social-select (crime-select g action)))
       (case action
         (:leave (end-talk g))
         (:hub (social-hub g))
@@ -276,6 +279,7 @@ handles the public reputation penalty independently."
           ((not (dialogue-complete-p g)) (dialogue-reveal g))
           ((< (1+ line) (length (getf scene :lines)))
            (dialogue-start (game-with g :scene (list* :line (1+ line) (remove-key scene :line)))))
+          ((member stage '(:crime-opening :crime-response)) (crime-advance g))
           ((eq stage :speech-disclosure) (speech-menu g :speech-choice (getf scene :speech-topic)))
           ((eq stage :response) (if (getf scene :return-stage) (speech-menu g (getf scene :return-stage)) (social-hub g)))
           ((or (social-resident-p (getf scene :npc)) (getf scene :character-dialogue)) (social-apply-base g))

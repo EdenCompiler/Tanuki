@@ -1239,23 +1239,43 @@ support feet don't move when detail changes. Cached by source mesh identity."
                       maximize (- 1.0 (smoothstep (- (v4-w z) 10.0) (+ (v4-w z) 6.0)
                                                    (xz-distance p (v3 (v4-x z) 0.0 (v4-z z))))))))
         (flet ((wash (c) (let ((l (+ (* .30 (v4-x c)) (* .59 (v4-y c)) (* .11 (v4-z c)))))
-                           (v4-lerp (v4 l l l 1.0) c (float (or k 0.0) 1.0)))))
+                           (v4-lerp (v4 (* l .86f0) (* l .80f0) (* l 1.12f0) 1.0) c (float (or k 0.0) 1.0)))))
           (atmosphere-with a :sun-color (wash (atmosphere-sun-color a)) :ambient (wash (atmosphere-ambient a))
                              :fog-color (wash (atmosphere-fog-color a)) :horizon (wash (atmosphere-horizon a))
                              :zenith (wash (atmosphere-zenith a)))))))
+;;;; The old world blight affects the landscape, including roads and buildings.
+;;;; Preserve immutable packed buffers and GPU residency: one cached recolor per
+;;;; original static instance array, not a new upload on every frame.
+(defvar *ink-scenery-cache* (make-hash-table :test #'eq :weakness :key))
+(defun campaign-ink-scenery-batches (g batches)
+  (if (not (campaign-chromatic-mode-p (game-world g))) batches
+      (mapcar
+       (lambda (b)
+         (if (not (eq (batch-material b) :toon)) b
+             (let* ((source (batch-data b))
+                    (ink (or (gethash source *ink-scenery-cache*)
+                             (let ((data (copy-seq source)))
+                               (loop for i from 21 below (length data) by +instance-floats+
+                                     do (setf (aref data i) 1f0))
+                               (when (> (hash-table-count *ink-scenery-cache*) 768)
+                                 (clrhash *ink-scenery-cache*))
+                               (setf (gethash source *ink-scenery-cache*) data)))))
+               (batch-with b :data ink))))
+       batches)))
 (defun world-frame (g)
   "PURE: the valley, and everything in it, as one picture description."
   (let* ((*world-query-cache* (make-hash-table :test #'eq)) (terrain (game-terrain g)) (mode (game-mode g)) (items (game-vfx-items g))
-         (remote (and (fboundp 'campaign-atlas-remote-p) (campaign-atlas-remote-p (game-world g)))))
+         (remote (or (dungeon-active-p (game-world g)) (campaign-atlas-remote-p (game-world g)))))
     (make-frame :time (game-time g)
                 :camera (game-camera g)
                 :atmosphere (let ((pos (player-pos (game-player g))))
                               (multiple-value-bind (kind strength) (weather-here g)
                                 (chromatic-atmosphere g (season-atmosphere (weather-atmosphere (life-atmosphere (game-world g) (atmosphere-at (terrain-regions terrain) (v3-x pos) (v3-z pos) (world-clock (game-world g)))) kind strength) (world-clock (game-world g))))))
-                :batches (append (r40-game-terrain-batches g)
-                                 (let ((visible (r32-visible-generated-scenery terrain (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g))))) (if remote visible (civic-scenery-batches g visible)))
+                :batches (append (unless (dungeon-active-p (game-world g)) (r40-game-terrain-batches g))
+                                 (campaign-ink-scenery-batches g (let ((visible (r32-visible-generated-scenery terrain (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g))))) (if remote visible (civic-scenery-batches g visible))))
                                  (unless remote (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g))))
                                  (entity-batches g)
+                                 (campaign-ink-scenery-batches g (dungeon-portals-batches g))
                                  (unless remote (railway-train-batches g))
                                  (unless remote (ruin-dynamic-batches g))
                                  (unless remote (gear-resource-batches g))

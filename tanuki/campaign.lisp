@@ -226,9 +226,10 @@
                           (encounter-with old :requires-flags '(:ring-freed :campaign-final-ready)
                                          :intro :campaign-kakko-intro :clear nil) #'encounter-id)))))
     (dolist (story '((:campaign-opening "The Unfinished Covenant"
-          "The summoning failed. A traveler opened their eyes beneath the Hollow's moon. Cho found a scroll with a name that the archives did not know."
-          "The six settlements still live, work and quarrel. Yet patches of the world are losing their colors. The ink has begun to swallow names. No prophecy can tell Poko whose word to trust."
-          "Bunbuku waits by the first stone circle. The two schools disagree about how to repair the world: the Scribes revise existing clauses, the Weavers compose fields. Both will matter. The roads are yours to take.")
+          "Before the first morning, the Moon Scribe wrote the Hollow as a single sentence. A small closing ring held every hill, stream and sleeping thing together."
+          "The ring vanished. From the unfinished bracket crawled Yamata-no-Kakko, a serpent with eight mouths. Ink ran through the land: lanterns dimmed, trees forgot spring, and the world's pigments went away."
+          "Poko wakes with a scroll, a gourd and a belly drum. Cho, an ink-moth who lives in the margins, believes they can make a difference. Find Bunbuku, the old teapot by the first stone circle."
+          "The settlements still live, work and quarrel beneath the ink. The Scribes amend clauses; the Weavers shape fields. Their dispute and the lost witnesses are part of a deeper history. Restore the colors by writing magic, healing trees, and repairing the shrines. The roads are yours to take.")
           (:campaign-redactor-intro "The Bell Without Names"
           "The Bell Court's empty witness marks tremble. The Redactor unfolds the command burned into its mask: remove dangerous errors. It has mistaken living names for errors.")
           (:campaign-redactor-clear "What the Ink Remembered"
@@ -254,7 +255,6 @@
   (let* ((g (living-world-start g difficulty))
          (w (world-set-flag (game-world g) :campaign-v1 t))
          (w (world-with w :zones nil))
-         (w (campaign-restore-color w :quoted-valley 0f0 3f0 16f0))
          (w (if (serpent-p w) (world-set-flag (change-reputation (change-reputation w :lotus-landing 12) :sunreed -6)
                                               :race-origin :reed-exile) w))
          ;; The legacy Bell witness remains available in older sandbox saves.
@@ -275,7 +275,7 @@
                             (list "Bunbuku" (if (serpent-p w) "Reed-born, aren't you? Some elders will recognize your family's history. No one can tell you that your birth is a mistake." "You don't owe me a prophecy. Just listen to the people who live under this moon.")))
                     '((:campaign :brief)) nil))
            ((and (world-flag w (list :cleared :campaign-redactor)) (member :moon-pool solved) (not (world-flag w :ring-freed)))
-            (values t '(("Bunbuku" "The Scribe gave me the last parenthesis to keep it safe. I swallowed it. The Regent blamed the Weavers for the unfinished world, and I let him. I am sorry.")
+            (values t '(("Bunbuku" "The Scribe did not lose the closing ring. The Scribe entrusted it to me, and I swallowed it. A teapot is the one shape no sentence ever notices. The Regent blamed the Weavers, and I let him. I am sorry.")
                         ("Poko" "Then let's finish it without erasing anybody.")
                         ("Bunbuku" "Stand close and strike your drum. Perhaps it will shake the mark loose.")) nil t))
            ((world-flag w :campaign-finished)

@@ -67,6 +67,6 @@
               (push (namestring file) objects))))))
   (with-compilation-unit (:target *target*)
     (c:build-shared-library "dist/android/lib/arm64-v8a/leaf_hot" :lisp-files (nreverse objects) :init-name "init_leaf_hot")))
-(with-open-file (out "dist/android/leaf_hot-r42.ok" :direction :output :if-exists :supersede) (write-line "R42" out))
+(with-open-file (out "dist/android/leaf_hot-r43.ok" :direction :output :if-exists :supersede) (write-line "R43" out))
 (format t "~&NATIVE HOT CODE READY~%")
 (ext:quit)

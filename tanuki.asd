@@ -97,6 +97,7 @@
    (:file "ecosystem") ; habitat food chains, needs, migration, reproduction
    (:file "creature-intelligence") ; bounded cognition, social memory and learning
    (:file "wildlife-models") ; organic wild animals and habitat resource models
+   (:file "roaming-encounters")
    (:file "village-roads") ; persistent crew projects and staged paths
    (:file "city-growth") ; demand-led districts and physical expansion
    (:file "world-history") ; structured history, legends and paid research
@@ -106,6 +107,7 @@
    (:file "witness")      ; regional supply, reputation, atomic trade
    (:file "pilgrimage")
    (:file "campaign")
+   (:file "crime-encounters")
    (:file "creative")     ; isolated creative mode, debug tools and flight
    (:file "game")         ; the game state and the step of each mode
    (:file "coach")        ; the tutorial's coach: watches the player and moves from step to step
@@ -113,7 +115,8 @@
    (:file "arena-trials") ; timed and wave-based standalone challenges
    (:file "menu")         ; the title screen, the pause menu and the options
    (:file "save")         ; saving and loading: the codec, the files, the outbox
-   (:file "world-generator") ; shareable worlds and lazy terrain/scenery chunks
+   (:file "world-generator") ; canonical geography and lazy terrain/scenery chunks
+   (:file "dungeons")
    (:file "step")         ; GAME-STEP, the one pure step function
    (:file "demo-polish") ; chapter objective clarity and contextual combat cues
    (:file "ui-skin")

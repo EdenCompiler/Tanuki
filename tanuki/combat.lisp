@@ -629,6 +629,11 @@ preserve the mod-facing nearest-foe query."
          (world (world-update world id (lambda (e) (entity-with-props e (list :phase :dying :phase-at time :changed time :hp 0)))))
          (world (world-set-flag (world-with world :kills (1+ (world-kills world)))
                                 (defeated-key (entity-kind e)) (1+ (world-flag world (defeated-key (entity-kind e)) 0)))))
+    ;; Ecological identity is consumed, never harvested for repeated loot.
+    (when (entity-prop e :roaming-natural)
+      (return-from kill-foe
+        (world-update (eco-event world :hunted "A wild wolf died after a territorial clash.")
+                      id (lambda (q) (entity-with-prop q :roaming-death-recorded t)))))
     (flet ((drop (w what slot amount)
              (let ((angle (* 6.28 (unit-float (hash2 id (+ 70 slot))))))
                (values (world-add w :drop (v3 (+ (v3-x p) (* 1.3 (cos angle))) 0.0 (+ (v3-z p) (* 1.3 (sin angle))))

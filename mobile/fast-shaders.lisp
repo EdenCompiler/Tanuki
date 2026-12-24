@@ -26,11 +26,12 @@
   (uniform vec4 zones 16) (uniform int zone-count)
   (uniform vec4 light-pos 8) (uniform vec4 light-col 8) (uniform int light-count)
   (defun phone-restore ((vec3 p)) float
-    (let ((float r 0.0))
+    (let ((float r 0.0)
+          (float ragged (* (- (fract (+ (* (.x p) .23) (* (.z p) .19))) .5) 2.0)))
       (for (i 0 8)
         (when (>= i zone-count) (break))
         (let ((vec4 zone (aref zones i)))
-          (setf r (max r (* (- 1.0 (smoothstep (- (.w zone) 4.0) (.w zone) (distance (.xz p) (.xz zone))))
+          (setf r (max r (* (- 1.0 (smoothstep (- (.w zone) 4.0) (+ (.w zone) ragged) (distance (.xz p) (.xz zone))))
                             (smoothstep 0.0 1.5 (.w zone)))))))
       (return r)))
   (defun phone-fog ((vec3 col) (vec3 p)) vec3
@@ -67,7 +68,7 @@
          (setf albedo (mix albedo (vec3 .72 .44 .15) (* season-leaf (.z season) .55)))
          (setf albedo (mix albedo (vec3 .72 .8 .86) (* season-leaf (.w season) .60))))
        (let ((float alive (max (- 1.0 (.y v-params)) (smoothstep .20 .65 restored))))
-         (let ((vec3 base (mix (vec3 (+ .075 (* .43 (dot albedo (vec3 .30 .59 .11))))) albedo alive)))
+         (let ((vec3 base (mix (mix (vec3 (* .5 (dot albedo (vec3 .30 .59 .11)))) (vec3 .17 .13 .26) .55) albedo alive)))
            (let ((vec3 col (phone-shade base n v-world)))
              (incf col (* (.rgb v-color) (.x v-params) 1.5))
              (when (> mobile-ink-rim .5)
@@ -103,8 +104,13 @@
            (setf col (mix col (vec3 .78 .84 .90) (* (.w season) .6)))
            (setf col (mix col (vec3 .59 .43 .30) (* (- 1.0 (smoothstep .13 .70 (.r v-color))) .40)))
            (setf col (mix col (vec3 .56 .52 .44) (* (- 1.0 (smoothstep .20 .80 (.g v-color))) .55)))
-           (setf col (mix (vec3 (+ .10 (* .48 (dot col (vec3 .30 .59 .11))))) col (smoothstep .25 .63 restored)))
-           (setf frag-color (vec4 (phone-fog (phone-shade col n v-world) v-world) 1.0))))))))
+           (let ((vec3 wash (mix (vec3 (* .45 (dot col (vec3 .30 .59 .11)))) (vec3 .15 .11 .23) .55))
+                 (float hatch (abs (sin (* 7.0 (+ (* (.x v-world) .9) (* (.z v-world) .55) (* 4.0 ink))))))
+                 (float front (* (smoothstep .27 .49 restored) (- 1.0 (smoothstep .49 .74 restored)))))
+             (setf wash (* wash (- 1.0 (* .40 (smoothstep .88 .96 hatch)))))
+             (setf col (mix wash col (smoothstep .25 .63 restored)))
+             (setf col (+ (phone-shade col n v-world) (* (vec3 1.0 .70 .28) front .40)))
+             (setf frag-color (vec4 (phone-fog col v-world) 1.0)))))))))
 
 (define-shader phone-water-shader
   (:vertex (include phone-vertex))
@@ -119,7 +125,7 @@
            (float restored (phone-restore v-world)))
        (let ((vec3 col (mix water-color horizon-color (* edge edge .7))))
          (incf col (* (smoothstep .90 1.0 wave) .06))
-         (setf col (mix (vec3 (dot col (vec3 .3 .59 .11))) col (smoothstep .10 .65 restored)))
+         (setf col (mix (mix (vec3 (* .5 (dot col (vec3 .3 .59 .11)))) (vec3 .13 .10 .23) .50) col (smoothstep .10 .65 restored)))
          (setf frag-color (vec4 (phone-fog col v-world) .87)))))))
 
 (define-shader phone-sky-shader

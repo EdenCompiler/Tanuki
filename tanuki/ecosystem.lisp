@@ -355,10 +355,10 @@
            (setf w (eco-feed-kill w moved target)))
           ((and (eq state :hunt-player) nearby (< (xz-distance (entity-pos moved) pp) 1.45f0)
                 (>= now (entity-prop moved :eco-attack-at 0f0)))
-           (setf w (world-put w (entity-with-props moved (list :eco-attack-at (+ now 3.5f0) :eco-hunger (max 0f0 (- (eco-hunger moved) 2f0))))))
-           (unless (or (world-flag w :creative-invulnerable) (>= (hero-ward-until (world-hero w)) now))
-             (setf w (world-push-event w (list :hit (v3-x pp) (v3-z pp) .75f0 1)))
-             (setf w (world-note w "A hungry wolf lunged at you.")))))
+           (setf w (if (fboundp 'roaming-natural-contact)
+                       (roaming-natural-contact w moved pp)
+                       (world-put w (entity-with-props moved
+                                      (list :eco-attack-at (+ now 3.5f0) :eco-state :flee)))))))
     w))
 
 (defun eco-candidate-grid (candidates)

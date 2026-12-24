@@ -33,7 +33,7 @@
 held back (see DUEL-TIME-SCALE and DUEL-INPUT)."
   ;; The Grimoire is a universal pause overlay, even in a countdown.
   ;; In the text editor Ctrl+K remains the explicit hotkey so K is typeable.
-  (setf game (road-game-sync game))
+  (unless (dungeon-active-p (game-world game)) (setf game (road-game-sync game)))
   (when (and (input-pressed-p input :civilizations) (eq (game-mode game) :explore))
     (return-from game-step (push-screen (open-screen game :pause) :civilizations)))
   (when (and (input-pressed-p input :letter-k)
@@ -54,7 +54,7 @@ held back (see DUEL-TIME-SCALE and DUEL-INPUT)."
     (let* ((clicked (when (input-pressed-p input :click) (ui-click g input)))
            (stepped (or clicked
                         (ecase (game-mode g)
-                          (:explore (step-explore g input dt))
+                          (:explore (step-explore (if (dungeon-active-p (game-world g)) g (roaming-tick g)) input dt))
                           (:draw (step-draw g input dt))
                           (:cast (step-cast g input dt))
                           (:story (step-story g input dt))
@@ -65,8 +65,12 @@ held back (see DUEL-TIME-SCALE and DUEL-INPUT)."
                           (:photo (step-photo g input dt))
                           (:menu (step-menu g input dt)))))
            (stepped (earned-combat-magic-step game stepped dt))
-           (next (campaign-tick (if (campaign-atlas-remote-p (game-world stepped)) stepped
-                     (road-game-sync (pilgrimage-tick (ruin-tick (trial-tick game (demo-tick (duel-tick (coach-tick (check-shrines stepped)))) dt))))))))
+           (next (if (dungeon-active-p (game-world stepped))
+                     stepped
+                     (crime-encounter-tick
+                      (campaign-tick
+                       (if (campaign-atlas-remote-p (game-world stepped)) stepped
+                           (road-game-sync (pilgrimage-tick (ruin-tick (trial-tick game (demo-tick (duel-tick (coach-tick (check-shrines stepped)))) dt))))))))))
       (if (and (world-notes (game-world next))
                (not (eq (world-notes (game-world game)) (world-notes (game-world next)))))
           (game-with next :note-at time)

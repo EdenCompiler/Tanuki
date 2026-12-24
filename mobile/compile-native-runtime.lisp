@@ -159,7 +159,8 @@
     ("render" "leaf-gl/gpu.lisp" "leaf-gl/font.lisp" "leaf-gl/renderer.lisp" "leaf-gl/visibility.lisp"
      "mobile/low-memory.lisp" "mobile/fast-shaders.lisp" "mobile/ui-cache.lisp" "mobile/renderer-budget.lisp" "mobile/performance-r13.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")
     ("submit" "mobile/native-submit.lisp" "mobile/packed-submit.lisp")
-    ("campaign" "tanuki/campaign.lisp" "tanuki/dialogue-personality.lisp")
+    ("campaign" "tanuki/campaign.lisp" "tanuki/dialogue-personality.lisp"
+     "tanuki/crime-encounters.lisp" "tanuki/dungeons.lisp" "tanuki/roaming-encounters.lisp")
     ("audio" "leaf-audio/score.lisp" "leaf-audio/instruments.lisp" "leaf-audio/mixer.lisp" "tanuki/intro-score.lisp" "tanuki/soundtrack.lisp" "tanuki/soundscape.lisp" "mobile/audio-android.lisp")
     ("hud" "leaf/shape2d.lisp" "tanuki/ui-skin.lisp" "tanuki/minimap.lisp" "tanuki/hud-layouts.lisp"
      "tanuki/arena-hud.lisp" "tanuki/gear-ui.lisp" "tanuki/grimoire-ui.lisp" "tanuki/skill-tree-ui.lisp"
@@ -245,6 +246,6 @@
           (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))
         (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))))
 (when (and *cross-target* (not (uiop:getenv "LEAF_R12_OUTPUT")))
-  (with-open-file (out "dist/android/leaf_r12-r42.ok" :direction :output :if-exists :supersede) (write-line "R42" out)))
+  (with-open-file (out "dist/android/leaf_r12-r43.ok" :direction :output :if-exists :supersede) (write-line "R43" out)))
 (format t "~&R12 native runtime ready.~%")
 (ext:quit)

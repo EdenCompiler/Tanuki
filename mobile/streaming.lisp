@@ -315,18 +315,19 @@
   "PURE: the valley, and everything in it, as one picture description."
   (when (boundp '*r14-view-costs*) (clrhash *r14-view-costs*))
   (let* ((*world-query-cache* (make-hash-table :test #'eq)) (terrain (game-terrain g)) (mode (game-mode g)) (player-job (and (fboundp 'r27-player-job) (r27-player-job g))) (*r14-camera* (r14-timed :camera (game-camera g))) (items (r14-timed :vfx (game-vfx-items g)))
-         (remote (and (fboundp 'campaign-atlas-remote-p) (campaign-atlas-remote-p (game-world g)))))
+         (remote (or (dungeon-active-p (game-world g)) (campaign-atlas-remote-p (game-world g)))))
     (make-frame :time (game-time g)
                 :camera *r14-camera*
                 :atmosphere (r14-timed :atmosphere (let ((pos (player-pos (game-player g))))
                               (multiple-value-bind (kind strength) (weather-here g)
                                 (chromatic-atmosphere g (season-atmosphere (weather-atmosphere (life-atmosphere (game-world g) (atmosphere-at (terrain-regions terrain) (v3-x pos) (v3-z pos) (world-clock (game-world g)))) kind strength) (world-clock (game-world g)))))))
-                :batches (append (r14-timed :terrain (r40-game-terrain-batches g))
-                                 (r14-timed :scenery (if remote
+                :batches (append (r14-timed :terrain (unless (dungeon-active-p (game-world g)) (r40-game-terrain-batches g)))
+                                 (r14-timed :scenery (campaign-ink-scenery-batches g (if remote
                                         (r32-visible-generated-scenery terrain (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g)))
-                                        (r23-static-scenery g terrain (player-pos (game-player g)))))
+                                        (r23-static-scenery g terrain (player-pos (game-player g))))))
                                  (r14-timed :construction (unless remote (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g)))))
                                  (r14-timed :entities (entity-batches g))
+                                 (campaign-ink-scenery-batches g (dungeon-portals-batches g))
                                  (r14-timed :rail (unless remote (railway-train-batches g)))
                                  (r14-timed :ruins (unless remote (ruin-dynamic-batches g)))
                                  (r14-timed :resources (unless remote (gear-resource-batches g)))
