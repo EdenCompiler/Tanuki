@@ -325,12 +325,15 @@
    editorial and travel actions without covering the viewport center."
   (if (not (eq (game-mode g) :explore)) (game-ui g)
       (unless (photo-clean-ui-p g)
-        (skin-legacy-panels
+        (let* ((*ui-language* (settings-language (game-settings g)))
+               (*mod-text-catalog* (registry-mod-translations (game-registry g)))
+               (leaf:*ui-text-transform* (when (eq *ui-language* :pt-br) #'localized)))
+          (skin-legacy-panels
          (append (hud-core g) (hud-toast g) (hud-law-alert g)
                  (unless (or (trial-p g) (dueling-p g) (alternate-hud-p g)) (compact-map g))
                  (unless (or (settings-minimap (game-settings g)) (coaching-p g) (guide-state g)
                              (active-arena (game-world g))) (hud-compass g))
-                 (mobile-prompt-items g) (hud-ending g)) g))))
+                 (mobile-prompt-items g) (hud-ending g)) g)))))
 (defun world-frame (g)
   "PURE: the valley, and everything in it, as one picture description."
   (when (boundp '*r14-view-costs*) (clrhash *r14-view-costs*))

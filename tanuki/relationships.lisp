@@ -334,8 +334,12 @@ handles the public reputation penalty independently."
     (when e
       (let* ((p (player-pos (game-player g))) (ep (entity-pos e))
              (terrain (game-terrain g)) (q (terrain-point terrain (v3-x ep) (v3-z ep)))
-             (d (v3- q p)) (len (max .25 (xz-distance p q)))
-             (ux (/ (v3-x d) len)) (uz (/ (v3-z d) len))
+             (d (v3- q p)) (len (xz-distance p q))
+             ;; Interactions can start with overlapping footprints (e.g. after a
+             ;; load, or a moving NPC). A zero axis creates a vertical camera
+             ;; looking into the ground. Fall back to the hero's facing axis.
+             (ux (if (< len .25f0) (sin (player-yaw (game-player g))) (/ (v3-x d) len)))
+             (uz (if (< len .25f0) (cos (player-yaw (game-player g))) (/ (v3-z d) len)))
              (center (v3+ (v3* (v3+ p q) .5) (v3 0 .9 0)))
              (best nil) (best-score -1000.0))
         (dolist (candidate '((3.6 -.70 1.35) (-3.6 -.70 1.35) (3.1 .55 1.55) (-3.1 .55 1.55)
@@ -347,4 +351,5 @@ handles the public reputation penalty independently."
                    (score (social-view-clearance (destructible-colliders g) center eye)))
               (when (> score best-score) (setf best eye best-score score))
               (when (> score .18) (return)))))
-        (make-camera :eye best :target (v3+ center (v3 0 -.38 0)) :fov .92)))))
+        (when (and best (> best-score -.25f0))
+          (make-camera :eye best :target (v3+ center (v3 0 -.38 0)) :fov .92))))))

@@ -9,7 +9,10 @@
   "Object-to-world matrix: on the ground (or on the water for :at-water things). Entities with a :yaw
 prop (foes, characters) face that way; everything else gets a stable random yaw."
   (let* ((p (entity-pos e))
-         (y (+ (v3-y p) (if (entity-prop e :at-water)
+         ;; Old atlas saves contain absolute spawn height, while the walking
+         ;; routine stores relative height. Their feet always belong on ground.
+         (offset (if (atlas-npc-id-p (entity-prop e :npc)) 0f0 (v3-y p)))
+         (y (+ offset (if (entity-prop e :at-water)
                             *water-level*
                             (terrain-height (game-terrain g) (v3-x p) (v3-z p))))))
     (mat4-mul (mat4-translation (v3 (v3-x p) y (v3-z p)))

@@ -134,6 +134,23 @@ first screen opened is the menu's BASE (:title or :pause): ESC from there resume
 (defun game-say (game text &optional (seconds 4.5))
   (game-with game :toast text :toast-at (game-time game) :toast-until (+ (game-time game) seconds)))
 
+(defun presentation-say (g kind title text &optional (seconds 5f0))
+  "Attach a transient illustrated story card to an already-earned event.
+The ordinary toast remains the source of truth, including for mods and
+existing callbacks. Scene metadata is never a world flag or a save reward."
+  (let ((next (game-say g text seconds)))
+    (game-with next :scene
+      (list* :presentation (list :kind kind :title title :text text :at (game-time next))
+             (remove-key (game-scene next) :presentation)))))
+
+(defun presentation-event (g)
+  (let ((event (getf (game-scene g) :presentation)))
+    (when (and (eq (game-mode g) :explore) event
+               (= (getf event :at -1f0) (game-toast-at g))
+               (equal (getf event :text) (game-toast g))
+               (< (game-time g) (game-toast-until g)))
+      event)))
+
 (defun active-redactor (g)
   (find :redactor (living-foes (game-registry g) (game-world g)) :key #'entity-kind))
 
@@ -189,7 +206,10 @@ first screen opened is the menu's BASE (:title or :pause): ESC from there resume
   "The camera for this game state (the HUD projects world points through it too)."
   (cond
     ((and (eq (game-mode g) :photo) (game-photo g)) (photo-camera (game-photo g) (game-rig g) (game-terrain g)))
-    ((and (eq (game-mode g) :talk) (social-resident-p (getf (game-scene g) :npc)) (social-camera g)))
+    ((and (eq (game-mode g) :talk)
+          (or (social-resident-p (getf (game-scene g) :npc))
+              (speech-atlas-location (getf (game-scene g) :npc)))
+          (social-camera g)))
     ((wardrobe-open-p g) (wardrobe-camera (player-pos (game-player g)) (player-yaw (game-player g)) (game-time g)))
     (t (let* ((player (game-player g))
               (camera (rig-camera (game-rig g) (game-terrain g) :shake (if (settings-shake (game-settings g)) (game-shake g) 0.0) :time (game-time g)
@@ -1237,12 +1257,13 @@ search box holds a name, and the whole page becomes that word with no parameters
 
 (defun solve-shrine (g shrine)
   (let ((registry (game-registry g)) (p (shrine-pos shrine)))
-    (game-say (game-with g :solved (cons (shrine-id shrine) (game-solved g))
+    (presentation-say (game-with g :solved (cons (shrine-id shrine) (game-solved g))
                              :world (run-hooks registry :shrine-solved
                                                (world-flourish (world-flourish (world-flourish (game-world g) :pillar (v3-x p) (v3-z p) :size 3.0 :hue :gold :life 1.6)
                                                                                :shock (v3-x p) (v3-z p) :lift 0.3 :size 18.0 :hue :gold :life 1.4)
                                                                :flash (v3-x p) (v3-z p) :size 0.5 :hue :gold :life 0.9)
                                                shrine))
+                :restoration (shrine-title shrine)
                 (format nil "~A is restored!~@[ New: ~{~(~A~)~^, ~}~]" (shrine-title shrine) (shrine-grants shrine)) 7.0)))
 
 (defun check-shrines (g)

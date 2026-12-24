@@ -60,6 +60,9 @@
     (format t "R53 mobile frame includes real exploration site geometry: ~D batch(es).~%" (length batches)))
   (setf g (r53-mobile-button shell s "Talk"))
   (assert (exploration-state (game-world g) r :done))
+  (assert (eq :discovery (getf (presentation-event g) :kind)))
+  (assert (find "TRAIL RECORDED" (mobile-game-ui g) :test #'equal
+                :key (lambda (item) (and (eq :text (first item)) (fifth item)))))
   (assert (null (world-flag (game-world g) :exploration-tracked)))
   (assert (eq :shrine-done (first (find-if (lambda (pin) (eq :shrine-done (first pin))) (exploration-map-pins g)))))
   (let ((w (decode-world (encode-world (game-world g)))))

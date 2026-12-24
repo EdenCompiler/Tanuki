@@ -942,7 +942,7 @@
                     (g (campaign-atlas-restore-region g id snapshots))
                     (w (game-world g))
                     (w (world-with w :clock (+ (world-clock w) (* 2f0 (first route))))))
-               (game-request (game-say (game-with g :world w)
+               (game-request (presentation-say (game-with g :world w) :arrival (campaign-atlas-title id)
                                        (format nil "Arrived at ~A after ~D km of road travel." (campaign-atlas-title id) (round (first route))) 5f0)
                              '(:save :auto)))))))
 

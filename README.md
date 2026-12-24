@@ -2,7 +2,11 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R53 — Trails of the Quoted Moon
+## R54 — Pages of the Living World
+
+World travel, magical restoration, explored trails and recovered memories now appear as distinct illustrated event cards in the real game HUD. Dialogue frames support visible speaker insignia, a reading progress bar, responsive text and a touch-friendly advance action; regional chapter decisions display their actual recorded consequences. The original opening film has clearer paced subtitles. [Read the presentation guide](docs/R54-PAGES-OF-THE-LIVING-WORLD.md).
+
+### R53 — Trails of the Quoted Moon
 
 Thirty new authored exploration sites across all ten districts: ten vistas that chart the land, ten magical shelters with bounded rest and local return travel, and ten relic sites with live glyph puzzles and regional stories. A field-journal Trails section, optional Cho directions and paid Seekpath help players venture off the main road, while each discovery contributes to Journey progression. [Read the exploration guide](docs/R53-TRAILS-OF-THE-MOON.md).
 

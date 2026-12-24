@@ -256,7 +256,7 @@
          (choice (if (eq action :regional-chapter-a) :a :b)) (option (regional-chapter-option c choice))
          (town (eighth c)) (other (ninth c)))
     (destructuring-bind (label hint response consequence food tools trust other-trust accord) option
-      (declare (ignore label hint))
+      (declare (ignore hint))
       (setf w (regional-chapter-set w c :decision choice)
             w (regional-chapter-set w c :consequence consequence)
             w (change-reputation (change-reputation w town trust) other other-trust)
@@ -267,7 +267,10 @@
             w (world-set-flag w (list :social-accord town) (min 24 (+ accord (social-accord w town))))
             w (world-hero-update w (lambda (h) (hero-with h :mon (+ 12 (hero-mon h)) :praise (1+ (hero-praise h)))))
             w (campaign-log w consequence town))
-      (game-request (social-response g w response) '(:save :auto)))))
+      (let ((next (social-response g w response)))
+        (game-request (game-with next :scene
+                        (list* :chapter-receipt (list :choice label :consequence consequence)
+                               (game-scene next))) '(:save :auto))))))
 (defun regional-chapter-quest-id (c)
   (intern (format nil "CHAPTER-~A" (symbol-name (first c))) :keyword))
 (defun regional-chapter-npc-point (w nid)

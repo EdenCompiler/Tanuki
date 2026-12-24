@@ -525,9 +525,9 @@
                   (prog1 (r22-save-service-result service)
                     (setf (r22-save-service-result service) nil)))))
     (case (car result)
-      (:ok (game-say (game-with game :slots
-                       (acons :auto (second result) (remove :auto (game-slots game) :key #'car)))
-                     "Autosaved." 2f0))
+      (:ok (save-success-notification
+            (game-with game :slots
+                       (acons :auto (second result) (remove :auto (game-slots game) :key #'car))) :auto))
       (:error (game-say game (format nil "Autosave failed: ~A" (second result)) 6f0))
       (otherwise game))))
 

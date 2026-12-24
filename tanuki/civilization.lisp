@@ -342,6 +342,11 @@
 (defun civic-resident-present-p (w e)
   ;; NPC population representatives become refugees/absent as population falls.
   (let* ((nid (entity-prop e :npc)) (id (and nid (npc-village-id nid))) (p (civic-profile id)))
+    ;; Atlas contacts have authored persistent identities and their own
+    ;; schedule, rather than valley population life-status records.
+    (when (and (eq (entity-kind e) :frontier-folk)
+               (atlas-npc-id-p nid) (fboundp 'campaign-atlas-npc-info) (campaign-atlas-npc-info w nid))
+      (return-from civic-resident-present-p t))
     (when (and (eq (entity-kind e) :frontier-folk) (life-enabled-p w))
       (return-from civic-resident-present-p (life-alive-p e)))
     (or (null p) (not (world-flag w :civic-active))

@@ -1,4 +1,37 @@
-# Android build: R53
+# Android build: R54
+
+R54 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
+SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity
+preview (`org.leaf.tanuki.r54preview`, version 54/5.4-mobile-alpha) installs
+separately from R53. No Java/DEX application. Narrative presentation states are
+computed from persistent state, leaving the verified static valley pack
+unchanged.
+
+Reproduce the incremental mobile build using the verified R53 APK and the
+cross-toolchain setup described below:
+
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R53-Android-ARM64-Preview.apk --reuse-launcher
+    export HOME="$PWD/dist/android/runtime-home"
+    export LEAF_R54_CHANGED="tanuki/campaign.lisp tanuki/cinematic.lisp tanuki/civilization.lisp tanuki/dungeons.lisp tanuki/frontier.lisp tanuki/game.lisp tanuki/localization.lisp tanuki/progression-adventure.lisp tanuki/relationships.lisp tanuki/save.lisp tanuki/ui-actions.lisp tanuki/ui.lisp tanuki/view.lisp tanuki/world-generator.lisp"
+    ecl -norc -shell mobile/recompile-r54-modules.lisp
+    # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    ecl -norc -shell mobile/compile-native-hot.lisp
+    ecl -norc -shell mobile/compile-native-runtime.lisp
+    # Reuse the static valley only after verifying the hash and unchanged static inputs.
+    sha256sum dist/android/precompiled/valley.bin
+    # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
+    printf 'R54 verified unchanged R53 static valley\n' > dist/android/valley-r54.ok
+    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
+    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R54-preview.xml sbcl --script build-android.lisp
+    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
+
+Both game AOT libraries are rebuilt from R54 source; the current mobile entry,
+UI and portable fallback use the same narrative presentation and game data. Native controls support simultaneous movement, camera and actions, a contextual spell workbench, direct conversation choices and an optional keyboard. Physical phone
+performance and audio remain unverified.
+
+## Historical R53 release notes
 
 R53 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
 SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity

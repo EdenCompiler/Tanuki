@@ -306,8 +306,12 @@
          (subtitle (intro-subtitle shot age)))
     (append (when (> bar .01) (list (ui-rect 0 0 1280 bar (v4 .015 .015 .025 1))
                                      (ui-rect 0 (- 720 bar) 1280 bar (v4 .015 .015 .025 1))))
-            (when subtitle (list (ui-rect 175 606 930 48 (v4 .035 .025 .06 .70))
-                                 (centered subtitle 620 2.15 +ui-paper+)))
+            (when subtitle
+              (let* ((lines (wrap-text subtitle 69)) (h (+ 20 (* 24 (length lines)))) (y (- 656 h)))
+                (append (list (ui-round 160 y 960 h 10 (v4 .035 .025 .06 .89))
+                              (ui-rect 183 (+ y 7) 914 1.4 (v4 .94 .77 .43 .68)))
+                        (loop for line in lines for n from 0
+                              collect (centered line (+ y 13 (* 24 n)) 2.05 +ui-paper+)))))
             (when (eq shot :valley)
               (list (centered "MOONPETAL ORCHARD" 62 2.4 +ui-paper+)))
             (when (eq shot :handoff)
@@ -315,7 +319,9 @@
                 (list (centered "TANUKI" 99 7.6 (v4 1 .90 .70 alpha))
                       (centered "and the Quoted Moon" 164 3.5 (v4 1 .90 .75 alpha))
                       (centered "THE LANTERN ACCORD" 205 1.8 (v4 .97 .80 .48 alpha)))))
-            (when (> bar 12.0) (list (ui-text 1022 694 1.4 "ENTER next / ESC skip" (v4 .90 .80 .70 .85))))
+            (when (> bar 12.0)
+              (list (ui-text 42 690 1.35 (format nil "CHAPTER I  /  ~D OF ~D" (1+ (position shot +intro-shots+ :key #'first)) (length +intro-shots+)) +ui-gold+)
+                    (ui-text 940 690 1.4 (if (member :leaf-mobile-build *features*) "Tap Continue or Back" "ENTER next / ESC skip") (v4 .90 .80 .70 .85))))
             (when (> fade .01) (list (ui-rect 0 0 1280 720 (v4 .015 .015 .025 fade)))))))
 (defun cinematic-frame (g)
   "Render a native 3D scene through the same Leaf renderer used for gameplay."

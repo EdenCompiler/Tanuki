@@ -238,6 +238,14 @@ A mod that will not load is reported on the stage and the rest are kept, so a ty
                                                                     :problems (append problems (list (cons "the mods together" (remove #\Newline (princ-to-string c)))))
                                                                     :reloads (1+ (workshop-reloads w)))))))))))
 
+(defun save-success-notification (g slot)
+  "A routine automatic save must not consume a newly earned story card.
+Manual saves and save errors retain their explicit feedback."
+  (if (and (eq slot :auto) (fboundp 'presentation-event) (presentation-event g))
+      g
+      (game-say g (if (eq slot :auto) "Autosaved." (format nil "Saved to ~(~A~)." (slot-label slot)))
+                (if (eq slot :auto) 2.0 3.0))))
+
 (defun perform-request (g request directory stamp &optional mods-directory)
   "Carry out one request from the game's outbox; the new game says how it went in a toast."
   (handler-case
@@ -263,8 +271,7 @@ A mod that will not load is reported on the stage and the rest are kept, so a ty
         (:save (let ((slot (second request)))
                  (when (side-trip-p g) (error "Side modes do not write story saves"))
                  (write-text-file (slot-path directory slot) (write-text (snapshot-game g :stamp stamp)))
-                 (game-say (game-with g :slots (scan-saves directory))
-                           (if (eq slot :auto) "Autosaved." (format nil "Saved to ~(~A~)." (slot-label slot))) (if (eq slot :auto) 2.0 3.0))))
+                 (save-success-notification (game-with g :slots (scan-saves directory)) slot)))
         (:load (when (side-trip-p g) (error "Return to title before loading a story save"))
                 (let* ((slot (second request)) (data (read-text-file (slot-path directory slot)))
                       (mods (getf (getf (cddr data) :header) :mods)) (now (registry-mods (game-registry g))))

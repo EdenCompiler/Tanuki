@@ -545,3 +545,16 @@
    ("Supply human company" . "Ajudar companhia humana")
    ("Visit the sacred shrine" . "Visitar santuário")
    ("Speak at the border camp" . "Falar no acampamento")))
+
+
+(register-pt-br
+ '(("NEW DISTRICT" . "NOVO DISTRITO")
+   ("BEYOND THE THRESHOLD" . "ALÉM DO LIMIAR")
+   ("PIGMENT RETURNED" . "PIGMENTO RESTAURADO")
+   ("A PLACE TO REST" . "UM LUGAR PARA DESCANSAR")
+   ("MEMORY RECOVERED" . "MEMÓRIA RECUPERADA")
+   ("TRAIL RECORDED" . "TRILHA REGISTRADA")
+   ("WANDERER'S JOURNAL" . "DIÁRIO DO VIAJANTE")
+   ("DECISION RECORDED" . "DECISÃO REGISTRADA")
+   ("Conversation" . "Conversa") ("Reveal" . "Revelar")
+   ("Next" . "Próximo") ("Done" . "Concluir") ("TAP" . "TOQUE")))

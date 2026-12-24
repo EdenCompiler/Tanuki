@@ -211,5 +211,5 @@
            (loop for row in (social-options g) for i from 0
                  when (in-ui-box-p x y 140 (social-row-y g i) 1000 (social-row-height g))
                    return (or (social-select (game-with g :menu i) i) g))
-           (when (in-ui-box-p x y 110 458 1060 227) (social-talk-advance g))))
+           (when (in-ui-box-p x y 110 (dialogue-card-top g) 1060 (- 685 (dialogue-card-top g))) (social-talk-advance g))))
       (otherwise nil))))
