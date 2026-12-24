@@ -279,7 +279,7 @@ static void editor_preview(App *a) {
     Spell program;
     SpellError error = {0};
     SpellPreview preview = {0};
-    if (spell_compile(a->editor_school, a->source, &program, &error) &&
+    if (spell_compile_with_library(&a->game.hero,a->editor_school, a->source, &program, &error) &&
         spell_preview(&a->game, &program, &preview, &error)) {
         snprintf(a->status, sizeof a->status, "Valid / Ink %.1f / %d paid words", preview.ink_cost,
                  preview.paid_words);
@@ -348,7 +348,7 @@ void app_spell_clipboard_paste(App *a,School school,const char *source){
     }
     if(!strncmp(begin,"ASL1:",5)||!strncmp(begin,"LOOM1:",6)){
         char decoded[SPELL_MAX_SOURCE];Spell program;SpellError error={0};
-        if(!spell_share_decode(begin,&school,decoded)||!spell_compile(school,decoded,&program,&error)){
+        if(!spell_share_decode(begin,&school,decoded)||!spell_compile_with_library(&a->game.hero,school,decoded,&program,&error)){
             snprintf(a->status,sizeof a->status,"Import blocked: %.125s",error.message[0]?error.message:"Invalid spell code");return;
         }
         app_editor_paste(a,school,decoded);screen(a,GRIMOIRE);snprintf(a->status,sizeof a->status,"Shared spell imported. Review or inscribe it.");return;
@@ -363,7 +363,7 @@ static void book_test(App *a) {
     Spell spell;
     SpellPreview report;
     SpellError error = {0};
-    if (*source && spell_compile(school, source, &spell, &error) &&
+    if (*source && spell_compile_with_library(&a->game.hero,school, source, &spell, &error) &&
         spell_preview(&a->game, &spell, &report, &error))
         snprintf(a->status, sizeof a->status, "Valid / Ink %.1f / %d paid words", report.ink_cost,
                  report.paid_words);
@@ -423,7 +423,7 @@ static void cast_execute(App *a, School school, const char *source) {
     Spell spell;
     SpellError err = {0};
     snprintf(a->training_cast_source, sizeof a->training_cast_source, "%s", source);
-    if (!spell_compile(school, source, &spell, &err)) {
+    if (!spell_compile_with_library(&a->game.hero,school, source, &spell, &err)) {
         snprintf(a->status, sizeof a->status, "L%d:%d %.125s", err.line, err.column, err.message);
         a->training_events |= TRAIN_CAST_FAILED;
         game_notice(&a->game, a->status);
@@ -441,6 +441,14 @@ static void cast_execute(App *a, School school, const char *source) {
     }
     a->rewind = previous;
     snprintf(a->status, sizeof a->status, "Cast %s successfully.", spell.name);
+    if(school==MANDALA&&spell_is_library(&spell)&&a->game.mode!=TRAINING){
+        char name[25];snprintf(name,sizeof name,"%.24s",spell.name);
+        int page=spell_page_put(&a->game.hero,name,school,source,false,&err);
+        if(page>=0){snprintf(a->status,sizeof a->status,"Archived definition %s. Import it by name.",name);a->editor_check_cached=false;
+            if(a->game.mode==STORY)game_save(&a->game,a->save_path);}
+        else snprintf(a->status,sizeof a->status,"Definition ready; archive manually: %.105s",err.message);
+        game_notice(&a->game,a->status);
+    }
     a->cast_motion = 1;
     a->cast_visual_school = school;
     a->training_events |= TRAIN_CAST;
@@ -739,7 +747,7 @@ static void workbench_check(App *a) {
     a->editor_check_cached=true;a->editor_check_school=a->editor_school;
     snprintf(a->editor_check_source,sizeof a->editor_check_source,"%s",a->source);
     Spell compiled;
-    a->editor_check_valid=spell_compile(a->editor_school,a->source,&compiled,&a->editor_check_error);
+    a->editor_check_valid=spell_compile_with_library(&a->game.hero,a->editor_school,a->source,&compiled,&a->editor_check_error);
 }
 static size_t dialogue_length(const App *a, const char *line) {
     return line ? strlen(tanuki_localize(line, a->ptbr)) : 0;
@@ -2214,7 +2222,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 SpellError error = {0};
                 int slot = spell_page_put(&g->hero, a->page_name, a->editor_school, a->source,
                                           a->editing, &error);
-                if (slot >= 0) {
+                if (slot >= 0) {a->editor_check_cached=false;
                     a->training_events |= TRAIN_PAGE;
                     screen(a, SPELL_ARCHIVE);
                     a->selection = slot;
@@ -2241,7 +2249,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 }
             if (i->pressed[KEY_DELETE]) {
                 if (a->editing) {
-                    spell_page_remove(&g->hero, a->selection);
+                    spell_page_remove(&g->hero, a->selection);a->editor_check_cached=false;
                     snprintf(a->status, sizeof a->status, "Page removed.");
                 } else
                     snprintf(a->status, sizeof a->status,

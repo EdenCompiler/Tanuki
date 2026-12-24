@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.144 native physical laws)
+# Tanuki and the Quoted Moon — Leaf native C port (0.145 native advanced spell VM)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -645,3 +645,7 @@ Original adventure difficulty rules, persistent world choice, and per-foe spawn 
 ## 0.144 — Native physical laws
 
 See [native physical law parity](docs/R39-PHYSICAL-LAWS.md).
+
+## 0.145 — Native advanced spell virtual machine
+
+See [native advanced spell VM](docs/R39-NATIVE-ADVANCED-VM.md).

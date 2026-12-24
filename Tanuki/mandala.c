@@ -116,12 +116,16 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
         if(eq(w[0],"when")||eq(w[0],"while")) {
             if(!token(l,w[0])||!lit(l," (",at)||!expr(l,w+1,n-1)||!lit(l,") {",at))return false;
         } else if(eq(w[0],"repeat")) {
-            if(n!=2&&!(n==3&&eq(w[2],"times")))return bad(l,at,"Write: repeat 3 times");
-            if(!lit(l,"repeat ",at)||!token(l,w[1])||!lit(l," {",at))return false;
+            int end=n;if(n>2&&eq(w[n-1],"times"))end--;
+            if(end<2)return bad(l,at,"Write: repeat 3 times");
+            if(!lit(l,"repeat (",at)||!expr(l,w+1,end-1)||!lit(l,") {",at))return false;
         } else if(eq(w[0],"for")) {
             if(n<3||!eq(w[1],"each"))return bad(l,at,"Write: for each target in all-foes");
             if(n==3){if(!lit(l,"each ",at)||!token(l,w[2])||!lit(l," {",at))return false;}
             else{
+                if(n>=5&&ident(w[2])&&eq(w[3],"from")){
+                    return lit(l,"values ",at)&&token(l,w[2])&&lit(l," = (",at)&&expr(l,w+4,n-4)&&lit(l,") {",at);
+                }
                 if(n<5||!ident(w[2])||!eq(w[3],"in"))return bad(l,at,"Write: for each target in all-foes");
                 if(!lit(l,"each ",at)||!token(l,w[4])||!lit(l," as ",at)||!token(l,w[2]))return false;int k=5;
                 if(k<n&&eq(w[k],"ordered")){
@@ -151,12 +155,19 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
         }
         if(!op)return bad(l,w[3].offset,"Use becomes, rises by, or falls by");
         if(!lit(l,"rewrite ",at)||!property(l,w[0],w[2])||!lit(l,op,w[3].offset)||!expr(l,w+value,n-value))return false;
+    } else if(eq(w[0],"choose")){
+        if(n<4||!ident(w[1])||!eq(w[2],"from"))return bad(l,at,"Write: choose target from first(targets)");
+        if(!lit(l,"choose ",at)||!token(l,w[1])||!lit(l," = ",at)||!expr(l,w+3,n-3))return false;
     } else if(eq(w[0],"bind")){
         if(n!=4||!ident(w[1])||!eq(w[2],"to")||!ident(w[3]))return bad(l,at,"Write: bind target to nearest-foe");
         if(!lit(l,"capture ",at)||!token(l,w[1])||!lit(l," = ",at)||!token(l,w[3]))return false;
     } else if(eq(w[0],"ask")) {
         if(n!=4||!eq(w[2],"of")||!ident(w[1])||!ident(w[3]))return bad(l,at,"Write: ask radiance of nearest-lantern");
         if(!lit(l,"inspect ",at)||!property(l,w[1],w[3]))return false;
+    } else if(eq(w[0],"define")) {
+        int as=find_word(w,n,"as",2);
+        if(*depth||n<6||!ident(w[1])||as<4||as==n-1)return bad(l,at,"Write: define double(n) as n * 2");
+        if(!lit(l,"function ",at)||!expr(l,w+1,as-1)||!lit(l," = ",w[as].offset)||!expr(l,w+as+1,n-as-1))return false;
     } else if(eq(w[0],"remember")||eq(w[0],"change")) {
         bool remember=eq(w[0],"remember");
         if(n<4||!ident(w[1])||!eq(w[2],remember?"as":"to"))return bad(l,at,remember?"Write: remember power as 3":"Write: change power to 3");
@@ -175,7 +186,7 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
         static const struct {const char *name,*op;} verbs[]={
             {"say","report"},{"restore","mend"},{"shelter","ward"},{"spread","lay"},
             {"summon","conjure"},{"walk","travel"},{"push","shove"},{"close","close"},
-            {"calm","calm"},{"hum","hum"},{"lure","lure"},{"affirm","commit"},{"invoke","use"}
+            {"calm","calm"},{"hum","hum"},{"lure","lure"},{"affirm","commit"},{"invoke","use"},{"perform","perform"}
         };
         const char *op=NULL;
         for(size_t i=0;i<sizeof verbs/sizeof *verbs;++i)if(eq(w[0],verbs[i].name)){op=verbs[i].op;break;}
@@ -328,6 +339,9 @@ void mandala_art(const char *source,size_t caret,MandalaArt *a) {
             if(across>=0)art_expression(a,ring,w+across+1,count-across-1,0);
         } else if(eq(w[0],"ask")&&count>=4&&eq(w[2],"of")) {
             art_atom(a,ring,w[0],ART_VERB);art_atom(a,ring,w[3],ART_NOUN);art_atom(a,ring,w[1],ART_NOUN);
+        } else if(eq(w[0],"define")) {
+            art_atom(a,ring,w[0],ART_FORM);if(count>1)art_atom(a,ring,w[1],ART_NAME);
+            int as=find_word(w,count,"as",2);if(as>0)art_expression(a,ring,w+as+1,count-as-1,0);
         } else if(eq(w[0],"remember")||eq(w[0],"change")) {
             art_atom(a,ring,w[0],ART_FORM);if(count>1)art_atom(a,ring,w[1],ART_NAME);
             if(count>3)art_expression(a,ring,w+3,count-3,0);

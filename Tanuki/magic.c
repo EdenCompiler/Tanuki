@@ -283,7 +283,7 @@ static bool group_subject(Subject s) {
     return s == SUB_ALL_FOES || s == SUB_ALL_WISPS || s == SUB_ALL_OBJECTS ||
            s == SUB_ALL_LANTERNS || s == SUB_ALL_SPROUTS || s==SUB_ALL_TREES || s==SUB_ALL_MOTHS || s==SUB_ALL_NATURAL || s==SUB_ALL_WET || s==SUB_ALL_FROZEN;
 }
-static bool target_prop(Lexer *l, Instruction *i) {
+static int property_word(Lexer *l) {
     static const char *const props[] = {"health",
                                         "ink",
                                         "wind",
@@ -326,9 +326,6 @@ static bool target_prop(Lexer *l, Instruction *i) {
                                         "gravity-percent", "mass-percent", "friction-percent",
                                         "humidity-percent", "ambient-humidity-percent", "air-pressure",
                                         "air-temperature", "air-shear", "radial-momentum", "lift-momentum"};
-    int t = subject_word(l);
-    if (t < 0 || !need(l, "."))
-        return false;
     static const struct {
         const char *name;
         Property p;
@@ -338,17 +335,13 @@ static bool target_prop(Lexer *l, Instruction *i) {
                    {"wind-shear", PROP_WIND},
                    {"inertial-mass", PROP_MASS}, {"wind-material", PROP_MATERIAL_STATE}};
     for (unsigned k = 0; k < sizeof aliases / sizeof *aliases; k++)
-        if (eat(l, aliases[k].name)) {
-            i->target = (Subject)t;
-            i->property = aliases[k].p;
-            return true;
-        }
-    int p = enumword(l, props, sizeof props / sizeof *props);
-    if (p < 0)
-        return false;
-    i->target = (Subject)t;
-    i->property = (Property)p;
-    return true;
+        if (eat(l, aliases[k].name)) return aliases[k].p;
+    return enumword(l, props, sizeof props / sizeof *props);
+}
+static bool target_prop(Lexer *l,Instruction *i){
+    int t=subject_word(l);if(t<0||!need(l,"."))return false;
+    int p=property_word(l);if(p<0)return false;
+    i->target=(Subject)t;i->property=(Property)p;return true;
 }
 static bool append_expr(Lexer *l, Expression *e, ExpressionWord word) {
     if (e->count >= EXPR_MAX)
@@ -362,6 +355,41 @@ static int local_word(const Lexer *l, const Spell *s) {
             return k;
     return -1;
 }
+static int numeric_function_index(const Spell *s,const char *name){
+    for(int k=0;k<s->function_count;k++)if(!s->functions[k].anonymous&&!strcmp(s->functions[k].name,name))return k;
+    return -1;
+}
+enum { CAP_LOCAL, CAP_PARAMETER, CAP_FREE };
+static int lexical_capture(Spell *s,int index,const char *name){
+    NumericFunction *fn=s->functions+index;
+    if(!fn->anonymous)return -1;
+    for(int k=0;k<fn->capture_count;k++)if(!strcmp(fn->captures[k].name,name))return k;
+    if(fn->capture_count>=SPELL_LOCALS)return -1;
+    int slot=-1,kind=CAP_LOCAL;
+    if(fn->parent>=0){
+        NumericFunction *parent=s->functions+fn->parent;
+        for(int k=0;k<parent->arity;k++)if(!strcmp(parent->params[k],name)){slot=k;kind=CAP_PARAMETER;break;}
+        if(slot<0){slot=lexical_capture(s,fn->parent,name);kind=CAP_FREE;}
+    }else for(int k=0;k<s->local_count;k++)if(!strcmp(s->local_names[k],name)){slot=k;break;}
+    if(slot<0)return -1;
+    int k=fn->capture_count++;strcpy(fn->captures[k].name,name);fn->captures[k].kind=kind;fn->captures[k].index=slot;return k;
+}
+typedef struct {const char *name;uint8_t op,min,max;} ValueBuiltin;
+static const ValueBuiltin value_builtins[]={
+ {"list",EX_MAKE_LIST,0,12},{"range",EX_RANGE,1,2},{"length",EX_LENGTH,1,1},
+ {"first",EX_FIRST,1,1},{"last",EX_LAST,1,1},{"nth",EX_NTH,2,2},{"rest",EX_REST,1,1},
+ {"take",EX_TAKE,2,2},{"drop",EX_DROP,2,2},{"reverse",EX_REVERSE,1,1},
+ {"append",EX_APPEND,2,2},{"cons",EX_CONS,2,2},{"empty",EX_EMPTY,1,1},
+ {"member",EX_MEMBER,2,2},{"sum",EX_SUM,1,1},{"map",EX_MAP,2,2},
+ {"filter",EX_FILTER,2,2},{"find",EX_FIND,2,2},{"any",EX_ANY,2,2},{"all",EX_ALL,2,2},
+ {"fold",EX_FOLD,3,3},{"sort-by",EX_SORT,2,2},{"call",EX_INVOKE,1,4},
+ {"not",EX_NOT,1,1},{"even",EX_EVEN,1,1},{"odd",EX_ODD,1,1},{"zero",EX_ZERO,1,1}
+};
+static int value_builtin(const char *name){
+    for(unsigned k=0;k<sizeof value_builtins/sizeof *value_builtins;k++)if(!strcmp(name,value_builtins[k].name))return k;
+    return -1;
+}
+static bool call_follows(const Lexer *l){const char *p=l->p;while(isspace((unsigned char)*p))p++;return *p=='(';}
 static bool parse_expr(Lexer *l, Spell *s, Expression *e, int min_precedence, int depth) {
     if (depth > 8)
         return fail(l, "Expression nesting limit");
@@ -369,6 +397,7 @@ static bool parse_expr(Lexer *l, Spell *s, Expression *e, int min_precedence, in
         if (!parse_expr(l, s, e, 0, depth + 1) || !need(l, ")"))
             return false;
     } else if (eat(l, "read")) {
+        
         Instruction target = {0};
         if (!target_prop(l, &target))
             return false;
@@ -377,12 +406,14 @@ static bool parse_expr(Lexer *l, Spell *s, Expression *e, int min_precedence, in
                              .op = EX_READ, .subject = target.target, .property = target.property}))
             return false;
     } else if (eat(l, "count")) {
+        
         int subject = subject_word(l);
         if (subject < 0 || !group_subject((Subject)subject))
             return fail(l, "Count requires a subject group");
         if (!append_expr(l, e, (ExpressionWord){.op = EX_COUNT, .subject = subject}))
             return false;
     } else if (is(l, "total") || is(l, "lowest") || is(l, "highest")) {
+        
         ExpressionOp op = is(l, "total") ? EX_TOTAL : is(l, "lowest") ? EX_LOWEST : EX_HIGHEST;
         next(l);
         Instruction group = {0};
@@ -391,6 +422,80 @@ static bool parse_expr(Lexer *l, Spell *s, Expression *e, int min_precedence, in
         if (!append_expr(l, e, (ExpressionWord){.op = op, .subject = group.target,
                                                 .property = group.property}))
             return false;
+    } else if(is(l,"any-of")||is(l,"all-of")||is(l,"count-if")||is(l,"sum-of")||is(l,"fold-of")){
+        
+        ExpressionOp op=is(l,"any-of")?EX_ANY_OF:is(l,"all-of")?EX_ALL_OF:is(l,"count-if")?EX_COUNT_IF:is(l,"sum-of")?EX_SUM_OF:EX_FOLD_OF;
+        next(l);if(!need(l,"("))return false;int fn=numeric_function_index(s,l->word);
+        if(fn<0||s->functions[fn].arity!=(op==EX_FOLD_OF?2:1))return fail(l,"Choose a previously defined matching numeric function");
+        next(l);if(!need(l,","))return false;
+        if(op==EX_FOLD_OF&&(!parse_expr(l,s,e,0,depth+1)||!need(l,",")))return false;
+        Instruction group={0};if(!need(l,"read")||!target_prop(l,&group)||!group_subject(group.target)||!need(l,")"))return fail(l,"Expected a property of a subject group");
+        if(!append_expr(l,e,(ExpressionWord){.op=op,.local=fn,.subject=group.target,.property=group.property}))return false;
+    } else if(eat(l,"nothing")){
+        if(!append_expr(l,e,(ExpressionWord){.op=EX_NOTHING}))return false;
+    } else if(eat(l,"if-value")){
+        if(!need(l,"(")||!parse_expr(l,s,e,0,depth+1)||!need(l,","))return false;
+        int cond=e->count;if(!append_expr(l,e,(ExpressionWord){.op=EX_BRANCH_FALSE})||
+          !parse_expr(l,s,e,0,depth+1)||!need(l,","))return false;
+        int jump=e->count;if(!append_expr(l,e,(ExpressionWord){.op=EX_EXPR_JUMP}))return false;
+        e->words[cond].local=e->count;
+        if(!parse_expr(l,s,e,0,depth+1)||!need(l,")"))return false;
+        e->words[jump].local=e->count;
+    } else if(is(l,"lambda")||is(l,"lambda0")||is(l,"lambda2")||is(l,"lambda3")){
+        int arity=is(l,"lambda0")?0:is(l,"lambda2")?2:is(l,"lambda3")?3:1;next(l);
+        if(s->function_count>=SPELL_FUNCTIONS||!need(l,"("))return fail(l,"Too many callable definitions");
+        int prior=s->function_building,index=s->function_count++;
+        NumericFunction *fn=s->functions+index;fn->anonymous=true;fn->parent=prior?(int8_t)(prior-1):-1;fn->arity=arity;
+        for(int k=0;k<arity;k++){
+            if(!isalpha((unsigned char)l->word[0])||strlen(l->word)>=24)return fail(l,"Lambda parameter needs a name");
+            for(int j=0;j<k;j++)if(!strcmp(fn->params[j],l->word))return fail(l,"Duplicate lambda parameter");
+            strcpy(fn->params[k],l->word);next(l);if(!need(l,","))return false;
+        }
+        s->function_building=index+1;
+        if(!parse_expr(l,s,&fn->body,0,depth+1)||!need(l,")"))return false;
+        s->function_building=prior;
+        if(!append_expr(l,e,(ExpressionWord){.op=EX_CLOSURE,.local=index}))return false;
+    } else if(eat(l,"effect-value")){
+        if(!need(l,"("))return false;int k=0;while(k<s->word_count&&strcmp(l->word,s->word_names[k]))k++;
+        if(k>=s->word_count)return fail(l,"Unknown effect word");
+        next(l);if(!need(l,")")||!append_expr(l,e,(ExpressionWord){.op=EX_EFFECT_VALUE,.local=k}))return false;
+    } else if(eat(l,"page-value")){
+        if(!need(l,"(")||!parse_expr(l,s,e,0,depth+1))return false;
+        int argc=0;while(eat(l,",")){if(argc>=2||!parse_expr(l,s,e,0,depth+1))return fail(l,"At most two effect arguments");argc++;}
+        if(!need(l,")")||!append_expr(l,e,(ExpressionWord){.op=EX_MAKE_PAGE,.local=argc}))return false;
+    } else if(eat(l,"has-field")){
+        if(!need(l,"(")||!parse_expr(l,s,e,0,depth+1)||!need(l,","))return false;
+        int field=property_word(l);if(field<0||!need(l,")")||!append_expr(l,e,(ExpressionWord){.op=EX_HAS_FIELD,.property=field}))return false;
+    } else if(eat(l,"is-kind")){
+        if(!need(l,"(")||!parse_expr(l,s,e,0,depth+1)||!need(l,","))return false;
+        static const char *const kinds[]={"lantern","sprout","stone","log","water","ember","arcane-stone","invention","crate","barrel","pot","withered-tree","foe","natural","object","self","air","imp","shell","spitter","dash","redactor","head","kakko","comma","tilde","dagger","ampersand","wisp","moth","fox","deer","wolf","human","tanuki","serpent"};
+        int kind=enumword(l,kinds,sizeof kinds/sizeof *kinds);
+        if(kind<0||!need(l,")")||!append_expr(l,e,(ExpressionWord){.op=EX_IS_KIND,.local=kind}))return false;
+    } else if(eat(l,"function-value")){
+        if(!need(l,"("))return false;int fn=numeric_function_index(s,l->word);
+        if(fn<0)return fail(l,"Unknown function name");next(l);
+        if(!need(l,")")||!append_expr(l,e,(ExpressionWord){.op=EX_FN_VALUE,.local=fn}))return false;
+    } else if(is(l,"subjects")||is(l,"subject")){
+        bool many=is(l,"subjects");next(l);if(!need(l,"("))return false;
+        int target=subject_word(l);if(target<0||group_subject(target)!=many||!need(l,")"))return fail(l,"Select a matching single subject or group");
+        if(!append_expr(l,e,(ExpressionWord){.op=many?EX_SUBJECTS:EX_REF_VALUE,.subject=target}))return false;
+    } else if(eat(l,"value-of")){
+        if(!need(l,"(")||!parse_expr(l,s,e,0,depth+1)||!need(l,","))return false;
+        int field=property_word(l);if(field<0||!need(l,")")||!append_expr(l,e,(ExpressionWord){.op=EX_VALUE_OF,.property=field}))return false;
+    } else if(value_builtin(l->word)>=0&&call_follows(l)){
+        const ValueBuiltin *b=&value_builtins[value_builtin(l->word)];next(l);
+        if(!need(l,"("))return false;
+        int argc=0;if(!eat(l,")")){
+            do{if(argc>=b->max||!parse_expr(l,s,e,0,depth+1))return fail(l,"Too many collection arguments");argc++;}while(eat(l,","));
+            if(!need(l,")"))return false;
+        }
+        if(argc<b->min)return fail(l,"Not enough collection arguments");
+        if(!append_expr(l,e,(ExpressionWord){.op=b->op,.local=argc}))return false;
+    } else if(numeric_function_index(s,l->word)>=0){
+        int fn=numeric_function_index(s,l->word),arity=s->functions[fn].arity;next(l);
+        if(!need(l,"("))return false;
+        for(int k=0;k<arity;k++)if((k&&!need(l,","))||!parse_expr(l,s,e,0,depth+1))return false;
+        if(!need(l,")")||!append_expr(l,e,(ExpressionWord){.op=EX_FUNCTION,.local=fn}))return false;
     } else {
         static const char *const names[] = {"abs", "sqrt", "floor", "round", "min", "max"};
         static const ExpressionOp ops[] = {EX_ABS, EX_SQRT, EX_FLOOR, EX_ROUND, EX_MIN, EX_MAX};
@@ -419,6 +524,16 @@ static bool parse_expr(Lexer *l, Spell *s, Expression *e, int min_precedence, in
                 if (!append_expr(l, e, (ExpressionWord){.op = EX_LITERAL, .value = n}))
                     return false;
             } else {
+                if(s->function_building){
+                    const NumericFunction *fn=&s->functions[s->function_building-1];
+                    int param=0;while(param<fn->arity&&strcmp(l->word,fn->params[param]))param++;
+                    if(param==fn->arity){
+                        int capture=lexical_capture(s,s->function_building-1,l->word);
+                        if(capture<0)return fail(l,"Unknown numeric function parameter");
+                        next(l);if(!append_expr(l,e,(ExpressionWord){.op=EX_FREE,.local=capture}))return false;
+                    }else{next(l);if(!append_expr(l,e,(ExpressionWord){.op=EX_PARAM,.local=param}))return false;}
+                    goto expression_tail;
+                }
                 int k = local_word(l, s);
                 if (k < 0)
                     return fail(l, "Expected a number, local or world query");
@@ -428,6 +543,7 @@ static bool parse_expr(Lexer *l, Spell *s, Expression *e, int min_precedence, in
             }
         }
     }
+expression_tail:
     for (;;) {
         ExpressionOp op;
         int precedence;
@@ -471,7 +587,34 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
     if (!need(l, "{"))
         return false;
     while (l->word[0] && !is(l, "}") && !l->bad) {
-        if(eat(l,"capture")){
+        if(eat(l,"function")){
+            if(depth||s->function_count>=SPELL_FUNCTIONS||!isalpha((unsigned char)l->word[0])||strlen(l->word)>=24||
+               numeric_function_index(s,l->word)>=0||local_word(l,s)>=0||ref_index(s,l->word)>=0)
+                return fail(l,"Choose a unique top-level numeric function name");
+            NumericFunction *fn=&s->functions[s->function_count];
+            static const char *const reserved[]={"abs","sqrt","floor","round","min","max","read","count","total","lowest","highest","true","false","any-of","all-of","count-if","sum-of","fold-of","nothing","if-value","function-value","subjects","subject","value-of","lambda","lambda0","lambda2","lambda3"};
+            for(unsigned k=0;k<sizeof reserved/sizeof *reserved;k++)if(is(l,reserved[k]))return fail(l,"Function name is reserved");
+            if(value_builtin(l->word)>=0)return fail(l,"Function name is reserved");
+            strcpy(fn->name,l->word);next(l);
+            if(!need(l,"("))return false;
+            if(!eat(l,")")){
+                do{
+                    if(fn->arity>=FUNCTION_PARAMS||!isalpha((unsigned char)l->word[0])||strlen(l->word)>=24)return fail(l,"At most three named parameters");
+                    for(int k=0;k<fn->arity;k++)if(!strcmp(l->word,fn->params[k]))return fail(l,"Duplicate parameter");
+                    for(unsigned k=0;k<sizeof reserved/sizeof *reserved;k++)if(is(l,reserved[k]))return fail(l,"Parameter name is reserved");
+                    if(value_builtin(l->word)>=0||numeric_function_index(s,l->word)>=0||!strcmp(l->word,fn->name))return fail(l,"Parameter collides with function name");
+                    strcpy(fn->params[fn->arity++],l->word);next(l);
+                }while(eat(l,","));
+                if(!need(l,")"))return false;
+            }
+            fn->parent=-1;s->function_building=++s->function_count;
+            if(!need(l,"=")||!parse_expr(l,s,&fn->body,0,0)||!need(l,";"))return false;
+            s->function_building=0;
+        } else if(eat(l,"choose")){
+            Instruction *i=emit(l,s,OP_CAPTURE_VALUE);if(!i)return false;
+            int k=ref_slot(l,s);if(k<0||!need(l,"=")||!parse_expr(l,s,&i->expressions[0],0,0)||!need(l,";"))return false;
+            i->args[0]=k;
+        } else if(eat(l,"capture")){
             Instruction *i=emit(l,s,OP_CAPTURE_REF);if(!i)return false;
             if(!isalpha((unsigned char)l->word[0])||strlen(l->word)>=24||ref_index(s,l->word)>=0)return fail(l,"Choose a new subject name");
             char name[24];strcpy(name,l->word);next(l);
@@ -484,7 +627,7 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
             if (!i)
                 return false;
             if (!isalpha((unsigned char)l->word[0]) || strlen(l->word) >= 24 ||
-                s->local_count >= SPELL_LOCALS || ref_index(s,l->word)>=0)
+                s->local_count >= SPELL_LOCALS || ref_index(s,l->word)>=0 || numeric_function_index(s,l->word)>=0)
                 return fail(l, "Invalid or excessive locals");
             for (int j = 0; j < s->local_count; j++)
                 if (is(l, s->local_names[j]))
@@ -509,6 +652,15 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
             Instruction *i = emit(l, s, OP_REPORT);
             if (!i || !parse_expr(l, s, &i->expressions[0], 0, 0) || !need(l, ";"))
                 return false;
+        } else if(eat(l,"values")){
+            int at=s->count;Instruction *i=emit(l,s,OP_EACH_VALUE);
+            if(!i||s->local_count>=SPELL_LOCALS||!isalpha((unsigned char)l->word[0])||strlen(l->word)>=24||
+                local_word(l,s)>=0||ref_index(s,l->word)>=0||numeric_function_index(s,l->word)>=0)return fail(l,"Choose a new collection loop variable");
+            char name[24];strcpy(name,l->word);next(l);
+            if(!need(l,"=")||!need(l,"(")||!parse_expr(l,s,&i->expressions[0],0,0)||!need(l,")"))return false;
+            int slot=s->local_count++;strcpy(s->local_names[slot],name);i->args[0]=slot;
+            if(!mandala_block(l,s,depth+1))return false;
+            Instruction *end=emit(l,s,OP_END_EACH_VALUE);if(!end)return false;end->skip=at;i->skip=s->count;
         } else if (is(l, "each") || is(l, "while")) {
             bool each = is(l, "each");
             next(l);
@@ -545,7 +697,9 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
             Instruction *i = emit(l, s, OP_REPEAT);
             if (!i)
                 return false;
-            i->args[0] = number(l, 1, 12, true);
+            if(eat(l,"(")){
+                if(!parse_expr(l,s,&i->expressions[0],0,0)||!need(l,")"))return false;
+            }else i->args[0] = number(l, 1, 20, true);
             if (!mandala_block(l, s, depth + 1))
                 return false;
             Instruction *end = emit(l, s, OP_END_REPEAT);
@@ -590,6 +744,9 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
             s->word_parameter[s->word_count] = parameters;
             s->word_arity[s->word_count] = arity;
             strcpy(s->word_names[s->word_count++], name);
+        } else if(eat(l,"perform")){
+            Instruction *i=emit(l,s,OP_PERFORM);
+            if(!i||!parse_expr(l,s,&i->expressions[0],0,0)||!need(l,";"))return false;
         } else if (eat(l, "use")) {
             Instruction *i = emit(l, s, OP_CALL);
             if (!i)
@@ -821,7 +978,7 @@ static bool compile_seal_or_loom(School school, const char *src, Spell *out, Spe
     } else
         snprintf(out->name, sizeof out->name, "Mandala");
     return mandala_block(&l, out, 0) && (!l.word[0] || fail(&l, "Unexpected text after seal")) &&
-           (out->count > 0 || fail(&l, "The seal is empty"));
+           (out->count > 0 || out->function_count > 0 || fail(&l, "The seal is empty"));
 }
 bool spell_compile(School school,const char *src,Spell *out,SpellError *err) {
     if(!src||strlen(src)>=SPELL_MAX_SOURCE) {
@@ -834,6 +991,65 @@ bool spell_compile(School school,const char *src,Spell *out,SpellError *err) {
     bool ok=compile_seal_or_loom(school,lowered.text,out,err);
     if(!ok)mandala_remap_error(src,&lowered,err);
     return ok;
+}
+/* Archived native definition pages are reusable modules. Only declarations
+   may be imported: never execute a library page's top-level gameplay effects. */
+static bool library_error(SpellError *e,const char *msg){*e=(SpellError){0};snprintf(e->message,sizeof e->message,"%s",msg);return false;}
+bool spell_is_library(const Spell *s){
+    for(int k=0;k<s->count;){
+        if(s->ops[k].op!=OP_WORD||s->ops[k].skip<=k||s->ops[k].skip>s->count)return false;
+        k=s->ops[k].skip;
+    }
+    return s->function_count||s->word_count;
+}
+static bool library_name_matches(const char *name,const char *p,size_t n){
+    if(strlen(name)!=n)return false;
+    for(size_t k=0;k<n;k++)if(tolower((unsigned char)name[k])!=tolower((unsigned char)p[k]))return false;
+    return true;
+}
+static bool library_append(char out[SPELL_MAX_SOURCE],size_t *used,const char *p,size_t n,SpellError *e){
+    if(*used+n>=SPELL_MAX_SOURCE)return library_error(e,"Imported spell exceeds native source budget");
+    memcpy(out+*used,p,n);*used+=n;out[*used]=0;return true;
+}
+static bool library_expand(const Hero *hero,const char *source,char out[SPELL_MAX_SOURCE],size_t *used,
+    unsigned active,unsigned *included,int depth,bool strip_header,SpellError *e){
+    if(depth>4)return library_error(e,"Library import nesting exceeds four");
+    for(const char *p=source;*p;){
+        const char *end=strchr(p,'\n');if(!end)end=p+strlen(p);
+        const char *a=p;while(a<end&&isspace((unsigned char)*a))a++;
+        const char *word_end=a;while(word_end<end&&!isspace((unsigned char)*word_end))word_end++;
+        if(library_name_matches("import",a,word_end-a)){
+            const char *name=word_end;while(name<end&&isspace((unsigned char)*name))name++;
+            const char *tail=end;while(tail>name&&isspace((unsigned char)tail[-1]))tail--;
+            int slot=-1;for(int k=0;k<SPELL_PAGE_COUNT;k++)
+                if(hero->spell_page_school[k]==MANDALA&&hero->spell_page_names[k][0]&&library_name_matches(hero->spell_page_names[k],name,tail-name)){slot=k;break;}
+            if(slot<0)return library_error(e,"Imported archive page was not found");
+            unsigned bit=1u<<slot;
+            if(active&bit)return library_error(e,"Circular spell library import");
+            if(!(*included&bit)){
+                char module[SPELL_MAX_SOURCE]={0};size_t m=0;unsigned nested=0;
+                if(!library_expand(hero,hero->spell_pages[slot],module,&m,active|bit,&nested,depth+1,false,e))return false;
+                Spell check;
+                if(!spell_compile(MANDALA,module,&check,e))return false;
+                if(!spell_is_library(&check))return library_error(e,"Imported archive pages may only define functions or effect words");
+                if(!library_expand(hero,hero->spell_pages[slot],out,used,active|bit,included,depth+1,true,e))return false;
+                *included|=bit;
+            }
+        }else if(!(strip_header&&library_name_matches("inscribe",a,word_end-a))){
+            if(!library_append(out,used,p,end-p,e)||!library_append(out,used,"\n",1,e))return false;
+        }
+        p=*end?end+1:end;
+    }
+    return true;
+}
+bool spell_compile_with_library(const Hero *hero,School school,const char *source,Spell *out,SpellError *e){
+    if(!hero||school!=MANDALA||!source||mandala_legacy(source))return spell_compile(school,source,out,e);
+    bool imports=false;
+    for(const char *p=source;*p;){while(*p&&isspace((unsigned char)*p))p++;const char *word=p;while(*word&&!isspace((unsigned char)*word))word++;if(library_name_matches("import",p,word-p)){imports=true;break;}const char *end=strchr(p,'\n');if(!end)break;p=end+1;}
+    if(!imports)return spell_compile(school,source,out,e);
+    char expanded[SPELL_MAX_SOURCE]={0};size_t used=0;unsigned included=0;
+    if(!library_expand(hero,source,expanded,&used,0,&included,0,false,e))return false;
+    return spell_compile(school,expanded,out,e);
 }
 static bool runtime_error(SpellError *e, const char *s) {
     snprintf(e->message, sizeof e->message, "%s", s);
@@ -1944,29 +2160,278 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     }
     return true;
 }
-static bool evaluate(Game *g, const Expression *x, const float *locals, const bool *defined,
-                     Candidate current,const SubjectRef refs[SPELL_REFS],float *out, SpellError *err) {
-    float stack[EXPR_MAX];
+/* Script values are transaction-local. Lists are immutable and arena-owned;
+   world references retain identity/reach checks, never persistent pointers. */
+typedef enum { VAL_NUMBER, VAL_LIST, VAL_FUNCTION, VAL_REFERENCE, VAL_NOTHING, VAL_CLOSURE, VAL_EFFECT, VAL_PAGE } ValueKind;
+typedef struct {float number;uint16_t handle;uint8_t kind;} ScriptValue;
+enum { VALUE_LIST_LIMIT=200, VALUE_ALLOC_LIMIT=128, VALUE_REF_LIMIT=256 };
+typedef struct {int count;ScriptValue item[];} ScriptList;
+typedef struct {uint8_t function,count;ScriptValue capture[SPELL_LOCALS];} ScriptClosure;
+typedef struct {uint8_t word,count;ScriptValue args[2];} ScriptPage;
+typedef struct {ScriptList *lists[VALUE_ALLOC_LIMIT];int list_count,ref_count,closure_count,page_count;SubjectRef ref[VALUE_REF_LIMIT];ScriptClosure closures[64];ScriptPage pages[64];} ValueArena;
+static ScriptValue number_value(float n){return (ScriptValue){.number=n};}
+static ScriptValue nothing_value(void){return (ScriptValue){.kind=VAL_NOTHING};}
+static bool value_truth(const ValueArena *a,ScriptValue v){
+    return v.kind==VAL_NUMBER?v.number!=0:v.kind==VAL_NOTHING?false:v.kind==VAL_LIST?a->lists[v.handle]->count!=0:true;
+}
+static bool value_number(ScriptValue v,float *out,SpellError *err){
+    if(v.kind!=VAL_NUMBER)return runtime_error(err,"A number is required here");
+    *out=v.number;return true;
+}
+static bool value_list(ValueArena *a,const ScriptValue *items,int n,ScriptValue *out,SpellError *err){
+    if(n<0||n>VALUE_LIST_LIMIT||a->list_count>=VALUE_ALLOC_LIMIT)return runtime_error(err,"Collection size or allocation budget exhausted");
+    if(!n){*out=nothing_value();return true;}
+    ScriptList *p=malloc(sizeof *p+(size_t)n*sizeof *items);
+    if(!p)return runtime_error(err,"Cannot allocate spell collection");
+    p->count=n;memcpy(p->item,items,(size_t)n*sizeof *items);
+    *out=(ScriptValue){.kind=VAL_LIST,.handle=(uint16_t)a->list_count};a->lists[a->list_count++]=p;return true;
+}
+static bool list_items(ValueArena *a,ScriptValue *v,const ScriptValue **items,int *count,bool singleton,SpellError *err){
+    if(v->kind==VAL_NOTHING){*items=NULL;*count=0;return true;}
+    if(v->kind==VAL_LIST&&v->handle<a->list_count){*items=a->lists[v->handle]->item;*count=a->lists[v->handle]->count;return true;}
+    if(singleton||v->kind==VAL_REFERENCE){*items=v;*count=1;return true;}
+    return runtime_error(err,"A collection is required here");
+}
+static bool value_reference(ValueArena *a,SubjectRef r,ScriptValue *out,SpellError *err){
+    if(!r.valid){*out=nothing_value();return true;}
+    for(int k=0;k<a->ref_count;k++)if(a->ref[k].candidate.creature==r.candidate.creature&&a->ref[k].candidate.object==r.candidate.object&&a->ref[k].seed==r.seed&&a->ref[k].target==r.target){
+        *out=(ScriptValue){.kind=VAL_REFERENCE,.handle=(uint16_t)k};return true;
+    }
+    if(a->ref_count>=VALUE_REF_LIMIT)return runtime_error(err,"World reference budget exhausted");
+    a->ref[a->ref_count]=r;*out=(ScriptValue){.kind=VAL_REFERENCE,.handle=(uint16_t)a->ref_count++};return true;
+}
+static bool value_equal(ValueArena *a,ScriptValue x,ScriptValue y,int depth,int *fuel){
+    if(--*fuel<0||depth>24||x.kind!=y.kind)return false;
+    if(x.kind==VAL_NUMBER)return fabsf(x.number-y.number)<.001f;
+    if(x.kind==VAL_NOTHING)return true;
+    if(x.kind==VAL_REFERENCE){SubjectRef *p=a->ref+x.handle,*q=a->ref+y.handle;return p->candidate.creature==q->candidate.creature&&p->candidate.object==q->candidate.object&&p->seed==q->seed&&(!p->candidate.creature&&!p->candidate.object?p->target==q->target:true);}
+    if(x.handle==y.handle)return true;
+    if(x.kind!=VAL_LIST)return false;
+    ScriptList *p=a->lists[x.handle],*q=a->lists[y.handle];if(p->count!=q->count)return false;
+    for(int k=0;k<p->count;k++)if(!value_equal(a,p->item[k],q->item[k],depth+1,fuel))return false;
+    return true;
+}
+static bool evaluate_inner(Game *g,const Spell *s,const Expression *x,const ScriptValue *locals,const bool *defined,
+    Candidate current,const SubjectRef refs[SPELL_REFS],ScriptValue *out,SpellError *err,
+    const ScriptValue *params,int param_count,int depth,int *fuel,ValueArena *arena,const ScriptClosure *closure);
+static bool invoke_value(Game *g,const Spell *s,ScriptValue f,const ScriptValue *args,int n,const ScriptValue *locals,const bool *defined,
+    Candidate current,const SubjectRef refs[SPELL_REFS],ScriptValue *out,SpellError *err,int depth,int *fuel,ValueArena *arena){
+    if(spell_rank(g)<3||(f.kind!=VAL_FUNCTION&&f.kind!=VAL_CLOSURE))return runtime_error(err,"A callable function requires rank 3");
+    const ScriptClosure *closure=NULL;int id=f.handle;
+    if(f.kind==VAL_CLOSURE){if(id>=arena->closure_count)return runtime_error(err,"Invalid closure");closure=arena->closures+id;id=closure->function;}
+    if(id>=s->function_count)return runtime_error(err,"Unknown function");
+    const NumericFunction *fn=s->functions+id;
+    if(n!=fn->arity)return runtime_error(err,"Incorrect function argument count");
+    return evaluate_inner(g,s,&fn->body,locals,defined,current,refs,out,err,args,n,depth+1,fuel,arena,closure);
+}
+static bool collection_op(Game *g,const Spell *s,ExpressionWord w,ScriptValue *v,
+    const ScriptValue *locals,const bool *defined,Candidate current,const SubjectRef refs[SPELL_REFS],
+    ScriptValue *out,SpellError *err,int depth,int *fuel,ValueArena *arena){
+    int rank=w.op==EX_NOT?1:w.op==EX_FIRST||w.op==EX_REST||w.op==EX_NTH||w.op==EX_MAP?2:
+        w.op>=EX_FILTER&&w.op<=EX_SORT?4:3;
+    if(spell_rank(g)<rank)return runtime_error(err,"Collection clause has not been unlocked");
+    if(--*fuel<0)return runtime_error(err,"Collection execution budget exhausted");
+    float n=0,m=0;const ScriptValue *items=NULL,*other=NULL;int count=0,more=0;
+    ScriptValue result[VALUE_LIST_LIMIT];int used=0;
+    switch(w.op){
+    case EX_MAKE_LIST:return value_list(arena,v,w.local,out,err);
+    case EX_NOT:*out=number_value(!value_truth(arena,v[0]));return true;
+    case EX_EVEN:case EX_ODD:case EX_ZERO:
+        if(!value_number(v[0],&n,err))return false;
+        *out=number_value(w.op==EX_ZERO?n==0:(n==floorf(n)&&((fmodf(fabsf(n),2)!=0)==(w.op==EX_ODD))));return true;
+    case EX_INVOKE:return invoke_value(g,s,v[0],v+1,w.local-1,locals,defined,current,refs,out,err,depth,fuel,arena);
+    case EX_RANGE:
+        if(!value_number(v[0],&n,err))return false;
+        if(w.local==2){if(!value_number(v[1],&m,err))return false;}else{m=n;n=0;}
+        if(n!=floorf(n)||m!=floorf(m)||m-n>VALUE_LIST_LIMIT)return runtime_error(err,"Range needs whole bounds and at most 200 items");
+        for(int k=(int)n;k<(int)m;k++)result[used++]=number_value(k);
+        return value_list(arena,result,used,out,err);
+    case EX_NTH:case EX_TAKE:case EX_DROP:
+        if(!value_number(v[0],&n,err)||n!=floorf(n)||n<0)return runtime_error(err,"Index must be a non-negative whole number");
+        if(!list_items(arena,v+1,&items,&count,w.op==EX_NTH,err))return false;
+        if(w.op==EX_NTH){*out=n<count?items[(int)n]:nothing_value();return true;}
+        if(n>count)n=count;
+        return w.op==EX_TAKE?value_list(arena,items,(int)n,out,err):value_list(arena,count?items+(int)n:NULL,count-(int)n,out,err);
+    case EX_CONS:case EX_APPEND:case EX_MEMBER:
+        if(!list_items(arena,v+1,&items,&count,false,err))return false;
+        if(w.op==EX_MEMBER){
+            bool found=false;for(int k=0;k<count;k++)if(value_equal(arena,v[0],items[k],0,fuel)){found=true;break;}
+            if(*fuel<0)return runtime_error(err,"Collection comparison budget exhausted");
+            *out=number_value(found);return true;
+        }
+        if(w.op==EX_CONS){if(count>=VALUE_LIST_LIMIT)return runtime_error(err,"Collection exceeds 200 items");result[used++]=v[0];}
+        else {if(!list_items(arena,v,&other,&more,false,err)||more+count>VALUE_LIST_LIMIT)return runtime_error(err,"Collection exceeds 200 items");for(int k=0;k<more;k++)result[used++]=other[k];}
+        for(int k=0;k<count;k++)result[used++]=items[k];
+        return value_list(arena,result,used,out,err);
+    case EX_MAP:case EX_FILTER:case EX_FIND:case EX_ANY:case EX_ALL:case EX_FOLD:case EX_SORT:{
+        int collection=w.op==EX_FOLD?2:1;
+        if(!list_items(arena,v+collection,&items,&count,true,err))return false;
+        ScriptValue acc=w.op==EX_FOLD?v[1]:w.op==EX_ALL?number_value(1):w.op==EX_FIND?nothing_value():number_value(0);
+        float keys[VALUE_LIST_LIMIT];
+        for(int k=0;k<count;k++){
+            if(--*fuel<0)return runtime_error(err,"Collection evaluation budget exhausted");
+            ScriptValue args[]={w.op==EX_FOLD?acc:items[k],items[k]},got;
+            if(!invoke_value(g,s,v[0],args,w.op==EX_FOLD?2:1,locals,defined,current,refs,&got,err,depth,fuel,arena))return false;
+            bool yes=value_truth(arena,got);
+            if(w.op==EX_MAP)result[used++]=got;
+            else if(w.op==EX_FILTER){if(yes)result[used++]=items[k];}
+            else if(w.op==EX_FIND&&yes){acc=items[k];break;}
+            else if(w.op==EX_ANY&&yes){acc=number_value(1);break;}
+            else if(w.op==EX_ALL&&!yes){acc=number_value(0);break;}
+            else if(w.op==EX_FOLD)acc=got;
+            else if(w.op==EX_SORT){if(!value_number(got,&n,err))return false;int j=used++;while(j>0&&keys[j-1]>n){keys[j]=keys[j-1];result[j]=result[j-1];j--;}keys[j]=n;result[j]=items[k];}
+        }
+        if(w.op==EX_MAP||w.op==EX_FILTER||w.op==EX_SORT)return value_list(arena,result,used,out,err);
+        *out=acc;return true;
+    }
+    default:break;
+    }
+    if(!list_items(arena,v,&items,&count,w.op==EX_FIRST||w.op==EX_REST,err))return false;
+    switch(w.op){
+    case EX_LENGTH:*out=number_value(count);return true;
+    case EX_EMPTY:*out=number_value(count==0);return true;
+    case EX_FIRST:case EX_LAST:*out=count?items[w.op==EX_FIRST?0:count-1]:nothing_value();return true;
+    case EX_REST:return value_list(arena,count?items+1:NULL,count?count-1:0,out,err);
+    case EX_REVERSE:for(int k=count-1;k>=0;k--)result[used++]=items[k];return value_list(arena,result,used,out,err);
+    case EX_SUM:
+        for(int k=0;k<count;k++){if(!value_number(items[k],&m,err))return false;n+=m;}
+        *out=number_value(n);return true;
+    default:return runtime_error(err,"Unknown collection operation");
+    }
+}
+static bool evaluate_inner(Game *g, const Spell *s, const Expression *x, const ScriptValue *locals, const bool *defined,
+                     Candidate current,const SubjectRef refs[SPELL_REFS],ScriptValue *out, SpellError *err,
+                     const ScriptValue *params,int param_count,int depth,int *fuel,ValueArena *arena,const ScriptClosure *closure) {
+    if(depth>24)return runtime_error(err,"Numeric function nesting limit");
+    ScriptValue stack[EXPR_MAX];
     int count = 0;
     for (int i = 0; i < x->count; i++) {
         ExpressionWord w = x->words[i];
-        float v = 0;
+        if(depth&&--*fuel<0)return runtime_error(err,"Numeric function execution budget exhausted");
+        float v = 0;ScriptValue typed=number_value(0);bool typed_result=false;
         switch (w.op) {
         case EX_SKIP_FALSE: case EX_SKIP_TRUE:
             if (count < 1 || w.local <= i || w.local > x->count)
                 return runtime_error(err, "Bad expression branch");
-            if ((stack[count-1] != 0) == (w.op == EX_SKIP_TRUE))
+            if (value_truth(arena,stack[count-1]) == (w.op == EX_SKIP_TRUE))
                 i = w.local - 1;
             else
                 --count;
             continue;
+        case EX_BRANCH_FALSE:
+            if(count<1||w.local<=i||w.local>x->count)return runtime_error(err,"Bad conditional branch");
+            if(!value_truth(arena,stack[--count]))i=w.local-1;continue;
+        case EX_EXPR_JUMP:
+            if(w.local<=i||w.local>x->count)return runtime_error(err,"Bad expression jump");
+            i=w.local-1;continue;
+        case EX_EFFECT_VALUE:
+            if(spell_rank(g)<3||w.local>=s->word_count)return runtime_error(err,"Effect values require rank 3");
+            typed=(ScriptValue){.kind=VAL_EFFECT,.handle=w.local};typed_result=true;break;
+        case EX_MAKE_PAGE:{
+            if(spell_rank(g)<3||count<w.local+1||arena->page_count>=64)return runtime_error(err,"Page construction rank or allocation limit");
+            count-=w.local+1;ScriptValue effect=stack[count];
+            if(effect.kind!=VAL_EFFECT||effect.handle>=s->word_count||s->word_arity[effect.handle]!=w.local)return runtime_error(err,"Page needs a matching effect word and arguments");
+            ScriptPage *page=arena->pages+arena->page_count;page->word=effect.handle;page->count=w.local;
+            for(int j=0;j<w.local;j++)page->args[j]=stack[count+1+j];
+            typed=(ScriptValue){.kind=VAL_PAGE,.handle=(uint16_t)arena->page_count++};typed_result=true;break;
+        }
+        case EX_HAS_FIELD:case EX_IS_KIND:{
+            if(spell_rank(g)<4||count<1)return runtime_error(err,"Subject predicates require rank 4");
+            ScriptValue ref=stack[--count];v=0;
+            if(ref.kind!=VAL_REFERENCE||ref.handle>=arena->ref_count||!reference_alive(g,arena->ref+ref.handle))break;
+            SubjectRef *r=arena->ref+ref.handle;Creature *c=r->candidate.creature;WorldObject *o=r->candidate.object;
+            if(w.op==EX_HAS_FIELD){PropertyRef p=property(g,r->target,(Property)w.property,c,o);v=p.valid&&p.value!=0;break;}
+            static const Species kinds[]={IMP,SHELL,SPITTER,DASH,REDACTOR,OPEN_PARENTHESIS,KAKKO_BODY,COMMA,TILDE,DAGGER,AMPERSAND,WISP,MOTH_SPIRIT,FOX,DEER,WOLF,HUMAN,TANUKI,SERPENT};
+            if(w.local<12)v=o&&o->kind==(ObjectKind)w.local;
+            else if(w.local==12)v=c&&c->hostile;
+            else if(w.local==13)v=kinetic_natural(o);
+            else if(w.local==14)v=o!=NULL;
+            else if(w.local==15)v=r->target==SUB_SELF;
+            else if(w.local==16)v=r->target==SUB_AIR;
+            else if(w.local-17<sizeof kinds/sizeof *kinds)v=c&&c->species==kinds[w.local-17];
+            break;
+        }
+        case EX_FREE:
+            if(!closure||w.local>=closure->count)return runtime_error(err,"Missing captured variable");
+            typed=closure->capture[w.local];typed_result=true;break;
+        case EX_CLOSURE:{
+            if(spell_rank(g)<3||w.local>=s->function_count||arena->closure_count>=64)return runtime_error(err,"Closure rank or allocation limit");
+            const NumericFunction *fn=s->functions+w.local;ScriptClosure *made=arena->closures+arena->closure_count;
+            made->function=w.local;made->count=fn->capture_count;
+            for(int k=0;k<fn->capture_count;k++){
+                int idx=fn->captures[k].index;
+                switch(fn->captures[k].kind){
+                case CAP_LOCAL:if(idx>=SPELL_LOCALS||!defined[idx])return runtime_error(err,"Local capture is not assigned");made->capture[k]=locals[idx];break;
+                case CAP_PARAMETER:if(!params||idx>=param_count)return runtime_error(err,"Parameter capture is missing");made->capture[k]=params[idx];break;
+                case CAP_FREE:if(!closure||idx>=closure->count)return runtime_error(err,"Outer capture is missing");made->capture[k]=closure->capture[idx];break;
+                default:return runtime_error(err,"Unknown capture");
+                }
+            }
+            typed=(ScriptValue){.kind=VAL_CLOSURE,.handle=(uint16_t)arena->closure_count++};typed_result=true;break;
+        }
+        case EX_NOTHING:typed=nothing_value();typed_result=true;break;
+        case EX_FN_VALUE:
+            if(spell_rank(g)<3||w.local>=s->function_count)return runtime_error(err,"Functions require rank 3");
+            typed=(ScriptValue){.kind=VAL_FUNCTION,.handle=w.local};typed_result=true;break;
+        case EX_REF_VALUE:
+            if(!value_reference(arena,reference_capture(g,(Subject)w.subject,current,refs),&typed,err))return false;
+            typed_result=true;break;
+        case EX_SUBJECTS:{
+            Candidate group[ASL_GROUP_LIMIT+1];int n=candidates(g,(Subject)w.subject,group);
+            if(n>ASL_GROUP_LIMIT)return runtime_error(err,"A subject group may contain at most twelve subjects");
+            ScriptValue items[ASL_GROUP_LIMIT];
+            for(int k=0;k<n;k++)if(!value_reference(arena,reference_capture(g,SUB_CURRENT,group[k],refs),items+k,err))return false;
+            if(!value_list(arena,items,n,&typed,err))return false;typed_result=true;break;
+        }
+        case EX_VALUE_OF:{
+            if(count<1)return runtime_error(err,"Missing world reference");
+            ScriptValue ref=stack[--count];
+            if(ref.kind!=VAL_REFERENCE||ref.handle>=arena->ref_count||!reference_alive(g,arena->ref+ref.handle))return runtime_error(err,"World reference has expired");
+            SubjectRef *r=arena->ref+ref.handle;
+            PropertyRef p=property(g,r->target,(Property)w.property,r->candidate.creature,r->candidate.object);
+            if(!p.valid)return runtime_error(err,"No readable property on this subject");
+            v=p.value;break;
+        }
+        case EX_PARAM:
+            if(!params||w.local>=param_count)return runtime_error(err,"Invalid numeric parameter");
+            typed=params[w.local];typed_result=true;break;
+        case EX_FUNCTION: {
+            if(spell_rank(g)<3||w.local>=s->function_count)return runtime_error(err,"Numeric functions require rank 3");
+            const NumericFunction *fn=s->functions+w.local;
+            if(count<fn->arity)return runtime_error(err,"Missing numeric function arguments");
+            count-=fn->arity;
+            if(!evaluate_inner(g,s,&fn->body,locals,defined,current,refs,&typed,err,stack+count,fn->arity,depth+1,fuel,arena,NULL))return false;
+            typed_result=true;break;
+        }
+        case EX_ANY_OF:case EX_ALL_OF:case EX_COUNT_IF:case EX_SUM_OF:case EX_FOLD_OF:{
+            if(spell_rank(g)<4||w.local>=s->function_count)return runtime_error(err,"Group functions require rank 4");
+            const NumericFunction *fn=s->functions+w.local;
+            if(fn->arity!=(w.op==EX_FOLD_OF?2:1))return runtime_error(err,"Wrong group function arity");
+            Candidate group[ASL_GROUP_LIMIT+1];int n=candidates(g,(Subject)w.subject,group);
+            if(n>ASL_GROUP_LIMIT)return runtime_error(err,"Group functions support at most twelve subjects");
+            if(w.op==EX_FOLD_OF&&count<1)return runtime_error(err,"Fold requires an initial value");
+            v=w.op==EX_ALL_OF?1:0;if(w.op==EX_FOLD_OF&&!value_number(stack[--count],&v,err))return false;
+            for(int j=0;j<n;j++){
+                PropertyRef p=property(g,(Subject)w.subject,(Property)w.property,group[j].creature,group[j].object);
+                if(!p.valid)return runtime_error(err,"A subject has no such property");
+                ScriptValue args[2]={number_value(w.op==EX_FOLD_OF?v:p.value),number_value(p.value)},got;float result;
+                if(!evaluate_inner(g,s,&fn->body,locals,defined,current,refs,&got,err,args,fn->arity,depth+1,fuel,arena,NULL)||!value_number(got,&result,err))return false;
+                if(w.op==EX_ANY_OF&&result!=0){v=1;break;}
+                if(w.op==EX_ALL_OF&&result==0){v=0;break;}
+                if(w.op==EX_COUNT_IF)v+=result!=0;
+                if(w.op==EX_SUM_OF)v+=result;
+                if(w.op==EX_FOLD_OF)v=result;
+                if(!isfinite(v)||fabsf(v)>10000)return runtime_error(err,"Group function exceeds numerical bounds");
+            }
+            break;
+        }
         case EX_LITERAL:
             v = w.value;
             break;
         case EX_LOCAL:
             if (w.local >= SPELL_LOCALS || !defined[w.local])
                 return runtime_error(err, "Local has not been assigned");
-            v = locals[w.local];
+            typed = locals[w.local];typed_result=true;
             break;
         case EX_READ: {
             PropertyRef p=referenced_property(g,(Subject)w.subject,(Property)w.property,current,refs);
@@ -2001,7 +2466,7 @@ static bool evaluate(Game *g, const Expression *x, const float *locals, const bo
         case EX_ABS: case EX_SQRT: case EX_FLOOR: case EX_ROUND:
             if (count < 1)
                 return runtime_error(err, "Bad unary expression");
-            v = stack[--count];
+            if(!value_number(stack[--count],&v,err))return false;
             if (w.op == EX_SQRT && v < 0)
                 return runtime_error(err, "Square root needs a non-negative value");
             v = w.op == EX_ABS ? fabsf(v) : w.op == EX_SQRT ? sqrtf(v) :
@@ -2012,7 +2477,9 @@ static bool evaluate(Game *g, const Expression *x, const float *locals, const bo
         case EX_LESS: case EX_GREATER: case EX_EQUAL: case EX_LEQ: case EX_GEQ: case EX_NEQ: {
             if (count < 2)
                 return runtime_error(err, "Bad expression stack");
-            float b = stack[--count], a = stack[--count];
+            ScriptValue bv=stack[--count],av=stack[--count];
+            if(w.op==EX_EQUAL||w.op==EX_NEQ){v=value_equal(arena,av,bv,0,fuel)==(w.op==EX_EQUAL);if(*fuel<0)return runtime_error(err,"Comparison budget exhausted");break;}
+            float a,b;if(!value_number(av,&a,err)||!value_number(bv,&b,err))return false;
             if ((w.op == EX_DIV || w.op == EX_MOD) && fabsf(b) < .0001f)
                 return runtime_error(err, "Division by zero");
             switch (w.op) {
@@ -2028,16 +2495,28 @@ static bool evaluate(Game *g, const Expression *x, const float *locals, const bo
             break;
         }
         default:
+            if(w.op>=EX_MAKE_LIST&&w.op<=EX_ZERO){
+                if(count<w.local)return runtime_error(err,"Missing collection arguments");
+                count-=w.local;
+                if(!collection_op(g,s,w,stack+count,locals,defined,current,refs,&typed,err,depth,fuel,arena))return false;
+                typed_result=true;break;
+            }
             return runtime_error(err, "Invalid expression");
         }
-        if (!isfinite(v) || fabsf(v) > 10000 || count >= EXPR_MAX)
+        if(!typed_result)typed=number_value(v);
+        if ((typed.kind==VAL_NUMBER&&(!isfinite(typed.number)||fabsf(typed.number)>10000)) || count >= EXPR_MAX)
             return runtime_error(err, "Expression exceeds numerical bounds");
-        stack[count++] = v;
+        stack[count++] = typed;
     }
     if (count != 1)
         return runtime_error(err, "Incomplete expression");
     *out = stack[0];
     return true;
+}
+static bool evaluate(Game *g,const Spell *s,const Expression *x,const ScriptValue *locals,const bool *defined,
+                     Candidate current,const SubjectRef refs[SPELL_REFS],float *out,SpellError *err,int *fuel,ValueArena *arena){
+    ScriptValue v;
+    return evaluate_inner(g,s,x,locals,defined,current,refs,&v,err,NULL,0,0,fuel,arena,NULL)&&value_number(v,out,err);
 }
 const TravelCache magic_travel_caches[TRAVEL_CACHE_COUNT] = {
     {"Moon Islet", "A moonlit island surrounded by deep water. G casts TIDEWALK.", 0, 32},
@@ -2274,11 +2753,11 @@ typedef struct {
 } EachFrame;
 typedef struct {
     int caller, first, arity;
-    float values[2];
+    ScriptValue values[2];
     bool defined[2];
 } WordFrame;
-static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellError *e) {
-    float locals[SPELL_LOCALS] = {0};
+static bool mandala_execute(Game *g, const Spell *s, CastPractice *practice, SpellError *e,ValueArena *arena) {
+    ScriptValue locals[SPELL_LOCALS] = {0};
     bool defined[SPELL_LOCALS] = {0};
     Revision revisions[SPELL_REVISIONS] = {0};
     SubjectRef refs[SPELL_REFS]={0};
@@ -2286,9 +2765,11 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
     int echo_visited[MAX_ECHOES], echo_depth = 0;
     WordFrame calls[SPELL_WORDS];
     int call_depth = 0;
-    int loops[SPELL_MAX_OPS] = {0}, fuel = 600;
+    int loops[SPELL_MAX_OPS] = {0}, fuel = 600, function_fuel=600;
     EachFrame each[ASL_BINDING_DEPTH];
     int each_depth = 0;
+    struct {ScriptValue collection;int slot,pc,index,count;} value_each[ASL_BINDING_DEPTH];
+    int value_depth=0;
     for (int pc = 0; pc < s->count; pc++) {
         if (--fuel < 0)
             return runtime_error(e, "Spell execution budget exhausted");
@@ -2301,18 +2782,35 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
             continue;
         }
         if (i->op == OP_WHILE) {
-            float condition;
-            if (!evaluate(g, &i->expressions[0], locals, defined, current, refs, &condition, e))
-                return false;
-            if (condition == 0) {
+            ScriptValue condition;
+            if(!evaluate_inner(g,s,&i->expressions[0],locals,defined,current,refs,&condition,e,NULL,0,0,&function_fuel,arena,NULL))return false;
+            if (!value_truth(arena,condition)) {
                 loops[pc] = 0;
                 pc = i->skip - 1;
-            } else if (++loops[pc] > ASL_LOOP_LIMIT)
-                return runtime_error(e, "While exceeded twelve iterations");
+            } else if (++loops[pc] > 30)
+                return runtime_error(e, "While exceeded thirty iterations");
             continue;
         }
         if (i->op == OP_END_WHILE) {
             pc = i->skip - 1;
+            continue;
+        }
+        if(i->op==OP_EACH_VALUE){
+            if(spell_rank(g)<2||value_depth>=ASL_BINDING_DEPTH)return runtime_error(e,"Collection iteration rank or nesting limit");
+            ScriptValue value;const ScriptValue *items;int count,slot=(int)i->args[0];
+            if(slot<0||slot>=SPELL_LOCALS||!evaluate_inner(g,s,&i->expressions[0],locals,defined,current,refs,&value,e,NULL,0,0,&function_fuel,arena,NULL)||!list_items(arena,&value,&items,&count,true,e))return false;
+            if(!count){pc=i->skip-1;continue;}
+            value_each[value_depth].collection=value;value_each[value_depth].slot=slot;value_each[value_depth].pc=pc;value_each[value_depth].index=0;value_each[value_depth].count=count;value_depth++;
+            locals[slot]=items[0];defined[slot]=true;continue;
+        }
+        if(i->op==OP_END_EACH_VALUE){
+            if(!value_depth||value_each[value_depth-1].pc!=i->skip)return runtime_error(e,"Invalid collection loop");
+            int v=value_depth-1,slot=value_each[v].slot;
+            if(++value_each[v].index<value_each[v].count){
+                const ScriptValue *items;int count;
+                if(!list_items(arena,&value_each[v].collection,&items,&count,true,e))return false;
+                locals[slot]=items[value_each[v].index];pc=value_each[v].pc;
+            }else{defined[slot]=false;value_depth--;}
             continue;
         }
         if (i->op == OP_EACH) {
@@ -2359,24 +2857,32 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
             pc = i->skip - 1;
             continue;
         }
-        if (i->op == OP_CALL) {
-            int first = (int)i->args[0], arity = (int)i->args[1];
-            if (i->skip < 1 || i->skip >= pc || call_depth >= SPELL_WORDS ||
+        if (i->op == OP_CALL || i->op==OP_PERFORM) {
+            int first = (int)i->args[0], arity = (int)i->args[1],entry=i->skip;
+            ScriptValue argument[2] = {0};
+            if(i->op==OP_PERFORM){
+                ScriptValue value;if(!evaluate_inner(g,s,&i->expressions[0],locals,defined,current,refs,&value,e,NULL,0,0,&function_fuel,arena,NULL))return false;
+                if(spell_rank(g)<3)return runtime_error(e,"Prepared pages require rank 3");
+                int word=-1;
+                if(value.kind==VAL_PAGE&&value.handle<arena->page_count){
+                    ScriptPage *page=arena->pages+value.handle;word=page->word;
+                    for(int k=0;k<page->count;k++)argument[k]=page->args[k];
+                }else if(value.kind==VAL_EFFECT&&value.handle<s->word_count&&s->word_arity[value.handle]==0)word=value.handle;
+                if(word<0||word>=s->word_count)return runtime_error(e,"Perform needs a prepared page or zero-argument effect");
+                entry=s->word_entry[word];first=s->word_parameter[word];arity=s->word_arity[word];
+            }else for(int k=0;k<arity;k++)if(!evaluate_inner(g,s,&i->expressions[k],locals,defined,current,refs,&argument[k],e,NULL,0,0,&function_fuel,arena,NULL))return false;
+            if (entry < 1 || entry >= pc || call_depth >= SPELL_WORDS ||
                 first < 0 || arity < 0 || arity > 2 || first + arity > SPELL_LOCALS)
                 return runtime_error(e, "Bad or excessive word call");
             WordFrame *call = &calls[call_depth++];
             *call = (WordFrame){.caller = pc, .first = first, .arity = arity};
-            float argument[2] = {0};
-            for (int k = 0; k < arity; ++k)
-                if (!evaluate(g, &i->expressions[k], locals, defined, current, refs, &argument[k], e))
-                    return false;
             for (int k = 0; k < arity; ++k) {
                 call->values[k] = locals[first + k];
                 call->defined[k] = defined[first + k];
                 locals[first + k] = argument[k];
                 defined[first + k] = true;
             }
-            pc = i->skip - 1;
+            pc = entry - 1;
             continue;
         }
         if (i->op == OP_RETURN) {
@@ -2411,8 +2917,12 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
             continue;
         }
         if (i->op == OP_REPEAT) {
-            if (!loops[pc])
-                loops[pc] = (int)i->args[0];
+            if (!loops[pc]){
+                float n=i->args[0];
+                if(i->expressions[0].count&&!evaluate(g,s,&i->expressions[0],locals,defined,current,refs,&n,e,&function_fuel,arena))return false;
+                if(n!=floorf(n)||n<0||n>20)return runtime_error(e,"Repeat accepts 0 to 20 whole iterations");
+                if(n==0){pc=i->skip-1;continue;}loops[pc]=(int)n;
+            }
             continue;
         }
         if (i->op == OP_END_REPEAT) {
@@ -2425,6 +2935,26 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
                 loops[at] = 0;
             continue;
         }
+        if(i->op==OP_CAPTURE_VALUE){
+            int k=(int)i->args[0];ScriptValue value;
+            if(k<0||k>=SPELL_REFS||!evaluate_inner(g,s,&i->expressions[0],locals,defined,current,refs,&value,e,NULL,0,0,&function_fuel,arena,NULL))return false;
+            if(value.kind!=VAL_REFERENCE||value.handle>=arena->ref_count||!reference_alive(g,arena->ref+value.handle))return runtime_error(e,"Choose needs a live world reference");
+            refs[k]=arena->ref[value.handle];continue;
+        }
+        if(i->op==OP_REPORT){
+            ScriptValue value;
+            if(!evaluate_inner(g,s,&i->expressions[0],locals,defined,current,refs,&value,e,NULL,0,0,&function_fuel,arena,NULL))return false;
+            char msg[128];
+            if(value.kind==VAL_NUMBER)snprintf(msg,sizeof msg,"Computed: %.4g",(double)value.number);
+            else if(value.kind==VAL_LIST)snprintf(msg,sizeof msg,"Collection: %d items",arena->lists[value.handle]->count);
+            else if(value.kind==VAL_FUNCTION)snprintf(msg,sizeof msg,"Function: %s",s->functions[value.handle].name);
+            else if(value.kind==VAL_REFERENCE)snprintf(msg,sizeof msg,"World reference");
+            else if(value.kind==VAL_CLOSURE)snprintf(msg,sizeof msg,"Closure: %u captured values",arena->closures[value.handle].count);
+            else if(value.kind==VAL_EFFECT)snprintf(msg,sizeof msg,"Effect: %s",s->word_names[value.handle]);
+            else if(value.kind==VAL_PAGE)snprintf(msg,sizeof msg,"Prepared page: %s",s->word_names[arena->pages[value.handle].word]);
+            else snprintf(msg,sizeof msg,"Nothing");
+            game_notice(g,msg);continue;
+        }
         if(i->op==OP_CAPTURE_REF){
             int k=(int)i->args[0];if(k<0||k>=SPELL_REFS)return runtime_error(e,"Invalid subject slot");
             refs[k]=reference_capture(g,i->target,current,refs);
@@ -2434,20 +2964,24 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
         if (i->op == OP_LET) {
             int k = (int)i->args[0];
             if (k < 0 || k >= SPELL_LOCALS ||
-                !evaluate(g, &i->expressions[0], locals, defined, current, refs, &locals[k], e))
+                !evaluate_inner(g,s,&i->expressions[0],locals,defined,current,refs,&locals[k],e,NULL,0,0,&function_fuel,arena,NULL))
                 return false;
             defined[k] = true;
             continue;
         }
         if (i->op == OP_EMIT || i->op == OP_DRAW_WATER) {
-            if (!evaluate(g, &i->expressions[0], locals, defined, current, refs, &i->args[1], e) ||
-                !evaluate(g, &i->expressions[1], locals, defined, current, refs, &i->args[2], e))
+            if (!evaluate(g, s, &i->expressions[0], locals, defined, current, refs, &i->args[1], e, &function_fuel,arena) ||
+                !evaluate(g, s, &i->expressions[1], locals, defined, current, refs, &i->args[2], e, &function_fuel,arena))
                 return false;
             if (i->args[1] < 1 || i->args[1] > 8 || i->args[1] != floorf(i->args[1]) ||
                 i->args[2] < 4 || i->args[2] > 24)
                 return runtime_error(e, "Emission outside power/speed limits");
+        } else if(i->op==OP_IF&&i->expressions[0].count){
+            ScriptValue condition;
+            if(!evaluate_inner(g,s,&i->expressions[0],locals,defined,current,refs,&condition,e,NULL,0,0,&function_fuel,arena,NULL))return false;
+            i->args[0]=value_truth(arena,condition);
         } else if (i->expressions[0].count) {
-            if (!evaluate(g, &i->expressions[0], locals, defined, current, refs, &i->args[0], e))
+            if (!evaluate(g, s, &i->expressions[0], locals, defined, current, refs, &i->args[0], e, &function_fuel,arena))
                 return false;
             if (i->op != OP_REPORT && i->op != OP_IF && fabsf(i->args[0]) > 2000)
                 return runtime_error(e, "Effect value outside allowed range");
@@ -2624,13 +3158,25 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
     }
     return (echo_depth == 0 && call_depth == 0) || runtime_error(e, "Unclosed echo or word call");
 }
+static bool mandala_run(Game *g,const Spell *s,CastPractice *practice,SpellError *e){
+    ValueArena arena={0};bool ok=mandala_execute(g,s,practice,e,&arena);
+    for(int k=0;k<arena.list_count;k++)free(arena.lists[k]);
+    return ok;
+}
 static bool cast_transaction(const Game *game, Game *destination, const Spell *s, SpellError *e,
                              SpellPreview *preview) {
     *e = (SpellError){0};
     if (preview)
         *preview = (SpellPreview){0};
-    if (!s || !school_valid(s->school) || s->count < 1 || s->count > SPELL_MAX_OPS)
+    if (!s || !school_valid(s->school) || s->count > SPELL_MAX_OPS || s->count<0)
         return runtime_error(e, "Invalid spell program");
+    if(s->school==MANDALA&&spell_is_library(s)){
+        if(preview){snprintf(preview->notice,sizeof preview->notice,"Definition page: archive it to reuse its functions");return true;}
+        if(spell_rank(game)<3)return runtime_error(e,"Reusable definitions require rank 3");
+        if(destination)game_notice(destination,"Definition page ready to archive.");
+        return true;
+    }
+    if(s->count<1)return runtime_error(e,"Invalid spell program");
     /* Transactional cast: no partial Ink charge or field mutation on failure. */
     Game trial = *game;
     trial.hero.school = s->school;
@@ -2758,7 +3304,7 @@ int spell_page_put(Hero *h, const char *name, School school, const char *source,
         runtime_error(e, "Invalid spell language or source");
         return -1;
     }
-    if (!spell_compile(school, source, &s, e))
+    if (!spell_compile_with_library(h,school, source, &s, e))
         return -1;
     int open = -1;
     for (int i = 0; i < SPELL_PAGE_COUNT; ++i) {
@@ -2796,7 +3342,7 @@ bool spell_slot_put(Hero *h, int slot, School school, const char *source, SpellE
     if (slot < 0 || slot >= SPELL_SLOT_COUNT || !source || !school_valid(school))
         return runtime_error(e, "Invalid spell slot");
     Spell s;
-    if (*source && !spell_compile(school, source, &s, e))
+    if (*source && !spell_compile_with_library(h,school, source, &s, e))
         return false;
     memmove(h->spell_slots[slot], source, strlen(source) + 1);
     h->spell_slot_school[slot] = (uint8_t)school;
