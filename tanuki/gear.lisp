@@ -65,7 +65,15 @@
     (:id :warded-robe :slot :wrap :name "Wardkeeper robe" :style :warden :tier 3 :rank 4 :guard 2 :claw 1
      :doc "Reinforced protective cloth: +2 guard, +1 claw.")
     (:id :archivist-robe :slot :wrap :name "Archivist robe" :style :scribe :tier 3 :rank 4 :spell 1 :reach 1f0 :regen .16f0
-     :doc "A robe woven with luminous thread: +1 spell damage, +1 pace reach and ink regeneration.")))
+     :doc "A robe woven with luminous thread: +1 spell damage, +1 pace reach and ink regeneration.")
+    (:id :refuge-loom-charm :slot :charm :name "Refuge loom charm" :style :scribe :tier 2 :rank 3 :regen .16f0 :reach .5f0
+     :doc "Restorer II design. +0.16 ink/sec and +0.5 paces reach.")
+    (:id :witness-brush :slot :brush :name "Witness brush" :style :scribe :tier 2 :rank 3 :spell 1 :reach 2f0 :windup .06f0
+     :doc "Chronicler II design. +1 spell, +2 paces reach and 0.06 s quicker wind-up.")
+    (:id :archive-clasp :slot :charm :name "Archive clasp" :style :warden :tier 3 :rank 4 :guard 2 :recovery .04f0
+     :doc "Delver II design. +2 guard and 0.04 s quicker recovery.")
+    (:id :echo-duelist-wrap :slot :wrap :name "Echo duelist wrap" :style :duelist :tier 3 :rank 4 :claw 2 :guard 1 :recovery .06f0
+     :doc "Guardian II design. +2 claw, +1 guard and 0.06 s quicker recovery.")))
 (defun gear-item (id) (find id +gear-items+ :key (lambda (row) (getf row :id))))
 (defun gear-owned-p (world id)
   (or (member id '(:starter-brush :no-charm :no-wrap)) (world-flag world (list :gear-owned id))))
@@ -95,9 +103,9 @@
                                   collect (case slot (:brush :gear-brush) (:charm :gear-charm) (:wrap :gear-wrap))
                                   collect (gear-equipped-id world slot))))
 (defun gear-damage-taken (world damage)
-  (if (plusp damage) (max 1 (- damage (gear-bonus world :guard))) 0))
+  (if (plusp damage) (max 1 (- damage (gear-bonus world :guard) (journey-calling-bonus world :guard))) 0))
 (defun gear-spell-might (world) (+ (hero-might (world-hero world)) (gear-bonus world :spell)))
-(defun gear-claw-might (world) (+ (hero-might (world-hero world)) (gear-bonus world :claw)))
+(defun gear-claw-might (world) (+ (hero-might (world-hero world)) (gear-bonus world :claw) (progression-attribute world :strike) (journey-calling-bonus world :claw)))
 
 ;; (output kind minimum rank mon cost materials...)
 (defparameter +gear-recipes+
@@ -125,7 +133,11 @@
     (:moonstone-pendant :equipment 4 28 (:moon-lens 2) (:scribe-cord 1))
     (:duelist-robe :equipment 3 26 (:scribe-cord 2) (:ward-clasp 1))
     (:warded-robe :equipment 4 34 (:ward-clasp 2) (:scribe-cord 2))
-    (:archivist-robe :equipment 4 32 (:moon-lens 1) (:scribe-cord 2) (:ink-concentrate 1))))
+    (:archivist-robe :equipment 4 32 (:moon-lens 1) (:scribe-cord 2) (:ink-concentrate 1))
+    (:refuge-loom-charm :equipment 3 28 (:scribe-cord 2) (:moth-dust 3))
+    (:witness-brush :equipment 3 32 (:folded-paper 3) (:moon-lens 1) (:ink-concentrate 1))
+    (:archive-clasp :equipment 4 35 (:ward-clasp 2) (:ruin-stone 2))
+    (:echo-duelist-wrap :equipment 4 35 (:scribe-cord 2) (:iron-scale 3) (:ruin-stone 2))))
 (defparameter +gear-upgrade-paths+
   '((:fieldwright-brush :reed-brush) (:ash-script-brush :ember-quill)
     (:ward-scribe-brush :reed-brush) (:lunar-compass-brush :fieldwright-brush)
@@ -137,9 +149,17 @@
 (defun gear-recipe-name (id) (case id (:rice-ball "Rice ball") (:ink-pot "Ink pot") (otherwise (gear-name id))))
 (defun gear-price-text (recipe) (format nil "~D mon; ~{~A~^, ~}" (fourth recipe)
        (mapcar (lambda (pair) (format nil "~Dx ~A" (second pair) (gear-name (first pair)))) (cddddr recipe))))
+(defparameter +gear-discovery-blueprints+
+  '((:refuge-loom-charm :restorer 2) (:witness-brush :chronicler 2)
+    (:archive-clasp :delver 2) (:echo-duelist-wrap :guardian 2)))
+(defun gear-blueprint-block (world id)
+  (let ((row (assoc id +gear-discovery-blueprints+)))
+    (when (and row (< (journey-calling-rank world (second row)) (third row)))
+      (format nil "Discover ~A tier ~D." (second (journey-calling-data (second row))) (third row)))))
 (defun gear-recipe-block (world recipe)
   (destructuring-bind (id kind rank mon &rest mats) recipe
     (cond ((and (eq kind :equipment) (gear-owned-p world id)) "Already crafted.")
+          ((gear-blueprint-block world id))
           ((< (gear-rank world) rank) (format nil "Requires rank ~D." rank))
           ((and (gear-upgrade-parent id) (not (gear-owned-p world (gear-upgrade-parent id))))
            (format nil "Own ~A first." (gear-name (gear-upgrade-parent id))))

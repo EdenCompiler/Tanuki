@@ -1,4 +1,38 @@
-# Android build: R50
+# Android build: R51
+
+R51 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
+SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity
+preview (`org.leaf.tanuki.r51preview`, version 51/5.1-mobile-alpha) installs
+separately from R50. No Java/DEX application. Progression and research are
+computed from persistent state, leaving the verified static valley pack
+unchanged.
+
+Reproduce the incremental mobile build using the verified R50 APK and the
+cross-toolchain setup described below:
+
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R50-Android-ARM64-Preview.apk --reuse-launcher
+    export HOME="$PWD/dist/android/runtime-home"
+    export LEAF_R51_CHANGED="tanuki/gear-ui.lisp tanuki/gear.lisp tanuki/grimoire-ui.lisp tanuki/magic-progression.lisp tanuki/models.lisp tanuki/progression-mastery.lisp tanuki/progression-ui.lisp tanuki/save.lisp tanuki/serpent-hero.lisp"
+    ecl -norc -shell mobile/recompile-r51-modules.lisp
+    # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    ecl -norc -shell mobile/compile-native-hot.lisp
+    ecl -norc -shell mobile/compile-native-runtime.lisp
+    # Reuse the static valley only after verifying the hash and unchanged static inputs.
+    sha256sum dist/android/precompiled/valley.bin
+    # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
+    printf 'R51 verified unchanged R50 static valley\n' > dist/android/valley-r51.ok
+    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
+    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R51-preview.xml sbcl --script build-android.lisp
+    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
+
+Both game AOT libraries are rebuilt from R51 source; the current mobile entry,
+UI and portable fallback use the same progression data. Physical phone
+performance and audio remain unverified.
+
+## Historical R50 release notes
+
 
 R50 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
 SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity

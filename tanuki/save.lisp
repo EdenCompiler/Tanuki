@@ -142,6 +142,7 @@ Signals SAVE-ERROR when DATA is not a save this version understands."
   (let* ((fields (cddr data)) (world (migrate-world (game-registry g) (decode-world (getf fields :world)) (second data)))
          (g (dungeon-restore-geometry g world))
          (world (repair-lantern-pigment world))
+         (world (journey-sync (progression-initialize world) (getf fields :solved)))
          (world (skill-restore-old-tree (if (or (dungeon-active-p world) (campaign-atlas-remote-p world)) world (heritage-ensure-sites (game-registry g) world))))
          (world (if (and (not (dungeon-active-p world)) (not (campaign-atlas-remote-p world)) (civic-growth-p world)) (life-initialize world) world))
          (time (float (getf fields :time 0.0) 1.0))

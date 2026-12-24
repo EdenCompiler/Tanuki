@@ -69,6 +69,7 @@
              collect (let ((id id))
                        (make-menu-row :label (gear-recipe-name id)
                          :value (cond ((and (eq (second r) :equipment) (gear-owned-p w id)) "Owned")
+                                      ((gear-blueprint-block w id) "Discovery locked")
                                       ((< (gear-rank w) (third r)) (format nil "Rank ~D" (third r)))
                                       ((gear-recipe-block w r) "Missing") ((eq (second r) :component) (format nil "x~D" (material-count w id))) (t "Ready"))
                          :hint (gear-stock-detail w r) :action (lambda (g) (gear-craft-action g id))))))

@@ -26,9 +26,9 @@
 (defun magic-damage-cap (w) (+ (sixth (magic-active-rank-data w)) (if (progression-active-p w) (min 2 (gear-bonus w :spell)) 0)))
 (defun magic-heal-cap (w) (seventh (magic-active-rank-data w)))
 (defun magic-windup (w) (max .20f0 (- (* (eighth (magic-active-rank-data w)) (if (and (skill-tree-p w) (eq (mastery-discipline w) :storm)) (- 1.0 (* .04 (mastery-rank w :storm))) 1.0)) (+ (gear-bonus w :windup) (* .025f0 (progression-attribute w :focus))))))
-(defun magic-recovery (w) (max .28f0 (- (ninth (magic-active-rank-data w)) (+ (gear-bonus w :recovery) (* .035f0 (progression-attribute w :focus))))))
+(defun magic-recovery (w) (max .28f0 (- (ninth (magic-active-rank-data w)) (+ (gear-bonus w :recovery) (* .035f0 (progression-attribute w :focus)) (journey-calling-bonus w :recovery)))))
 (defun magic-combat-regen (w) (tenth (magic-rank-data w)))
-(defun magic-reach (w) (+ (nth 10 (magic-active-rank-data w)) (gear-bonus w :reach)))
+(defun magic-reach (w) (+ (nth 10 (magic-active-rank-data w)) (gear-bonus w :reach) (* .65f0 (progression-attribute w :reach)) (journey-calling-bonus w :reach)))
 
 (defparameter +magic-locked-verbs+
   '((:borrow-field . 1) (:send-field . 1) (:manifest-field . 3) (:launch-field . 2) (:feed-field . 2) (:ink-field . 3) (:turn-field . 2) (:move-field . 2) (:release-field . 1) (:field-state . 1) (:nearest-field . 1) (:lay . 2) (:throw . 2) (:fire . 2) (:water . 2) (:cold . 4) (:charge . 4) (:burst . 2) (:mend . 2) (:bloom . 2)
@@ -189,8 +189,8 @@
   (if (magic-balanced-p w)
       (if combat
           (if (< (- (world-clock w) (world-flag w :glyph-spent-at -100.0)) 1.5)
-              0.0 (+ (magic-combat-regen w) (min .08 (gear-bonus w :regen))))
-          (+ .40 (min .18 (gear-bonus w :regen))))
+              0.0 (+ (magic-combat-regen w) (min .08 (gear-bonus w :regen)) (* .008f0 (progression-attribute w :flow))))
+          (+ .40 (min .18 (gear-bonus w :regen)) (* .025f0 (progression-attribute w :flow)) (journey-calling-bonus w :regen)))
       (+ *ink-regen* (gear-bonus w :regen))))
 
 

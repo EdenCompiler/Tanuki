@@ -2,7 +2,11 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R50 — The Hidden Archives
+## R51 — The Wanderer's Record
+
+Seven Journey ranks connect the restored world, campaign decisions, dungeon discoveries and named encounters with permanent build points and crafting experience. Four milestone-based Callings, six attributes, four discovery-gated equipment recipes and eight additional field research notes give players distinct paths through the campaign. [Read the progression guide](docs/R51-THE-WANDERERS-RECORD.md).
+
+### R50 — The Hidden Archives
 
 Ten expanded dungeons contain 34 new rooms, 22 real magical marks, 12 ordered floor-plate interactions, alternative combat challenges, physical return passages, and distinct local stories and architecture. The original treasure routes remain intact. [Read the dungeon expansion guide](docs/R50-THE-HIDDEN-ARCHIVES.md).
 

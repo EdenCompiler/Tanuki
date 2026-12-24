@@ -35,9 +35,9 @@
          (gear-charm (getf outfit :gear-charm :no-charm))
          (gear-wrap (getf outfit :gear-wrap :no-wrap))
          (portable-loom (getf outfit :portable-loom nil))
-         (brush-color (case gear-brush (:reed-brush (rgb .43 .78 .39)) (:ember-quill (rgb .95 .33 .16)) (:storm-brush (rgb .48 .82 1.0)) (:fieldwright-brush (rgb .22 .78 .69)) (:ash-script-brush (rgb .95 .47 .18)) (:ward-scribe-brush (rgb .62 .75 .38)) (:lunar-compass-brush (rgb .71 .75 1f0)) (t (rgb .5 .32 .21))))
-         (charm-color (case gear-charm (:jade-charm (rgb .3 .85 .5)) (:moon-bell (rgb 1 .80 .3)) (:glass-talisman (rgb .48 .85 1.0)) (:ember-braid (rgb .98 .42 .22)) (:wardkeeper-seal (rgb .82 .73 .37)) (:moonstone-pendant (rgb .77 .86 1f0)) (t (rgb .65 .6 .52))))
-         (wrap-color (case gear-wrap (:wanderer-sash (rgb .78 .24 .30)) (:warden-wrap (rgb .26 .62 .44)) (:inkweaver-mantle (rgb .43 .34 .83)) (:duelist-robe (rgb .74 .23 .19)) (:warded-robe (rgb .24 .44 .35)) (:archivist-robe (rgb .31 .32 .72)) (t (rgb .4 .35 .3))))
+         (brush-color (case gear-brush (:reed-brush (rgb .43 .78 .39)) (:ember-quill (rgb .95 .33 .16)) (:storm-brush (rgb .48 .82 1.0)) (:witness-brush (rgb .84 .67 .29)) (:fieldwright-brush (rgb .22 .78 .69)) (:ash-script-brush (rgb .95 .47 .18)) (:ward-scribe-brush (rgb .62 .75 .38)) (:lunar-compass-brush (rgb .71 .75 1f0)) (t (rgb .5 .32 .21))))
+         (charm-color (case gear-charm (:jade-charm (rgb .3 .85 .5)) (:moon-bell (rgb 1 .80 .3)) (:glass-talisman (rgb .48 .85 1.0)) (:ember-braid (rgb .98 .42 .22)) (:wardkeeper-seal (rgb .82 .73 .37)) (:refuge-loom-charm (rgb .38 .81 .62)) (:archive-clasp (rgb .69 .48 .83)) (:moonstone-pendant (rgb .77 .86 1f0)) (t (rgb .65 .6 .52))))
+         (wrap-color (case gear-wrap (:wanderer-sash (rgb .78 .24 .30)) (:warden-wrap (rgb .26 .62 .44)) (:inkweaver-mantle (rgb .43 .34 .83)) (:echo-duelist-wrap (rgb .63 .24 .48)) (:duelist-robe (rgb .74 .23 .19)) (:warded-robe (rgb .24 .44 .35)) (:archivist-robe (rgb .31 .32 .72)) (t (rgb .4 .35 .3))))
          (bob (tpose-bob pose)) (lunge (tpose-lunge pose)) (pitch (tpose-pitch pose)) (roll (tpose-roll pose))
          (twist (tpose-twist pose)) (sq (tpose-squash pose)) (inv (/ 1.0 (sqrt (tpose-squash pose))))
          (spin (tpose-spin pose)) (curl (tpose-curl pose)) (bl (tpose-belly pose))
@@ -108,19 +108,19 @@
   (part gear-brush-band :parent brush-j :mesh :cylinder :at (0 .28 0) :scale (.040 .08 .040) :surface :gold :color +gold+ :when (not (eq gear-brush :starter-brush)))
   (part gear-brush-tip :parent brush-j :mesh :drop :at (0 .47 0) :scale (.070 .16 .055) :color brush-color :emissive .48 :when (not (eq gear-brush :starter-brush)))
   (part gear-brush-lens :parent brush-j :mesh :torus :at (0 .40 0) :rot (0 0 .45)
-        :scale (.083 .019 .083) :surface :gold :color +gold+ :when (member gear-brush '(:fieldwright-brush :lunar-compass-brush)))
+        :scale (.083 .019 .083) :surface :gold :color +gold+ :when (member gear-brush '(:witness-brush :fieldwright-brush :lunar-compass-brush)))
   (part gear-brush-knot :parent brush-j :mesh :torus :at (0 .14 0) :scale (.049 .026 .049)
         :surface :cloth :color brush-color :when (member gear-brush '(:ash-script-brush :ward-scribe-brush)))
   (part gear-charm-cord :parent torso :mesh :capsule-6.5 :at (-.11 -.01 .37) :scale (.012 .085 .012) :color +vermilion+ :when (not (eq gear-charm :no-charm)))
   (part gear-charm-jewel :parent torso :mesh :egg :at (-.11 -.10 .39) :scale (.07 .08 .036) :color charm-color :surface :gold :emissive .32 :when (not (eq gear-charm :no-charm)))
   (part gear-charm-seal :parent torso :mesh :torus :at (-.11 -.10 .43) :rot (1.5708 0 0)
         :scale (.085 .018 .085) :surface :gold :color +gold+
-        :when (member gear-charm '(:wardkeeper-seal :moonstone-pendant)))
+        :when (member gear-charm '(:archive-clasp :refuge-loom-charm :wardkeeper-seal :moonstone-pendant)))
   ;; Short traveling robes are draped along the quadruped's back and follow
   ;; the body joint, not the ground or camera. The old waist pouch is retained.
   (part gear-robe :parent body-j :mesh :npc-cape :at (0 .04 .43) :rot (1.5708 0 0)
         :scale (1.34 1.65 1.0) :surface :cloth :color wrap-color
-        :when (member gear-wrap '(:duelist-robe :warded-robe :archivist-robe)))
+        :when (member gear-wrap '(:echo-duelist-wrap :duelist-robe :warded-robe :archivist-robe)))
   (part gear-wrap-pouch :parent hips :mesh :egg :at (-.30 .02 -.14) :scale (.12 .13 .17) :surface :cloth :color wrap-color :when (not (eq gear-wrap :no-wrap)))
   (part gear-wrap-fastener :parent hips :mesh :sphere :at (-.40 .05 -.12) :scale (.04 .035 .04) :surface :gold :color +gold+ :when (not (eq gear-wrap :no-wrap)))
 

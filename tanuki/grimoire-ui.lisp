@@ -18,7 +18,7 @@
                               :return-tab (game-tab g) :opened-at (game-time g) :turned-at -1.0 :leaf-page 0 :name ""))))
 (defun grimoire-editable-p (g)
   (or (not (grimoire-screen-p g))
-      (member (getf (game-scene g) :return) '(:explore :draw :story))
+      (member (getf (game-scene g) :return) '(:explore :draw :story :journal))
       (and (eq (getf (game-scene g) :return) :menu)
            (eq (getf (getf (game-scene g) :return-scene) :base) :pause)
            (not (member (getf (getf (game-scene g) :return-scene) :screen) '(:trial-results :duel-done :demo-complete :witness-complete))))))
