@@ -39,8 +39,9 @@ typedef struct {
     int mobile_forward_locs[48],mobile_display_locs[7],mobile_paint_location,mobile_terrain_locs[48],mobile_terrain_display[7],mobile_terrain_paint,opaque_locs[48],outline_locs[48],opaque_display[7],outline_display[7];bool mobile_fast_active,mobile_sky_deferred;
     int terrain_lattice_location;bool authored_mobile,display_fused,display_ready,display_allowed;char gpu_name[48];
     int fused_scene_locs[7],fused_terrain_locs[7],fused_sky_locs[7];
-    uint32_t timer_queries[4];bool timer_pending[4],timer_active;unsigned timer_lane;
-    float gpu_time_ms;bool gpu_timing;
+    uint32_t timer_queries[4][4];uint8_t timer_pending[4];bool timer_active,timer_sample,timer_invalid[4];
+    unsigned timer_lane,timer_phase,timer_frame,timer_serial[4],gpu_serial;uint8_t timer_used,timer_variant[4],gpu_variant;
+    float gpu_time_ms,gpu_phase_ms[4];bool gpu_timing;int thermal_status;float thermal_headroom;unsigned mobile_pressure,mobile_shader_mode;bool mobile_shader_probe_done;
     unsigned transient_discards;
     int scene_general_locations[48],scene_terrain_locations[48];bool scene_shadow_active;
     uint32_t ui_program, sky_program, scene_vbo, ui_vbo, font_texture;
@@ -181,6 +182,7 @@ void renderer_dynamic(Renderer *r, const Mesh *mesh, bool water);
 void renderer_effects(Renderer *r, const Mesh *mesh);
 /* Unlit ground pigment: alpha composited, never shaded as a magic effect. */
 void renderer_ground_shadow(Renderer *r,const Mesh *mesh);
+void renderer_ground_shadow_static(Renderer *r,const GpuMesh *mesh);
 /* Request the silhouette pass even in the economical profile. */
 void renderer_illustrated(Renderer *r,const Mesh *mesh);
 void renderer_character_ink(Renderer *r,const Mesh *mesh,bool hero);

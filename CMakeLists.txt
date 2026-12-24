@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(TanukiLeafNative VERSION 0.111.0 LANGUAGES C)
+project(TanukiLeafNative VERSION 0.112.0 LANGUAGES C)
 include(assets/prepare.cmake)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.111 R38 streamed chunks and visible geometry budget)
+# Tanuki and the Quoted Moon — Leaf native C port (0.112 R38 sustained mobile performance)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.

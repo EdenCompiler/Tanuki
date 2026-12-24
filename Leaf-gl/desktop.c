@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
     if(mobile_bench){
         app_start(a,STORY,TANUKI,seed);a->mobile=true;a->low_end=true;a->settings.graphics=1;a->settings.meter=true;
         const char *tier=getenv("TANUKI_BENCH_RESOLUTION_TIER");if(tier)a->renderer.mobile_resolution_tier=(unsigned)atoi(tier);
-        bool traverse=getenv("TANUKI_BENCH_CHUNK_WALK")!=NULL;
+        bool traverse=getenv("TANUKI_BENCH_CHUNK_WALK")!=NULL;const char *pressure=getenv("TANUKI_BENCH_PRESSURE");if(pressure)a->renderer.mobile_pressure=(unsigned)atoi(pressure);
         Vec3 start_pos=a->game.hero.body.pos;
         typedef void (*Finish)(void);Finish finish=NULL;void *fn=SDL_GL_GetProcAddress("glFinish");memcpy(&finish,&fn,sizeof finish);
         double start=0,total_render=0,total_gpu=0,build_ms=0,submit_ms=0,hud_ms=0;uint64_t timer_freq=SDL_GetPerformanceFrequency();
@@ -280,6 +280,7 @@ int main(int argc, char **argv) {
         printf("GPU paths: scene uploads %u/%zu bytes; static indexed %zu/%zu; rigid %zu instances/%zu vertices; supported %d\n",a->renderer.scene_uploads,a->renderer.scene_upload_bytes,a->renderer.static_unique_count,a->renderer.static_vertex_count,a->renderer.rigid_instances,a->renderer.rigid_vertices,a->renderer.instancing_supported);
         printf("CPU frame phases: build %.2f, submit %.2f, HUD %.2f ms\n",build_ms/frames,submit_ms/frames,hud_ms/frames);
         printf("GPU timer %.2f ms (available=%d); transient depth discards %u; fused display %d\n",a->renderer.gpu_time_ms,a->renderer.gpu_timing,a->renderer.transient_discards,a->renderer.display_ready);
+        printf("GPU sample phases: shadow %.2f solid %.2f fx %.2f ui %.2f; pressure %u; shader %s\n",a->renderer.gpu_phase_ms[0],a->renderer.gpu_phase_ms[1],a->renderer.gpu_phase_ms[2],a->renderer.gpu_phase_ms[3],a->renderer.mobile_pressure,a->renderer.mobile_fast_active?"eco":"canonical");
         printf("Shadow cache: %u reuses, final frame %d shadow tris\n",a->renderer.shadow_reuses,a->renderer.shadow_triangles);
         printf("LOD reduction: %zu triangles avoided; world scenery %u/%u triangles, %u distant chunks culled; chunks %u flora/%u terrain\n",a->renderer.lod_triangles_saved,a->renderer.scenery_triangles,a->renderer.scenery_budget,a->renderer.scenery_culled,a->loaded_flora_chunks,a->active_terrain_chunks);
         (void)start;if(capture)renderer_capture(&a->renderer,capture);

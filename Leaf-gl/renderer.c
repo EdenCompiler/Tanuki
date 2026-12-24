@@ -1,10 +1,10 @@
+#include "../Leaf/mobile_budget.h"
 #include "renderer.h"
 #include "../Leaf/mesh_pack.h"
 #include "../Leaf/surface.h"
 #include "../Leaf/shader.h"
 #include "font-data.h"
 #include "png.h"
-#include "mobile-forward.glsl.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1083,7 +1083,7 @@ static GLuint mobile_paint_create(void){
     }
     GLuint tex=0;glGenTextures(1,&tex);
     if(tex){glBindTexture(GL_TEXTURE_2D,tex);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,N,N,0,GL_RGBA,GL_UNSIGNED_BYTE,texels);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,0x2701 /* GL_LINEAR_MIPMAP_NEAREST */);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);glGenerateMipmap(GL_TEXTURE_2D);}
     free(texels);return tex;
 }
@@ -1165,6 +1165,71 @@ static GLuint object_specialization(const char *vs,const char *fs,bool outline,b
     if(!outline)v=replace_shader_text(v,"uniform float u_outline;","const float u_outline=0.;");
     GLuint result=program(v,f,false);free(v);free(f);return result;
 }
+/* Exact canonical art equations with bounded paint texture filtering and
+   lower-precision color/normal interpolation on mobile. World coordinates,
+   noise lookup addressing, shadow depth and camera math remain highp.
+   These variants are used only in the low-cost fused source render path. */
+static const char *smooth_lattice_functions=
+    "uniform sampler2D u_mobile_paint;"
+    "mediump float noise(highp vec2 p){return texture2D(u_mobile_paint,p*(1./64.)+.5).g;}"
+    "mediump vec2 brush_gradient(highp vec2 p){return (texture2D(u_mobile_paint,p*(1./64.)+.5).ba-.5)*2.;}"
+    "mediump float brush_fbm(highp vec2 p){return texture2D(u_mobile_paint,p*(1./64.)+.5).r;}";
+static const char *economy_shadow=
+    "float canopy(float ndl){"
+    "if(u_shadow_step<=0.||min(v_shadow.x,v_shadow.y)<.005||max(v_shadow.x,v_shadow.y)>.995||v_shadow.z<0.||v_shadow.z>1.)return 0.;"
+    "highp float z=v_shadow.z-(.0014+.0028*(1.-max(0.,ndl)));"
+    "highp vec2 frac=fract(v_shadow.xy/u_shadow_step-.5),base=-frac;"
+    "mediump float a=shade(base,z),b=shade(base+vec2(1.,1.),z);"
+    "mediump float w=(frac.x+frac.y)*.5;"
+    "mediump float edge=smoothstep(0.,.065,min(min(v_shadow.x,1.-v_shadow.x),min(v_shadow.y,1.-v_shadow.y)));"
+    "return mix(a,b,w)*edge;}";
+static GLuint mobile_economy_specialization(const char *vs,const char *fs,bool terrain,bool instancing){
+    char *f=malloc(strlen(fs)+1),*v=malloc(strlen(vs)+64);
+    if(!f||!v){free(f);free(v);return 0;}strcpy(f,fs);
+    if(instancing&&!terrain)strcpy(v,"#define LEAF_INSTANCES 1\n");else v[0]=0;strcat(v,vs);
+#define REPL(F,A,B) F=replace_shader_text(F,A,B)
+    REPL(f,"uniform float u_terrain;",terrain?"const float u_terrain=1.;":"const float u_terrain=0.;");
+    REPL(f,"uniform float u_water;","const float u_water=0.;");
+    REPL(f,"uniform float u_fx;","const float u_fx=0.;");
+    REPL(f,"uniform float u_quality;","const float u_quality=0.;");
+    REPL(f,"uniform float u_outline;","const float u_outline=0.;");
+    REPL(f,"uniform float u_native_grade;","const float u_native_grade=0.;");
+    REPL(f,"uniform float u_linear_target,u_source_density,u_source_exposure;","const float u_linear_target=1.;uniform float u_source_density,u_source_exposure;");
+    REPL(f,"uniform float u_mapped,u_map_repeat,u_normal_strength;","const float u_mapped=0.;uniform float u_map_repeat,u_normal_strength;");
+    REPL(v,"uniform float u_outline;","const float u_outline=0.;");
+    REPL(v,"uniform float u_time,u_mapped;","uniform float u_time;const float u_mapped=0.;");
+    REPL(v,"varying vec3 v_n;varying vec4 v_c;","varying mediump vec3 v_n;varying mediump vec4 v_c;");
+    REPL(f,"varying vec3 v_n;varying vec4 v_c;","varying mediump vec3 v_n;varying mediump vec4 v_c;");
+    REPL(f,"vec3 n=normalize(v_n);","mediump vec3 n=normalize(v_n);");
+    REPL(f,"vec3 pigment=v_c.rgb;","mediump vec3 pigment=v_c.rgb;");
+    REPL(f,"vec4 material=v_surface;","mediump vec4 material=v_surface;");
+    REPL(f,"vec3 source_illustration(vec3 pigment,float ndl,float sh)","mediump vec3 source_illustration(mediump vec3 pigment,mediump float ndl,mediump float sh)");
+    REPL(f,"vec3 leaf_display_curve(vec3 color){vec3 x=max(vec3(0.),color*2.*u_display_grade.x);","mediump vec3 leaf_display_curve(mediump vec3 color){mediump vec3 x=clamp(color*2.*u_display_grade.x,vec3(0.),vec3(64.));");
+    REPL(f,"vec3 c=pow(clamp((x*(2.51*x+.03))","mediump vec3 c=pow(clamp((x*(2.51*x+.03))");
+    REPL(f,"vec3 col=source_illustration","mediump vec3 col=source_illustration");
+    REPL(f,"vec3 col=base*mix","mediump vec3 col=base*mix");
+    REPL(f,"vec3 terrain_ink(vec3 p,vec3 n,vec4 masks,float dist,float fog)","mediump vec3 terrain_ink(highp vec3 p,mediump vec3 n,mediump vec4 masks,highp float dist,mediump float fog)");
+    REPL(f,"vec3 living=mix","mediump vec3 living=mix");
+    REPL(f,"vec3 meadow=mix","mediump vec3 meadow=mix");
+    REPL(f,"vec3 sand=mix","mediump vec3 sand=mix");
+    REPL(f,"vec3 marsh=mix","mediump vec3 marsh=mix");
+    REPL(f,"vec3 frost=mix","mediump vec3 frost=mix");
+    REPL(f,"vec3 pigment=living;","mediump vec3 pigment=living;");
+    REPL(f,"for(int i=0;i<8;i++){if(i>=u_count)break;","for(int i=0;i<2;i++){if(i>=u_count)break;");
+    /* Avoid evaluating the expensive restoration brush in regions that
+       are outside every restoration zone. Exact values within the zone. */
+    REPL(f,"float brush=noise(p*.30);if(u_quality>.5)brush=.66*brush+.34*noise(p*.61+12.);float ragged=(brush-.5)*7.;float amount=0.;","float ragged=0.;bool loaded=false;float amount=0.;");
+    REPL(f,"float edge=1.-smoothstep(radius-4.,radius+ragged,length(d));","if(!loaded){ragged=(noise(p*.30)-.5)*7.;loaded=true;}float edge=1.-smoothstep(radius-4.,radius+ragged,length(d));");
+    /* Avoid evaluating the exact midpoint exponential if it is above the
+       fog layer at both ends: geometric mean equals midpoint density. */
+    REPL(f,"float avg=(source_height(u_eye.y)+4.*source_height((u_eye.y+v_pos.y)*.5)+source_height(v_pos.y))/6.;","float eye=source_height(u_eye.y),ground=source_height(v_pos.y);float mid=min(u_eye.y,v_pos.y)>=u_fog_layer.x?sqrt(eye*ground):source_height((u_eye.y+v_pos.y)*.5);float avg=(eye+4.*mid+ground)/6.;");
+#undef REPL
+    char *q=replace_shader_range(f,"float canopy(float ndl)","float hash(vec2 p)",economy_shadow);
+    if(q){free(f);f=q;}
+    q=replace_shader_range(f,"float noise(vec2 p)","float restored(vec2 p)",smooth_lattice_functions);
+    if(q){free(f);f=q;}
+    GLuint result=program(v,f,false);free(v);free(f);return result;
+}
 bool renderer_init(Renderer *r,GlProc proc) {
     return renderer_init_effect(r,proc,leaf_default_effect_source(),NULL);
 }
@@ -1180,22 +1245,44 @@ static void gpu_timers_init(Renderer *r,GlProc proc,const char *extensions){
     TIMER_LOAD(glGenQueriesEXT);TIMER_LOAD(glDeleteQueriesEXT);TIMER_LOAD(glBeginQueryEXT);TIMER_LOAD(glEndQueryEXT);
     TIMER_LOAD(glGetQueryObjectuivEXT);TIMER_LOAD(glGetQueryObjectui64vEXT);
 #undef TIMER_LOAD
-    glGenQueriesEXT(4,r->timer_queries);r->gpu_timing=r->timer_queries[0]!=0;
+    glGenQueriesEXT(16,&r->timer_queries[0][0]);r->gpu_timing=r->timer_queries[0][0]!=0;
 }
+enum{GPU_SHADOW,GPU_SOLID,GPU_FX,GPU_UI};
 void renderer_gpu_profile_begin(Renderer *r){
     if(!r->gpu_timing)return;
-    GLint disjoint=0;glGetIntegerv(0x8fbb,&disjoint);
+    GLint disjoint=0;glGetIntegerv(0x8fbb,&disjoint);++r->timer_frame;if(disjoint)for(unsigned n=0;n<4;n++)r->timer_invalid[n]=true;
     for(unsigned i=0;i<4;i++)if(r->timer_pending[i]){
-        GLuint available=0;glGetQueryObjectuivEXT(r->timer_queries[i],0x8867,&available);
-        if(available){uint64_t duration=0;glGetQueryObjectui64vEXT(r->timer_queries[i],0x8866,&duration);r->timer_pending[i]=false;
-            if(!disjoint&&duration<UINT64_C(10000000000))r->gpu_time_ms=(float)(duration/1e6);}
+        bool ready=true;for(unsigned j=0;j<4;j++)if(r->timer_pending[i]&(1u<<j)){
+            GLuint available=0;glGetQueryObjectuivEXT(r->timer_queries[i][j],0x8867,&available);if(!available)ready=false;
+        }
+        if(!ready)continue;
+        float phase[4]={0};bool valid=!disjoint&&!r->timer_invalid[i];float sum=0;
+        for(unsigned j=0;j<4;j++)if(r->timer_pending[i]&(1u<<j)){
+            uint64_t duration=0;glGetQueryObjectui64vEXT(r->timer_queries[i][j],0x8866,&duration);
+            if(duration>=UINT64_C(10000000000))valid=false;else phase[j]=(float)(duration/1e6);sum+=phase[j];
+        }
+        if(valid&&r->timer_serial[i]>r->gpu_serial){memcpy(r->gpu_phase_ms,phase,sizeof phase);r->gpu_time_ms=sum;r->gpu_serial=r->timer_serial[i];r->gpu_variant=r->timer_variant[i];}
+        r->timer_pending[i]=0;
     }
+
+    r->timer_sample=false;r->timer_used=0;
+    /* Sample every fourth frame, never block waiting on the GPU. */
+    if(r->timer_frame%4!=1)return;
     for(unsigned n=0;n<4;n++){unsigned i=(r->timer_lane+n+1)%4;if(!r->timer_pending[i]){
-        r->timer_lane=i;glBeginQueryEXT(0x88bf,r->timer_queries[i]);r->timer_active=true;break;}}
+        r->timer_lane=i;r->timer_serial[i]=r->timer_frame;r->timer_invalid[i]=false;r->timer_sample=true;break;}}
+}
+static void gpu_phase_begin(Renderer *r,unsigned phase){
+    if(!r->timer_sample||r->timer_active||(r->timer_used&(1u<<phase)))return;
+    glBeginQueryEXT(0x88bf,r->timer_queries[r->timer_lane][phase]);r->timer_active=true;r->timer_phase=phase;r->timer_used|=(uint8_t)(1u<<phase);
+}
+static void gpu_phase_end(Renderer *r){
+    if(r->timer_active){glEndQueryEXT(0x88bf);r->timer_active=false;}
 }
 void renderer_gpu_profile_end(Renderer *r){
-    if(r->timer_active){glEndQueryEXT(0x88bf);r->timer_pending[r->timer_lane]=true;r->timer_active=false;}
+    gpu_phase_end(r);if(r->timer_sample){r->timer_pending[r->timer_lane]=r->timer_used;r->timer_variant[r->timer_lane]=(uint8_t)r->mobile_fast_active;}
+    r->timer_sample=false;
 }
+
 bool renderer_init_pipeline_profile(Renderer *r,GlProc proc,LeafShaderSources sources,LeafShader *diagnostic,bool authored_mobile) {
     LeafShader local,*compiled=diagnostic?diagnostic:&local;
     LeafShader effect,surface,vertex;
@@ -1206,7 +1293,7 @@ bool renderer_init_pipeline_profile(Renderer *r,GlProc proc,LeafShaderSources so
     if(!leaf_shader_compile(sources.vertex?sources.vertex:"vertex { offset=vec3(0,0,0); }",&vertex)||vertex.stage!=LEAF_SHADER_VERTEX){
         *compiled=vertex;if(!compiled->error[0])snprintf(compiled->error,sizeof compiled->error,"Expected vertex stage");return false;}
     *compiled=effect;
-    memset(r, 0, sizeof *r);r->authored_mobile=authored_mobile;
+    memset(r, 0, sizeof *r);r->authored_mobile=authored_mobile;r->thermal_status=-1;r->thermal_headroom=-1;
 #define LOAD(R, N, A)                                                                              \
     do {                                                                                           \
         void *p = proc("gl" #N);                                                                   \
@@ -1287,31 +1374,16 @@ bool renderer_init_pipeline_profile(Renderer *r,GlProc proc,LeafShaderSources so
         if(r->opaque_program){scene_locations_read(r->opaque_program,r->opaque_locs);display_locs(r->opaque_program,r->opaque_display);}
         if(r->outline_program){scene_locations_read(r->outline_program,r->outline_locs);display_locs(r->outline_program,r->outline_display);}
     }
-    if(authored_mobile&&getenv("LEAF_FAST_TERRAIN")&&r->scene_program){
-        char *fast_v=shader_insert(mobile_forward_vs,"void main",vertex.glsl,"");
-        char *fast_f=fused_shader(mobile_forward_fs);
+    if(authored_mobile&&r->scene_program&&!getenv("LEAF_CANONICAL_FORWARD")&&(strstr(r->gpu_name,"Mali")||getenv("LEAF_ECO_SHADER"))){
         r->mobile_paint_texture=mobile_paint_create();
-        if(fast_v&&fast_f&&r->mobile_paint_texture){
-            const char *define="#define LEAF_INSTANCES 1\n";char *with=NULL;
-            const char *vert_fast=fast_v;
-            if(r->instancing_supported){with=malloc(strlen(define)+strlen(fast_v)+1);if(with){strcpy(with,define);strcat(with,fast_v);vert_fast=with;}}
-            r->mobile_forward_program=program(vert_fast,fast_f,false);
-            const char *td="#define LEAF_TERRAIN 1\n";
-            char *tf=malloc(strlen(td)+strlen(fast_f)+1);
-            if(tf){strcpy(tf,td);strcat(tf,fast_f);r->mobile_terrain_program=program(vert_fast,tf,false);free(tf);}
-            free(with);
+        if(r->mobile_paint_texture){
+            r->mobile_forward_program=mobile_economy_specialization(vert,fragment,false,r->instancing_supported);
+            r->mobile_terrain_program=mobile_economy_specialization(vert,fragment,true,false);
         }
-        free(fast_v);free(fast_f);
-        if(r->mobile_forward_program){
-            scene_locations_read(r->mobile_forward_program,r->mobile_forward_locs);
-            display_locs(r->mobile_forward_program,r->mobile_display_locs);
-            r->mobile_paint_location=glGetUniformLocation(r->mobile_forward_program,"u_mobile_paint");
-        }
-        if(r->mobile_terrain_program){
-            scene_locations_read(r->mobile_terrain_program,r->mobile_terrain_locs);
-            display_locs(r->mobile_terrain_program,r->mobile_terrain_display);
-            r->mobile_terrain_paint=glGetUniformLocation(r->mobile_terrain_program,"u_mobile_paint");
-        }
+        if(r->mobile_forward_program){scene_locations_read(r->mobile_forward_program,r->mobile_forward_locs);
+            display_locs(r->mobile_forward_program,r->mobile_display_locs);r->mobile_paint_location=glGetUniformLocation(r->mobile_forward_program,"u_mobile_paint");}
+        if(r->mobile_terrain_program){scene_locations_read(r->mobile_terrain_program,r->mobile_terrain_locs);
+            display_locs(r->mobile_terrain_program,r->mobile_terrain_display);r->mobile_terrain_paint=glGetUniformLocation(r->mobile_terrain_program,"u_mobile_paint");}
     }
     free(fragment);free(vert);
     r->ui_program = program(ui_vs, ui_fs, true);
@@ -1438,7 +1510,7 @@ bool renderer_init_pipeline_profile(Renderer *r,GlProc proc,LeafShaderSources so
     return true;
 }
 void renderer_destroy(Renderer *r) {
-    if(r->gpu_timing&&glDeleteQueriesEXT)glDeleteQueriesEXT(4,r->timer_queries);
+    if(r->gpu_timing&&glDeleteQueriesEXT)glDeleteQueriesEXT(16,&r->timer_queries[0][0]);
     glDeleteBuffers(1, &r->scene_vbo);
     glDeleteBuffers(3,r->stream_vbos);
     if(r->instance_vbos[0])glDeleteBuffers(3,r->instance_vbos);
@@ -1557,7 +1629,7 @@ void renderer_begin(Renderer *r, int w, int h, Vec3 eye, Vec3 focus, Color fog, 
         mat_mul(mat_perspective(fov, aspect, .12f, 800), mat_look_at(eye, vadd(eye, r->forward)));
     r->command_count = r->stream_count = 0;r->instance_count=0;r->rigid_instances=0;r->rigid_vertices=0;
     for(size_t i=0;i<r->rigid_count;i++)r->rigid_cache[i].count=r->rigid_cache[i].lod_count=0;
-    r->lod_triangles_saved=0;r->scenery_triangles=r->scenery_culled=0;r->scenery_budget=r->mobile_graphics_profile==0?28000:45000;
+    r->lod_triangles_saved=0;r->scenery_triangles=r->scenery_culled=0;r->scenery_budget=leaf_mobile_scenery_budget(r->mobile_graphics_profile==0,r->mobile_pressure);
     r->frame_active = true;
     bool economical_shadow=r->low_end&&r->low_shadow&&light>.25f&&shadow_profile(r,r->mobile_direct?256:LOW_SHADOW_SIZE);
     if(!r->low_end)shadow_profile(r,SHADOW_SIZE);
@@ -1898,7 +1970,7 @@ static void scene_draw_mode(Renderer *r, LeafDraw cmd,int mode) {
     bool ink=!terrain&&!water&&!blend&&(!r->low_end||(cmd.flags&DRAW_ILLUSTRATED));
     if(mode==2&&!ink)return;
     GLuint selected=mode==2&&!mapped&&r->outline_program?r->outline_program:
-        r->mobile_fast_active&&mode==1&&!blend&&!mapped&&(terrain||getenv("LEAF_FAST_OBJECT"))?(terrain?r->mobile_terrain_program:r->mobile_forward_program):
+        r->mobile_fast_active&&mode==1&&!blend&&!mapped?(terrain?r->mobile_terrain_program:r->mobile_forward_program):
         mode==1&&!mapped&&!terrain&&r->opaque_program?r->opaque_program:
         terrain&&r->terrain_program?r->terrain_program:r->scene_program;
     if(r->scene_active_program!=selected)scene_bind_common(r,selected,r->scene_shadow_active);
@@ -2051,7 +2123,7 @@ static bool rigid_submit(Renderer *r,const Mesh *source,Transform transform,Colo
     Vec3 local_center=vmul(vadd(cache->gpu.maximum,cache->gpu.minimum),.5f);
     float depth=vdot(vsub(transform.translation,r->eye),r->forward)-scale*(vlen(half)+vlen(local_center));
     float error=1.732051f*cache->lod_cell*scale*r->height/(2.f*fmaxf(.01f,r->ray_half_height)*fmaxf(.1f,depth));
-    if(cache->lod.id&&r->mobile_graphics_profile<=1&&!getenv("LEAF_NO_LOD")&&error<=4.5f){
+    if(cache->lod.id&&r->mobile_graphics_profile<=1&&!getenv("LEAF_NO_LOD")&&error<=4.5f+(float)r->mobile_pressure*.65f){
         LeafRigidInstance *p=frame_grow(cache->pending_lod,&cache->lod_capacity,cache->lod_count+1,sizeof *p,8192);
         if(p){cache->pending_lod=p;p[cache->lod_count++]=(LeafRigidInstance){transform_matrix(transform),tint};
             r->lod_triangles_saved+=(cache->gpu.count-cache->lod.count)/3;return true;}
@@ -2189,6 +2261,7 @@ void renderer_character_ink(Renderer *r,const Mesh *m,bool hero){
 void renderer_effects(Renderer *r, const Mesh *m) {
     queue_stream(r, m, DRAW_EFFECT);
 }
+void renderer_ground_shadow_static(Renderer *r,const GpuMesh *m){queue_static(r,m,DRAW_EFFECT|DRAW_CONTACT);}
 void renderer_ground_shadow(Renderer *r,const Mesh *m) {
     queue_stream(r,m,DRAW_EFFECT|DRAW_CONTACT);
 }
@@ -2219,7 +2292,7 @@ static bool shadow_need_update(Renderer *r){
     for(size_t i=0;i<r->command_count;i++){LeafDraw *c=&r->commands[i];if(mobile_shadow_caster(c)){
         sig=(sig^c->static_revision)*UINT64_C(1099511628211);sig=(sig^(c->flags&~DRAW_SHADOW_ONLY))*UINT64_C(1099511628211);
     }}
-    bool same=r->shadow_cache_valid&&r->shadow_signature==sig&&r->shadow_cache_age<60;
+    bool same=r->shadow_cache_valid&&r->shadow_signature==sig&&r->shadow_cache_age<(r->mobile_pressure?120:60);
     /* Reuse the actual prior light-space matrix with its texture; update
        when a two-texel shift or significant light rotation is visible. */
     if(same)for(unsigned i=0;i<16;i++){
@@ -2249,7 +2322,7 @@ static void draw_shadow_pass(Renderer *r) {
     glDisableVertexAttribArray(5);
     glDisableVertexAttribArray(6);
     glDisableVertexAttribArray(7);
-    int budget=r->low_end?(r->mobile_direct?50000:LOW_SHADOW_TRIANGLE_BUDGET):2147483647;
+    int budget=r->low_end?(r->mobile_direct?(r->mobile_pressure>=1?30000:50000):LOW_SHADOW_TRIANGLE_BUDGET):2147483647;
     int passes=r->low_end?4:1;
     for(int pass=0;pass<passes;pass++)for(size_t i=0;i<r->command_count;i++){
         LeafDraw cmd=r->commands[i];
@@ -2421,18 +2494,18 @@ static void scene_flush(Renderer *r, bool quality) {
         r->scene_upload_bytes+=r->stream_count*(use_compact?sizeof(CompactVertex):sizeof(Vertex));r->scene_uploads++;
     }
     bool shadows = quality && r->shadow_fbo && r->light > .25f && (!r->low_end||r->low_shadow);
-    if (shadows&&shadow_need_update(r))
-        draw_shadow_pass(r);
+    if (shadows&&shadow_need_update(r)){gpu_phase_begin(r,GPU_SHADOW);draw_shadow_pass(r);gpu_phase_end(r);}
     r->display_fused=quality&&r->mobile_direct&&r->mobile_graphics_profile<=1&&r->display_allowed&&r->display_ready&&r->source_atmosphere;
-    r->mobile_fast_active=r->display_fused&&r->mobile_forward_program&&r->mobile_terrain_program&&getenv("LEAF_FAST_TERRAIN");
+
     bool graded=quality&&!r->display_fused&&(!r->low_end||r->low_aa||r->low_illustration_grade)&&post_prepare(r);
     r->low_aa_active=graded&&r->low_end;
     r->linear_scene_active=r->source_atmosphere&&(graded||r->display_fused)&&r->grade.exposure>0&&(!r->low_end||r->low_illustration_grade);
+    r->mobile_fast_active=r->display_fused&&r->linear_scene_active&&r->low_end&&r->mobile_forward_program&&r->mobile_terrain_program&&(r->mobile_shader_mode||getenv("LEAF_ECO_SHADER"));
     if(graded&&r->mobile_direct){
         r->mobile_width=r->post_width;r->mobile_height=r->post_height;
         r->mobile_scaled=r->post_width!=r->width||r->post_height!=r->height;
     }else r->mobile_scaled=quality&&mobile_target(r);
-    scene_begin(r,shadows);
+    gpu_phase_begin(r,GPU_SOLID);scene_begin(r,shadows);
     /* Render depth-writing objects before translucent water and spell effects. */
     if(r->mobile_direct){
         for(unsigned phase=0;phase<3;phase++)for(size_t i=0;i<r->command_count;i++){
@@ -2442,13 +2515,15 @@ static void scene_flush(Renderer *r, bool quality) {
         }
         if(!getenv("LEAF_LEGACY_INK"))for(size_t i=0;i<r->command_count;i++)scene_draw_mode(r,r->commands[i],2);
         if(r->mobile_sky_deferred){draw_scene_sky(r,true);r->scene_active_program=0;}
+        gpu_phase_end(r);gpu_phase_begin(r,GPU_FX);
         for(size_t i=0;i<r->command_count;i++)if(r->commands[i].flags&(DRAW_WATER|DRAW_EFFECT))scene_draw(r,r->commands[i]);
     }else for(int blend=0;blend<2;blend++)for(size_t i=0;i<r->command_count;i++)
         if(!!(r->commands[i].flags&(DRAW_WATER|DRAW_EFFECT))==blend)scene_draw(r,r->commands[i]);
     if(graded||r->mobile_scaled)discard_transient_depth(r);
     if(graded)post_resolve(r);
     if(r->mobile_scaled&&!graded)mobile_resolve(r);
-    r->low_aa_active=false;r->linear_scene_active=false;r->display_fused=false;r->mobile_fast_active=false;
+    gpu_phase_end(r);
+    r->low_aa_active=false;r->linear_scene_active=false;r->display_fused=false;
 }
 void renderer_ui_begin(Renderer *r) {
     r->ui_count = 0; r->ui_failed=false;r->ui_run_count=0;r->ui_run_start=0;
@@ -2632,6 +2707,7 @@ static void ui_draw_retained(Renderer *r){
     }
 }
 void renderer_ui_end(Renderer *r) {
+    gpu_phase_begin(r,GPU_UI);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -2640,7 +2716,7 @@ void renderer_ui_end(Renderer *r) {
     glUniform1i(r->ui_font, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,r->font_texture);
-    if(r->mobile_direct){r->ui_upload_bytes=0;if(!r->ui_failed)ui_draw_retained(r);glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);return;}
+    if(r->mobile_direct){r->ui_upload_bytes=0;if(!r->ui_failed)ui_draw_retained(r);glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);gpu_phase_end(r);return;}
     glBindBuffer(GL_ARRAY_BUFFER, r->ui_vbo);
     /* R38: keep identical ordered HUD data resident, orphan changed storage.
        No GPU readback and no glBufferSubData overwrite of in-flight storage. */
@@ -2672,7 +2748,7 @@ void renderer_ui_end(Renderer *r) {
     glDisableVertexAttribArray(7);
     if(!r->ui_failed&&r->ui_count)glDrawArrays(GL_TRIANGLES,0,(int)r->ui_count);
     glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_DEPTH_TEST);gpu_phase_end(r);
 }
 bool renderer_capture(Renderer *r, const char *filename) {
     size_t size = (size_t)r->width * r->height * 4;

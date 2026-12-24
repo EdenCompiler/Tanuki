@@ -5,6 +5,9 @@
 #include <android/log.h>
 #include <android/input.h>
 #include <android/window.h>
+/* API 30+ thermal symbols are resolved dynamically to keep API 26 support. NDK r27 thermal.h is C++-only for enum names. */
+typedef struct AThermalManager AThermalManager;
+#include "../Leaf/mobile_budget.h"
 #include <EGL/egl.h>
 #include <unistd.h>
 #include <time.h>
@@ -32,6 +35,15 @@ typedef struct {
     LeafFixedStep step;
     bool resume_saved;
     unsigned slow_frames,fast_frames;float frame_cost;
+    LeafMobileBudget budget;AThermalManager *thermal;double last_thermal,last_headroom;
+    int thermal_status;float thermal_headroom;
+    void (*thermal_release)(AThermalManager*);
+    int (*thermal_get)(AThermalManager*);
+    float (*thermal_head)(AThermalManager*,int);
+    float probe_values[2][5];unsigned probe_count[2],probe_serial,probe_level,probe_resolution;
+    int probe_thermal;unsigned probe_mode;double probe_since;Vec3 probe_eye,probe_forward;bool probe_valid;
+
+
 } Mobile;
 static double now(void) {
     struct timespec t;
@@ -49,8 +61,57 @@ static void *gl_proc(const char *n) {
     }
     return p;
 }
+static void thermal_open(Mobile *m){
+    m->thermal_status=-1;m->thermal_headroom=-1;
+    AThermalManager *(*acquire)(void)=NULL;
+    void *sym=dlsym(RTLD_DEFAULT,"AThermal_acquireManager");memcpy(&acquire,&sym,sizeof acquire);
+    sym=dlsym(RTLD_DEFAULT,"AThermal_releaseManager");memcpy(&m->thermal_release,&sym,sizeof m->thermal_release);
+    sym=dlsym(RTLD_DEFAULT,"AThermal_getCurrentThermalStatus");memcpy(&m->thermal_get,&sym,sizeof m->thermal_get);
+    sym=dlsym(RTLD_DEFAULT,"AThermal_getThermalHeadroom");memcpy(&m->thermal_head,&sym,sizeof m->thermal_head);
+    if(acquire&&m->thermal_release&&m->thermal_get)m->thermal=acquire();
+    m->last_thermal=m->last_headroom=0;m->probe_valid=false;m->probe_count[0]=m->probe_count[1]=0;leaf_mobile_budget_reset(&m->budget);
+}
+static void thermal_sample(Mobile *m,double t){
+    if(m->thermal&&t-m->last_thermal>=1.0){m->thermal_status=(int)m->thermal_get(m->thermal);m->last_thermal=t;}
+    if(m->thermal&&m->thermal_head&&t-m->last_headroom>=10.0){
+        float h=m->thermal_head(m->thermal,0);m->thermal_headroom=isfinite(h)&&h>0?h:-1;m->last_headroom=t;
+    }
+    m->app->renderer.thermal_status=m->thermal_status;m->app->renderer.thermal_headroom=m->thermal_headroom;
+}
+static float five_median(const float *a){
+    float v[5];memcpy(v,a,sizeof v);for(int i=1;i<5;i++){float q=v[i];int j=i;while(j&&v[j-1]>q){v[j]=v[j-1];j--;}v[j]=q;}return v[2];
+}
+/* Device-specific selection, comparing both shaders only with the same
+   stable camera, settled chunk set, pressure, and resolution. No
+   assumptions from a desktop software renderer are used to pick Mali's
+   sustained rendering path. */
+static void shader_probe(Mobile *m,double t){
+    Renderer *r=&m->app->renderer;
+    if(r->mobile_shader_probe_done||!r->mobile_forward_program||!r->mobile_terrain_program||!r->gpu_timing||m->app->settings.graphics>1)return;
+    bool steady=m->app->screen==PLAY&&m->app->chunk_uploads==0&&m->app->terrain_uploads==0&&
+        vlen(m->app->game.hero.body.velocity)<.2f;
+    bool same=m->probe_valid&&m->probe_level==r->mobile_pressure&&m->probe_resolution==r->mobile_resolution_tier&&m->probe_thermal==m->thermal_status&&
+        vlen(vsub(r->eye,m->probe_eye))<.25f&&vdot(r->forward,m->probe_forward)>.998f;
+    if(!steady||!same){
+        m->probe_valid=steady;m->probe_since=t;m->probe_level=r->mobile_pressure;m->probe_resolution=r->mobile_resolution_tier;m->probe_thermal=m->thermal_status;
+        m->probe_eye=r->eye;m->probe_forward=r->forward;m->probe_count[0]=m->probe_count[1]=0;m->probe_mode=0;r->mobile_shader_mode=0;m->probe_serial=r->gpu_serial;
+        return;
+    }
+    if(t-m->probe_since<.55||r->gpu_serial==m->probe_serial)return;
+    m->probe_serial=r->gpu_serial;
+    unsigned k=m->probe_mode;
+    if(r->gpu_variant!=k||r->gpu_phase_ms[1]<=0||m->probe_count[k]>=5)return;
+    m->probe_values[k][m->probe_count[k]++]=r->gpu_phase_ms[1];
+    if(m->probe_count[k]<5)return;
+    if(k==0){m->probe_mode=1;r->mobile_shader_mode=1;m->probe_since=t;return;}
+    float full=five_median(m->probe_values[0]),eco=five_median(m->probe_values[1]);
+    /* Need a measurable gain to keep the texture-backed variant. */
+    r->mobile_shader_mode=eco<full*.95f?1:0;r->mobile_shader_probe_done=true;
+    LOG("Shader calibration: solid full %.2f ms eco %.2f ms selected %u",full,eco,r->mobile_shader_mode);
+}
 static void close_window(Mobile *m) {
     if (m->ready) {
+        if(m->thermal&&m->thermal_release)m->thermal_release(m->thermal);m->thermal=NULL;
         if (m->audio) {
             mobile_audio_stop(m->audio);
             free(m->audio);
@@ -164,6 +225,7 @@ static bool open_window(Mobile *m) {
     m->audio = calloc(1, sizeof *m->audio);
     if (m->audio && !mobile_audio_start(m->audio))
         LOG("Audio unavailable; continuing silently");
+    thermal_open(m);
     m->ready = true;
     LOG("Native C renderer ready: %dx%d : %s", m->width, m->height,m->app->renderer.gpu_name);
     return true;
@@ -274,7 +336,7 @@ void android_main(struct android_app *os) {
         m.app->frame_sim_ms=(float)((now()-sim_begin)*1000);
         if(elapsed>0){float fps=(float)(1/elapsed);m.app->fps=m.app->present_fps>0?.86f*m.app->present_fps+.14f*fps:fps;m.app->present_fps=m.app->fps;}
         if(m.app->quit){ANativeActivity_finish(os->activity);break;}
-        double render_begin=now();
+        double render_begin=now();thermal_sample(&m,render_begin);
         renderer_gpu_profile_begin(&m.app->renderer);app_render(m.app,m.width,m.height);renderer_gpu_profile_end(&m.app->renderer);
         m.app->frame_render_ms=(float)((now()-render_begin)*1000);
         double swap_begin=now();
@@ -286,6 +348,9 @@ void android_main(struct android_app *os) {
         float cost=m.app->frame_render_ms+m.app->frame_swap_ms+m.app->frame_sim_ms;
         m.frame_cost=m.frame_cost>0?.85f*m.frame_cost+.15f*cost:cost;
         unsigned maximum=m.app->settings.graphics<=1?2:0;
+        int thermal=m.thermal_status;if(m.thermal_headroom>=.9f&&thermal<2)thermal=2;
+        r->mobile_pressure=leaf_mobile_budget_update(&m.budget,(float)elapsed,cost,r->gpu_time_ms,thermal,maximum>0&&m.app->screen==PLAY);
+        shader_probe(&m,now());
         if(r->mobile_resolution_tier>maximum)r->mobile_resolution_tier=maximum;
         if(!maximum){r->mobile_resolution_tier=0;m.slow_frames=m.fast_frames=0;}
         else if(m.frame_cost>46){
@@ -295,6 +360,9 @@ void android_main(struct android_app *os) {
             m.slow_frames=0;
             if(++m.fast_frames>=120){if(r->mobile_resolution_tier>0)r->mobile_resolution_tier--;m.fast_frames=0;}
         }else m.slow_frames=m.fast_frames=0;
+        /* Avoid spending extra power drawing 60/90fps when the user chooses
+           low-end/Performance mode; maintain a 30fps ceiling only if faster. */
+        if(maximum&&m.app->screen==PLAY){double remain=1.0/30.0-(now()-sim_begin);if(remain>.001){struct timespec nap={.tv_sec=0,.tv_nsec=(long)(remain*1e9)};nanosleep(&nap,NULL);}}
     }
     close_window(&m);
 }

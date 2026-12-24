@@ -87,7 +87,8 @@ typedef struct {
     Renderer renderer;
     ModRegistry *mods;
     Mesh scratch, dynamic, water, fx_cloud, fx_shell;
-    GpuMesh flora,flora_near,civic,mobile_lamps,mobile_static_props,mobile_shrine;
+    GpuMesh flora,flora_near,civic,mobile_lamps,mobile_static_props,mobile_shrine,mobile_ground_contact;
+    int contact_x,contact_z;uint32_t contact_revision;bool contact_valid;
     uint64_t mobile_prop_signature;bool mobile_props_valid;float mobile_shrine_y;bool mobile_shrine_valid;
     GpuCluster flora_tiles,flora_near_tiles,civic_tiles;
     uint64_t mobile_lamp_signature;

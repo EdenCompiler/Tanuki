@@ -97,7 +97,7 @@ static void reset_cache(App *a) {
     gpu_cluster_free(&a->flora_tiles);gpu_cluster_free(&a->flora_near_tiles);
     gpu_mesh_free(&a->civic);gpu_cluster_free(&a->civic_tiles);
     gpu_mesh_free(&a->mobile_lamps);a->mobile_lamps_valid=false;
-    gpu_mesh_free(&a->mobile_static_props);a->mobile_props_valid=false;gpu_mesh_free(&a->mobile_shrine);a->mobile_shrine_valid=false;
+    gpu_mesh_free(&a->mobile_static_props);a->mobile_props_valid=false;gpu_mesh_free(&a->mobile_ground_contact);a->contact_valid=false;gpu_mesh_free(&a->mobile_shrine);a->mobile_shrine_valid=false;
     a->civic_x = a->civic_z = 99999;
     a->inside_building = -2;
     a->civic_signature = 0;
@@ -2936,7 +2936,22 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     model_ground_shadow(&a->scratch, &a->terrain, vadd(visual_hero_position(a), V3(.22f, 0, .27f)),
                    player->species == TANUKI ? .55f : .65f,
                    player->species == TANUKI ? .79f : 1.27f, player->yaw, .47f);
-    if(a->low_end&&(r->immediate||(!r->shadow_fbo&&r->mobile_direct))&&!trial_active(g))model_opening_shadows(&a->scratch,&a->terrain,focus,43.f,g->seed);
+    if(a->low_end&&(r->immediate||((!r->shadow_fbo||!r->low_shadow)&&r->mobile_direct))&&!trial_active(g)){
+        if(r->mobile_direct){
+            int cx=(int)floorf(focus.x/24.f),cz=(int)floorf(focus.z/24.f);
+            if(!a->contact_valid||cx!=a->contact_x||cz!=a->contact_z||a->contact_revision!=a->terrain.land_revision){
+                /* Immutable opening contacts only regenerate when a chunk or
+                   land revision changes, not every frame under heat pressure. */
+                Mesh contacts={0};Vec3 center=V3((cx+.5f)*24.f,focus.y,(cz+.5f)*24.f);
+                model_opening_shadows(&contacts,&a->terrain,center,55.f,g->seed);
+                if(!contacts.failed&&gpu_mesh_upload(&a->mobile_ground_contact,&contacts)){
+                    a->contact_x=cx;a->contact_z=cz;a->contact_revision=a->terrain.land_revision;a->contact_valid=true;
+                }else{mesh_append_vertices(&a->scratch,contacts.v,contacts.count);a->contact_valid=false;}
+                mesh_free(&contacts);
+            }
+            if(a->contact_valid)renderer_ground_shadow_static(r,&a->mobile_ground_contact);
+        }else model_opening_shadows(&a->scratch,&a->terrain,focus,43.f,g->seed);
+    }
     if(r->mobile_direct&&r->low_end&&!trial_active(g)){
         Vec3 elder=V3(5,0,3),ume=V3(-8,0,7.5f);
         const PilgrimageStage *stage=g->pilgrimage.enabled?pilgrimage_current(&g->pilgrimage):NULL;
@@ -5512,7 +5527,8 @@ static void hud(App *a) {
                 a->renderer.triangles/1000,a->renderer.draws,a->renderer.scene_upload_bytes/1000000.f,
                 a->renderer.lod_triangles_saved/1000,a->renderer.shadow_triangles?"UPDATE":"CACHE",a->active_flora_chunks,a->loaded_flora_chunks,a->active_terrain_chunks,a->chunk_uploads+a->terrain_uploads);
             rounded(a,220,29,780,23,3,RGBA(.10f,.08f,.14f,.82f));txt(a,229,31,14,b,cream);
-            snprintf(b,sizeof b,"GPU: %.40s | WORLD %uK/%uK | CULL %u",a->renderer.gpu_name,a->renderer.scenery_triangles/1000,a->renderer.scenery_budget/1000,a->renderer.scenery_culled);rounded(a,220,53,780,19,3,RGBA(.10f,.08f,.14f,.75f));txt(a,229,54,12,b,cream);
+            snprintf(b,sizeof b,"GPU: %.29s | WORLD %uK/%uK | CULL %u | P%u %s THERM %d",a->renderer.gpu_name,a->renderer.scenery_triangles/1000,a->renderer.scenery_budget/1000,a->renderer.scenery_culled,a->renderer.mobile_pressure,a->renderer.mobile_fast_active?"ECO":(a->renderer.mobile_shader_probe_done?"FULL":"AUTO"),a->renderer.thermal_status);rounded(a,220,53,780,19,3,RGBA(.10f,.08f,.14f,.75f));txt(a,229,54,12,b,cream);
+            snprintf(b,sizeof b,"GPU PASS ms | SH %.0f | SOLID %.0f | FX %.0f | UI %.0f | TH %.2f",a->renderer.gpu_phase_ms[0],a->renderer.gpu_phase_ms[1],a->renderer.gpu_phase_ms[2],a->renderer.gpu_phase_ms[3],a->renderer.thermal_headroom);rounded(a,220,73,780,19,3,RGBA(.10f,.08f,.14f,.75f));txt(a,229,74,12,b,cream);
         }else{snprintf(b,sizeof b,"%.0f FPS",a->fps);txt(a,1100,70,14,b,cream);}
     }
     renderer_ui_checkpoint(&a->renderer,7);
@@ -6098,7 +6114,7 @@ void app_render(App *a, int width, int height) {
         /* One final composite only. Preserve soft fine ink contours. */
         a->renderer.aa_strength=a->settings.graphics==0?.36f:.65f;
     }
-    a->renderer.low_shadow=!a->cheap_shadows;
+    a->renderer.low_shadow=!a->cheap_shadows&&!(a->mobile&&a->low_end&&a->renderer.mobile_pressure>=3);
     a->renderer.sun_direction=V3(-.4f,.7f,-.5f);
     a->renderer.fog_density = sky.density / .0075f;
     float clouds=sky.weather.kind==WEATHER_RAIN||sky.weather.kind==WEATHER_SNOW?
