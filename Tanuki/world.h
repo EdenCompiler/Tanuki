@@ -398,6 +398,21 @@ typedef struct {
     int sent_food,sent_tools,received_food,received_tools,pending_food,pending_tools;
     uint32_t lost_food,lost_tools,displaced,refugees,resettled,deaths;
 } TownEconomy;
+enum { CONQUEST_SITES=TOWN_COUNT+BORDER_FRONT_COUNT, CONQUEST_WARD_MAX=100, CONQUEST_CLAIM_MAX=100 };
+typedef struct {
+    uint8_t owner, challenger, phase, ward, claim, unrest, cooldown, age;
+    uint8_t attune, restore, support, resistance;
+    uint16_t captures, holds;
+    uint32_t last_turn;
+} FortressState;
+typedef struct {
+    FortressState sites[CONQUEST_SITES];
+    /* owner/challenger are town-index + 1, 0 is unclaimed/neutral. */
+    uint32_t turn, captures, defended, treaties;
+    uint16_t influence[TOWN_COUNT];
+    uint8_t enabled, pledge;
+    float action_ready;
+} ConquestState;
 typedef struct {
     Terrain *terrain;
     Ecology ecology;
@@ -561,6 +576,7 @@ typedef struct {
     /* Stable crew identity survives resident streaming and slot reuse. */
     _Alignas(8) uint32_t source_city_builder_id[TOWN_COUNT],source_road_builder_id[TOWN_COUNT];
     _Alignas(8) SourceMilitaryGuard source_military_guards[TOWN_COUNT][10];
+    _Alignas(8) ConquestState conquest;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

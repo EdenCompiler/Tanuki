@@ -70,7 +70,8 @@ typedef enum {
     WITNESS_CHOICE,
     MOD_SHOP,
     FOLK_DIALOGUE,
-    WARDROBE
+    WARDROBE,
+    FORTRESS_MENU
 } Screen;
 typedef struct {
     GpuMesh gpu,water;
@@ -140,7 +141,7 @@ typedef struct {
     bool training_sequence, training_talk;
     uint8_t launch_story_kind,launch_difficulty;
     uint8_t cho_asks[8];
-    int visiting_front, creative_spawn_group;
+    int visiting_front, visiting_fortress, creative_spawn_group;
     const ModDialogue *mod_dialogue;
     int mod_shop_page;
     int folk_dialogue, folk_line;

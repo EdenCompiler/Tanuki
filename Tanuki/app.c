@@ -23,6 +23,7 @@
 #include "../Leaf/volume_fx.h"
 #include "combat.h"
 #include "military.h"
+#include "conquest.h"
 #include "model_military.h"
 #include "../Leaf/precision.h"
 #include "../Leaf/showcase.h"
@@ -170,6 +171,7 @@ void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
     reset_cache(a);
     a->classic_visual_reference=false;a->legacy_test_controls=false;
     game_init(&a->game, &a->terrain, seed, species, mode);
+    if(mode==STORY||mode==SANDBOX)conquest_enable(&a->game);
     if(mode==STORY)game_set_adventure_difficulty(&a->game,difficulty);
     railway_generate(&a->railway, &a->terrain);
     if (mode == STORY || mode == SANDBOX)
@@ -237,6 +239,7 @@ static bool restore_side_session(App *a) {
     a->side = NULL;
     free(saved);
     reset_cache(a);
+    if(a->game.mode==STORY||a->game.mode==SANDBOX)conquest_enable(&a->game);
     railway_generate(&a->railway, &a->terrain);
     a->cast_pending = false;
     a->cast_recovery = 0;
@@ -525,6 +528,7 @@ static bool load_slot(App *a, int slot) {
         snprintf(a->status, sizeof a->status, "No compatible C save found.");
         return false;
     }
+    if(a->game.mode==STORY||a->game.mode==SANDBOX)conquest_enable(&a->game);
     reset_cache(a);
     railway_generate(&a->railway, &a->terrain);
     a->rewind.valid = false;
@@ -1427,6 +1431,8 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             if(wagon>=0){if(!caravan_interact(g,wagon)){a->visiting_town=g->caravans[wagon].from;a->market_buy=true;screen(a,MARKET);}return;}
             int archive=chronicle_near(g,3.6f);
             if(archive>=0){a->journal_tab=JOURNAL_HISTORY;a->history_filter=archive+2;screen(a,JOURNAL);return;}
+            int fortress=conquest_near(g,5.2f);
+            if(fortress>=0){a->visiting_fortress=fortress;screen(a,FORTRESS_MENU);return;}
             int front = community_near_front(g, 6);
             if (front >= 0) {
                 a->visiting_front = front;
@@ -1743,6 +1749,15 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         else if (advance || i->click)
             a->dialogue_reveal = (float)dialogue_length(a, a->mod_dialogue->text);
         return;
+    }
+    if(a->screen==FORTRESS_MENU){
+        if(i->pressed[KEY_ESC]){screen(a,PLAY);return;}
+        if(choose_row(a,i,7,350,279,580,45,&row)){
+            if(row==6)screen(a,PLAY);
+            else {bool changed=conquest_action(g,a->visiting_fortress,(FortAction)row);
+                if(changed&&g->mode==STORY)game_save(g,a->save_path);
+                if(changed&&(row==FORT_CHANNEL||row==FORT_RESTORE))screen(a,PLAY);}
+        }return;
     }
     if (a->screen == FRONT_MENU) {
         if (i->pressed[KEY_ESC]) {
@@ -3637,6 +3652,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         heritage_draw(m, g, focus, render_range);
         community_artifact_draw(m,g,focus,render_range);
         community_front_draw(m, g, focus, render_range);
+        conquest_models(m,g,focus,render_range);
     }
     MARK("heritage",m->count);
     for(unsigned k=0;k<MAX_SOURCE_REWARDS;k++){
@@ -4845,6 +4861,19 @@ static void map(App *a, float x, float y, float w, float h, bool full) {
         }else a->atlas.valid=false;
     }
     if (g->mode == STORY || g->mode == SANDBOX) {
+        if(full&&g->conquest.enabled){
+            const float cell=60.f;
+            for(int ix=-13;ix<=13;ix++)for(int iz=-10;iz<=10;iz++){
+                Vec3 q=V3(ix*cell,0,iz*cell);
+                int owner=conquest_owner(g,q);
+                if(!owner)continue;
+                Vec3 p=atlas_point(v,q);
+                if(!atlas_inside(v,p,4))continue;
+                Color tint=conquest_color(owner);tint.a=.22f;
+                float rw=w*cell/(2*range),rh=h*cell/(2*range);
+                rect(a,p.x-rw*.5f,p.y-rh*.5f,rw+.2f,rh+.2f,tint);
+            }
+        }
         for(int t=0;t<TOWN_COUNT;++t)
             if(!g->towns[t].destroyed && atlas_discovered(g,town_defs[t].pos)) {
                 const CivicRoadPlan *plan=&g->civic_roads[t];
@@ -4890,6 +4919,19 @@ static void map(App *a, float x, float y, float w, float h, bool full) {
         for(int k=0;k<MAX_REFUGEE_GROUPS;k++)if(g->refugees[k].active&&atlas_discovered(g,g->refugees[k].pos)){
             Vec3 p=atlas_point(v,g->refugees[k].pos);
             if(atlas_inside(v,p,8))atlas_pin(a,p,'s',RGB(.63f,.44f,.74f),4);
+        }
+        if(g->conquest.enabled){
+            for(int i=0;i<CONQUEST_SITES;i++){
+                Vec3 q=conquest_position(g,i),p=atlas_point(v,q);
+                if(!atlas_inside(v,p,9)||(!full&&!atlas_discovered(g,q)))continue;
+                const FortressState *f=&g->conquest.sites[i];
+                Color tint=conquest_color(f->owner);
+                atlas_pin(a,p,'s',f->challenger?red:tint,full?5:4);
+                if(full){
+                    char label[128];snprintf(label,sizeof label,"%s: %s",conquest_name(i),conquest_faction(f->owner));
+                    txt(a,p.x+7,p.y-12,11,label,tint);
+                }
+            }
         }
         for (int k = 0; k < TOWN_COUNT; ++k) {
             Vec3 p = atlas_point(v, town_defs[k].pos);
@@ -5172,6 +5214,8 @@ static void hud_context_panel(App *a,bool compact,bool allow) {
         } else {
             title="RECOVERING";hint="Strike before the enemy recovers.";progress=1;
         }
+    } else if(conquest_near(g,5.2f)>=0){
+        title="FORTRESS COUNCIL";hint="Interact to view the territorial claim.";
     } else if(g->pilgrimage.enabled&&!g->pilgrimage.finished) {
         title="CHO'S GUIDE   H / J";hint=pilgrimage_hint(&g->pilgrimage);
     } else if(g->mode==STORY) {
@@ -5569,7 +5613,7 @@ static void mobile_hud(App *a){
     rounded(a,nx-25*k,ny-25,50*k,50,25,RGBA(.99f,.89f,.70f,.91f));
     rounded(a,nx-17*k,ny-17,34*k,34,17,RGBA(.44f,.29f,.34f,.75f));
     story_center(a,jx-70*k,jy+81,140*k,14,running?"Sprint":"Move",cream,false);
-    const char *interact=room_door_hint(g);
+    const char *interact=conquest_near(g,5.2f)>=0?"Fortress council":room_door_hint(g);
     if(!interact)interact=game_room_stairs_hint(g);
     BuildingKind role;if(!interact&&room_service_at(g,&role))interact=room_service_hint(role);
     if(!interact)interact=dungeon_prompt(g);
@@ -7315,6 +7359,24 @@ void app_render(App *a, int width, int height) {
                a->dialogue_reveal < dialogue_length(a, line) ? "Enter Reveal" : "Enter Next",
                false);
         }
+    } else if(a->screen==FORTRESS_MENU){
+        int id=a->visiting_fortress;const FortressState *f=&g->conquest.sites[id];
+        panel(a,220,55,840,610);
+        txt(a,264,79,34,conquest_name(id),teal);
+        snprintf(buf,sizeof buf,"%s  |  Holder: %s",conquest_phase(g,id),conquest_faction(f->owner));
+        txt(a,264,127,21,buf,ink);
+        snprintf(buf,sizeof buf,"Challenger: %s   |   Your pledge: %s",conquest_faction(f->challenger),conquest_faction(g->conquest.pledge));
+        txt(a,264,157,18,buf,ink);
+        snprintf(buf,sizeof buf,"Ward %u/100  |  Claim %u/100  |  Unrest %u/100",f->ward,f->claim,f->unrest);
+        txt(a,264,187,19,buf,ink);
+        rounded(a,264,217,352,12,5,brush_ink);rounded(a,264,217,352*f->ward/100.f,12,5,conquest_color(f->owner));
+        rounded(a,652,217,352,12,5,brush_ink);rounded(a,652,217,352*f->claim/100.f,12,5,conquest_color(f->challenger));
+        snprintf(buf,sizeof buf,"Standing %u  |  Turn %u  |  Claims %u  |  Ward cooldown %u",f->support,g->conquest.turn,g->conquest.captures,f->cooldown);
+        txt(a,264,244,16,buf,ink);
+        const char *labels[]={"Pledge to the keeper","Join or declare a rival challenge","Channel glyph into claim (1 Ink)",
+            "Renew the keeper's ward (1 Ink)","Negotiate an accord (5 mon)","Remain independent","Return to the valley"};
+        for(int k=0;k<7;k++)button(a,350,279+k*45,580,40,labels[k],a->selection==k);
+        wrap(a,264,600,17,80,g->notice,ink,2);
     } else if (a->screen == FRONT_MENU) {
         panel(a, 235, 70, 810, 580);
         txt(a, 290, 95, 38, community_front_name(a->visiting_front), teal);
