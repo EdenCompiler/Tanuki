@@ -1,5 +1,5 @@
 ;;;; Restore verified portable modules and assets from a user-supplied APK.
-;;;; No native game binaries or signing keys are copied.
+;;;; Optional --reuse-launcher restores only verified R39 runtime libraries; never game AOT/signing keys.
 (load (merge-pathnames "common.lisp" *load-truename*))
 (in-package :leaf-tools)
 (defun extract-entry (apk name dst)
@@ -7,9 +7,10 @@
   (uiop:run-program (list "unzip" "-p" (namestring (truename apk)) name) :output dst :if-output-exists :supersede :error-output t))
 (defun module-name-p (s)
   (and (= (length s) 15) (starts "module-" s) (ends ".fasc" s) (every #'digit-char-p (subseq s 7 10))))
-(defun restore-baseline (apk force)
+(defun restore-baseline (apk force reuse-launcher)
   (let* ((hash (sha256 apk))
-         (release (cond ((string= hash "5b2cf2ad2cb2f6ce29b19cc9ec98f737ee5e8843c1a8cb08c0b7b7a131a688d5") 37)
+         (release (cond ((string= hash "d493029caa69add1215e8823b10f819a92dfd4d6e502ac5aaf65b1ed45ee7baa") 39)
+                        ((string= hash "5b2cf2ad2cb2f6ce29b19cc9ec98f737ee5e8843c1a8cb08c0b7b7a131a688d5") 37)
                         ((string= hash "5042c566146886947a7ce371e81eef22aa520ac449ea0f38b5e309ff848c26ac") 36)
                         ((string= hash "834b36f733b9edb73560182d7b393297ddb52f8b1a8f59341c9213b0fcce1435") 32)
                         (t (fail "Unknown baseline checksum. A full compile is required."))))
@@ -38,6 +39,11 @@
       (dolist (name '("sculpts.bin" "help.doc"))
         (extract-entry apk (concatenate 'string "assets/" name) (merge-pathnames name assets))
         (uiop:copy-file (merge-pathnames name assets) (merge-pathnames name home)))
+      (when reuse-launcher
+        (unless (= release 39) (fail "--reuse-launcher requires the verified R39 APK"))
+        (dolist (name '("libleaf.so" "libecl.so" "libffi.so" "libleaf_kernels.so"))
+          (let ((entry (concatenate 'string "lib/arm64-v8a/" name)))
+            (extract-entry apk entry (merge-pathnames (concatenate 'string "dist/android/" entry) root)))))
       (delete-file bundle)
       (format t "Restored R~D: ~D portable modules and stock assets; native AOT must be rebuilt.~%" release count))))
-(main (lambda () (unless (args) (fail "Usage: restore-android-baseline.lisp BASE.apk [--force]")) (restore-baseline (first (args)) (flag "--force" (args)))))
+(main (lambda () (unless (args) (fail "Usage: restore-android-baseline.lisp BASE.apk [--force] [--reuse-launcher]")) (restore-baseline (first (args)) (flag "--force" (args)) (flag "--reuse-launcher" (args)))))

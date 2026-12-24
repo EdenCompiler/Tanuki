@@ -331,7 +331,7 @@
                        (otherwise nil))))
         (make-frame :time time :camera camera
                     :atmosphere (intro-atmosphere g shot u focus)
-                    :batches (append (terrain-render-batches (game-terrain g))
+                    :batches (append (r40-game-terrain-batches g focus (settings-graphics (game-settings g)))
                                      (visible-scenery-batches (game-scenery g) focus)
                                      (entity-batches view)
                                      (model-parts->batches :intro-actors (game-meshes g) (storybook-parts actors)

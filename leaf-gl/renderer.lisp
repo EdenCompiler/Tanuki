@@ -944,6 +944,13 @@ mesh changes (including LOD and live mod reload), never draw old indices."
                      shadow))
          (culled (- (count-if (lambda (b) (member (batch-material b) '(:toon :terrain))) batches)
                     (count-if (lambda (b) (member (batch-material b) '(:toon :terrain))) scene)))
+         (scene-plan (multiple-value-list
+                       (budget-pass-batches scene (camera-target (frame-camera frame))
+                                            (renderer-profile renderer) *gles*)))
+         (shadow-plan (multiple-value-list
+                        (budget-pass-batches shadow (camera-target (frame-camera frame))
+                                             (renderer-profile renderer) *gles* :shadow t)))
+         (scene (first scene-plan)) (shadow (first shadow-plan))
          (scene (if (plusp (profile-tier (renderer-profile renderer))) (merge-visible-tiles renderer scene :scene) scene))
          (shadow (if (plusp (profile-tier (renderer-profile renderer))) (merge-visible-tiles renderer shadow :shadow) shadow))
          (active (union scene shadow :test #'eq))
@@ -965,7 +972,7 @@ mesh changes (including LOD and live mod reload), never draw old indices."
     (setf finished (get-internal-real-time))
     (flet ((ms (a b) (/ (* 1000f0 (- b a)) internal-time-units-per-second))
            (triangles (list) (loop for b in list sum (* (batch-count b) (mesh-triangle-count (batch-mesh b))))))
-      (renderer-with renderer :stats (append (renderer-stats renderer)
+      (renderer-with renderer :stats (append (renderer-stats renderer) (second scene-plan) (second shadow-plan)
         (list :scene-batches (length scene) :shadow-batches (length shadow)
               :culled-opaque culled :scene-triangles (triangles scene) :shadow-triangles (triangles shadow)
               :resident-meshes (pmap-count (renderer-meshes renderer))

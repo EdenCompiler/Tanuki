@@ -168,37 +168,32 @@
   (let ((pack *mobile-stream*))
     (if (not (and pack (eq scenery (stream-pack-scenery pack))))
         (funcall *r11-old-visible-scenery* scenery pos profile)
-        (let* ((radius 30f0) (step +scenery-tile-size+)
-               (x (v3-x pos)) (z (v3-z pos)) (ids nil)
-               (*stream-packet-reader* (cons pack nil)))
-          ;; The sorted cell traversal and thresholds are unchanged. Keep a
-          ;; stable signature for the exact visible LOD set, not a rounded
-          ;; player position that could hide a newly visible obstacle.
-          (loop for cx from (floor (- x radius) step) to (floor (+ x radius) step) do
-            (loop for cz from (floor (- z radius) step) to (floor (+ z radius) step)
-                  for dx = (max 0f0 (- (* cx step) x) (- x (* (1+ cx) step)))
-                  for dz = (max 0f0 (- (* cz step) z) (- z (* (1+ cz) step)))
-                  for distance = (sqrt (+ (* dx dx) (* dz dz)))
-                  for levels = (gethash (list cx cz) (stream-pack-chunks pack))
-                  when (and levels (< distance radius)) do
-                    (dolist (id (nth (if (< distance 5f0) 1 2) levels))
-                      (let* ((desc (aref (stream-pack-descriptions pack) id))
-                             (key (second (aref (stream-pack-meshes pack) (second desc)))))
-                        (unless (and (> distance 7f0)
-                                     (member key '(:tuft :tuft-mid :tuft-far :blade :blade-mid :blade-far)))
-                          (push id ids))))))
-          (setf ids (nreverse ids))
-          (r32-prefetch-packed-scenery pack x z)
-          (if (equal ids (stream-pack-visible-ids pack))
-              (progn
-                (incf (stream-pack-visible-hits pack))
-                (dolist (id ids) (setf (gethash id (stream-pack-age pack)) (stream-pack-epoch pack)))
-                (stream-pack-visible-batches pack))
-              (unwind-protect
-                  (let ((batches (mapcar (lambda (id) (stream-batch pack id)) ids)))
-                    (setf (stream-pack-visible-ids pack) ids
-                          (stream-pack-visible-batches pack) batches))
-                (when (cdr *stream-packet-reader*) (close (cdr *stream-packet-reader*)))))))))
+        (multiple-value-bind (radius) (r40-scenery-profile profile)
+          (let* ((step +scenery-tile-size+) (x (v3-x pos)) (z (v3-z pos))
+                 (tiles nil) (*stream-packet-reader* (cons pack nil)))
+            ;; Use index metadata to budget before opening/decoding payloads.
+            (loop for cx from (floor (- x radius) step) to (floor (+ x radius) step) do
+              (loop for cz from (floor (- z radius) step) to (floor (+ z radius) step)
+                    for key = (list cx cz) for levels = (gethash key (stream-pack-chunks pack))
+                    when levels do (push (cons key levels) tiles)))
+            (let ((ids (r40-select-scenery (nreverse tiles) pos profile
+                         (lambda (id) (second (aref (stream-pack-meshes pack)
+                                                     (second (aref (stream-pack-descriptions pack) id)))))
+                         (lambda (id) (let* ((desc (aref (stream-pack-descriptions pack) id))
+                                             (mesh (aref (stream-pack-meshes pack) (second desc))))
+                                        (* (sixth desc) (r40-lite-mesh-triangles (second mesh) (floor (fourth mesh) 3) profile))))
+                         (lambda (id) (first (aref (stream-pack-descriptions pack) id))))))
+              (r32-prefetch-packed-scenery pack x z)
+              (if (equal ids (stream-pack-visible-ids pack))
+                  (progn
+                    (incf (stream-pack-visible-hits pack))
+                    (dolist (id ids) (setf (gethash id (stream-pack-age pack)) (stream-pack-epoch pack)))
+                    (stream-pack-visible-batches pack))
+                  (unwind-protect
+                      (let ((batches (mapcar (lambda (id) (stream-batch pack id)) ids)))
+                        (setf (stream-pack-visible-ids pack) ids
+                              (stream-pack-visible-batches pack) batches))
+                    (when (cdr *stream-packet-reader*) (close (cdr *stream-packet-reader*)))))))))))
 
 (defun r23-static-scenery (g terrain pos)
   (let* ((raw (visible-scenery-batches (game-scenery g) pos (settings-graphics (game-settings g))))
@@ -325,8 +320,7 @@
                 :atmosphere (r14-timed :atmosphere (let ((pos (player-pos (game-player g))))
                               (multiple-value-bind (kind strength) (weather-here g)
                                 (chromatic-atmosphere g (season-atmosphere (weather-atmosphere (life-atmosphere (game-world g) (atmosphere-at (terrain-regions terrain) (v3-x pos) (v3-z pos) (world-clock (game-world g)))) kind strength) (world-clock (game-world g)))))))
-                :batches (append (r14-timed :terrain (visible-generated-terrain terrain (player-pos (game-player g))
-                                                               (if (member :leaf-mobile-build *features*) 230f0 555f0)))
+                :batches (append (r14-timed :terrain (r40-game-terrain-batches g))
                                  (r14-timed :scenery (r23-static-scenery g terrain (player-pos (game-player g))))
                                  (r14-timed :construction (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g))))
                                  (r14-timed :entities (entity-batches g))
@@ -382,7 +376,7 @@
                        (otherwise nil))))
         (make-frame :time time :camera camera
                     :atmosphere (intro-atmosphere g shot u focus)
-                    :batches (append (visible-generated-terrain (game-terrain g) focus 230f0)
+                    :batches (append (r40-game-terrain-batches g focus :low-end)
                                      (visible-scenery-batches (game-scenery g) focus :low-end)
                                      (entity-batches view)
                                      (model-parts->batches :intro-actors (game-meshes g) (storybook-parts actors)
@@ -403,7 +397,7 @@
          (frame (cond ((intro-active-p g) (cinematic-frame g))
                      ((and (eq (game-mode g) :menu) (eq (menu-screen g) :character-room)) (character-room-frame g))
                      ((workshop-open-p g) (workshop-frame g))
-                     (t (let ((raw (world-frame g))) (r14-timed :frame-policy (lighter-world-frame raw g)))))))
+                     (t (let ((raw (world-frame g))) (r14-timed :frame-policy (r40-actor-lod-frame (lighter-world-frame raw g) g)))))))
     (when *mobile-stream* (r14-timed :stream-prune (stream-prune *mobile-stream* (game-terrain g))))
     (if (settings-reduced-flashes (game-settings g)) (reduce-screen-effects frame) frame)))
 

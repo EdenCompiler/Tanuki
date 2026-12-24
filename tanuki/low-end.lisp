@@ -73,7 +73,8 @@
          ;; Keep the fine, collision-authoritative tile around every visible
          ;; creature, not just the player. Otherwise a far NPC can sink into
          ;; a coarse triangle that bridges a valley beneath its feet.
-         (actors (when (member profile '(:low-end :performance))
+         (actors (when (and (member profile '(:low-end :performance))
+                            (some (lambda (b) (and (eq (batch-material b) :terrain) (not (r40-terrain-batch-p b)))) (frame-batches frame)))
                    (loop for e in (world-entity-list (game-world g))
                          when (and (or (entity-prop e :npc) (military-soldier-p e)
                                        (eq (entity-kind e) :border-camp)
@@ -87,6 +88,7 @@
                           :fog-density (max (atmosphere-fog-density a) (if low (if (member :leaf-mobile-build *features*) .020f0 .011f0) .0065f0)))
           :batches (mapcar (lambda (b)
                              (cond ((and (eq (batch-material b) :terrain)
+                                         (not (r40-terrain-batch-p b))
                                          (> (terrain-tile-dist b pos) (if low 35.0 115.0))
                                          (notany (lambda (actor) (< (terrain-tile-dist b actor) 4.0)) actors))
                                     (coarse-terrain-tile b))

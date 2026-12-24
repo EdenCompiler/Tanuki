@@ -101,20 +101,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
 
 (in-package :tanuki)
 (defun visible-scenery-batches (scenery pos &optional (profile :balanced))
-  "Choose a tile's prebuilt LOD by distance to its closest edge. No mesh rebuilds."
-  (if (null (scenery-chunks scenery)) (scenery-batches scenery)
-      (loop with radius = (case profile (:low-end (if (member :leaf-mobile-build *features*) 30f0 86f0)) (:performance 115f0) (t 146f0))
-            for ((cx cz) . levels) in (spatial-grid-circle-query (scenery-partition (scenery-chunks scenery))
-                                                                (v3-x pos) (v3-z pos) radius)
-            for dx = (max 0.0 (- (abs (- (* (+ cx .5) +scenery-tile-size+) (v3-x pos))) (* .5 +scenery-tile-size+)))
-            for dz = (max 0.0 (- (abs (- (* (+ cz .5) +scenery-tile-size+) (v3-z pos))) (* .5 +scenery-tile-size+)))
-            for distance = (sqrt (+ (* dx dx) (* dz dz)))
-            for near = (case profile (:quality 28.0) (:performance -1.0) (:low-end -1.0) (t 1.0))
-            for mid = (case profile (:quality 60.0) (:performance 14.0) (:low-end 5.0) (t 38.0))
-            when (< distance radius)
-              append (remove-if (lambda (b)
-                                  (and (> distance (case profile (:low-end (if (member :leaf-mobile-build *features*) 7.0 27.0)) (:performance 40.0) (t 55.0))) (member (mesh-data-key (batch-mesh b)) '(:tuft :tuft-mid :tuft-far :blade :blade-mid :blade-far))))
-                                (nth (cond ((< distance near) 0) ((< distance mid) 1) (t 2)) levels)))))
+  (r40-unpacked-scenery-batches scenery pos profile))
 
 (in-package :tanuki)
 (defun lighter-world-frame (frame g)
@@ -125,7 +112,8 @@ scene work at larger windows, never stretches the scene's aspect ratio."
          ;; Keep the fine, collision-authoritative tile around every visible
          ;; creature, not just the player. Otherwise a far NPC can sink into
          ;; a coarse triangle that bridges a valley beneath its feet.
-         (actors (when (member profile '(:low-end :performance))
+         (actors (when (and (member profile '(:low-end :performance))
+                            (some (lambda (b) (and (eq (batch-material b) :terrain) (not (r40-terrain-batch-p b)))) (frame-batches frame)))
                    (loop for e in (or (and (boundp '*r15-view-entities*) *r15-view-entities*) (world-entity-list (game-world g)))
                          when (and (or (entity-prop e :npc) (military-soldier-p e)
                                        (eq (entity-kind e) :border-camp)
@@ -139,6 +127,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
                           :fog-density (max (atmosphere-fog-density a) (if low (if (member :leaf-mobile-build *features*) .028f0 .011f0) .0065f0)))
           :batches (mapcar (lambda (b)
                              (cond ((and (eq (batch-material b) :terrain)
+                                         (not (r40-terrain-batch-p b))
                                          (> (terrain-tile-dist b pos) (if low (if (member :leaf-mobile-build *features*) 24.0 35.0) 115.0))
                                          (notany (lambda (actor) (< (terrain-tile-dist b actor) 4.0)) actors))
                                     (coarse-terrain-tile b))
@@ -146,6 +135,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
                                    (t b)))
                            (if (and low (member :leaf-mobile-build *features*))
                                (remove-if (lambda (b) (and (eq (batch-material b) :terrain)
+                                                           (not (r40-terrain-batch-p b))
                                                            (> (terrain-tile-dist b pos) 230f0)))
                                           (frame-batches frame))
                                (frame-batches frame)))
@@ -300,6 +290,13 @@ scene work at larger windows, never stretches the scene's aspect ratio."
                      shadow))
          (culled (- (count-if (lambda (b) (member (batch-material b) '(:toon :terrain))) batches)
                     (count-if (lambda (b) (member (batch-material b) '(:toon :terrain))) scene)))
+         (scene-plan (multiple-value-list
+                       (budget-pass-batches scene (camera-target (frame-camera frame))
+                                            (renderer-profile renderer) *gles*)))
+         (shadow-plan (multiple-value-list
+                        (budget-pass-batches shadow (camera-target (frame-camera frame))
+                                             (renderer-profile renderer) *gles* :shadow t)))
+         (scene (first scene-plan)) (shadow (first shadow-plan))
          (scene (if (plusp (profile-tier (renderer-profile renderer))) (merge-visible-tiles renderer scene :scene) scene))
          (shadow (if (plusp (profile-tier (renderer-profile renderer))) (merge-visible-tiles renderer shadow :shadow) shadow))
          (active (union scene shadow :test #'eq))
@@ -321,7 +318,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
     (setf finished (get-internal-real-time))
     (flet ((ms (a b) (/ (* 1000f0 (- b a)) internal-time-units-per-second))
            (triangles (list) (loop for b in list sum (* (batch-count b) (mesh-triangle-count (batch-mesh b))))))
-      (renderer-with renderer :stats (append (renderer-stats renderer)
+      (renderer-with renderer :stats (append (renderer-stats renderer) (second scene-plan) (second shadow-plan)
         (list :scene-batches (length scene) :shadow-batches (length shadow)
               :culled-opaque culled :scene-triangles (triangles scene) :shadow-triangles (triangles shadow)
               :resident-meshes (pmap-count (renderer-meshes renderer))

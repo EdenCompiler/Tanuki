@@ -14,13 +14,20 @@
 (defvar *phone-intervals* (make-array 120 :element-type 'single-float :initial-element 0f0))
 (defvar *phone-interval-count* 0)
 (defvar *phone-interval-cursor* 0)
+(defvar *r33-thermal-status* -1)
 (defun phone-record-presentation ()
   (let ((now (get-internal-real-time)))
     (when *phone-last-present*
       (let ((ms (/ (* 1000f0 (- now *phone-last-present*)) internal-time-units-per-second)))
         (if (> ms 1000f0)
-            (setf *phone-interval-count* 0 *phone-interval-cursor* 0)
-            (progn (setf (aref *phone-intervals* *phone-interval-cursor*) ms)
+            (progn (setf *phone-interval-count* 0 *phone-interval-cursor* 0)
+                   (leaf-gl::render-budget-governor-update leaf-gl::*render-pressure* 0f0 0f0 0f0 -1 nil))
+            (progn
+              ;; Full presentation interval includes engine build and driver
+              ;; waits. Never claim it is a hardware GPU timer.
+              (leaf-gl::render-budget-governor-update leaf-gl::*render-pressure*
+                   (* .001f0 ms) ms 0f0 (if (boundp '*r33-thermal-status*) *r33-thermal-status* -1))
+              (setf (aref *phone-intervals* *phone-interval-cursor*) ms)
                    (setf *phone-interval-cursor* (mod (1+ *phone-interval-cursor*) 120)
                          *phone-interval-count* (min 120 (1+ *phone-interval-count*)))))))
     (setf *phone-last-present* now)))
@@ -114,10 +121,13 @@
             (when (and *surface* (mobile-surface-renderer *surface*))
               (let ((stats (leaf-gl::renderer-stats (mobile-surface-renderer *surface*))))
                 (setf *phone-meter-detail*
-                      (format nil "F ~,0F HUD ~,0F SCN ~,0F UI ~,0F HB ~,0F UB ~,0F UU ~,0F UD ~,0F P90 ~,0F ~A~A"
-                              (tanuki::r15-sim-ms :frontier) (tanuki::r14-view-ms :hud) (getf stats :cpu-scene-ms 0)
-                              (getf stats :cpu-ui-ms 0) *r38-hud-pack-ms*
-                              leaf-gl::*r38-ui-build-ms* leaf-gl::*r38-ui-upload-ms* leaf-gl::*r38-ui-draw-ms* (phone-p90-interval)
+                      (format nil "TRI ~DK VEG ~DK/~DK FIX ~DK P~D DRAW ~D | SCN ~,0F P90 ~,0F ~A~A"
+                              (floor (getf stats :scene-triangles 0) 1000)
+                              (floor (getf stats :budget-scenery-triangles 0) 1000)
+                              (floor (getf stats :budget-scenery-limit 0) 1000)
+                              (floor (getf stats :budget-fixed-triangles 0) 1000)
+                              (getf stats :budget-pressure 0) (getf stats :scene-batches 0)
+                              (getf stats :cpu-scene-ms 0) (phone-p90-interval)
                               (if leaf-gl::*r15-direct-active* "DIRECT" "FBO")
                               (if (and (boundp 'leaf-gl::*r19-dispatch-pointers*) leaf-gl::*r19-dispatch-pointers*) " PACK" "")))
                 (ignore-errors (android-log (format nil "R39 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D p90=~,1F parallel=~S" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0)

@@ -268,7 +268,7 @@ mandala is open, and with :talk when the tanuki is talking to it."
     (dolist (e (or (and (boundp '*r15-view-entities*) *r15-view-entities*) (world-entity-list (game-world g))))
       (let ((distance (xz-distance (entity-pos e) pos)))
         (when (and (< distance (gameplay-draw-distance g e)) (opening-visible-entity-p g e)
-                   (or (null planes) (not (member (entity-kind e)
+                   (or (< distance 14f0) (null planes) (not (member (entity-kind e)
                            '(:frontier-folk :frontier-hare :frontier-bird :eco-forage :eco-spring
                              :lantern :accord-lantern :fragment :withered :sprout :stone :wisp)))
                        #+leaf-mobile-build (let* ((p (entity-pos e))
@@ -1106,6 +1106,119 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
       :postfx (make-postfx :vignette .20 :bloom .22)
       :ui (game-ui g))))
 
+;;; R40 actor/sculpt economy — C Leaf mesh_pack.c spatial clustering.
+;;; Only visual immutable meshes change. Part transforms, material, pose and
+;;; collision-authoritative full-resolution geometry remain untouched.
+(defvar *r40-actor-lod-cache* (make-hash-table :test #'eq :weakness :key))
+
+(defun r40-cluster-mesh (mesh fraction)
+  "Port Leaf's relative-cell clustering to indexed Lisp geometry. Respect
+paint bands, hard normals, triangle winding and UV seams; retain bounds so
+support feet don't move when detail changes. Cached by source mesh identity."
+  (let* ((v (mesh-data-vertices mesh)) (ix (mesh-data-indices mesh))
+         (nv (mesh-vertex-count mesh)) (lo (make-array 3 :element-type 'single-float :initial-element most-positive-single-float))
+         (hi (make-array 3 :element-type 'single-float :initial-element (- most-positive-single-float))))
+    (when (< (length ix) 600) (return-from r40-cluster-mesh mesh))
+    (dotimes (i nv)
+      (dotimes (k 3) (let ((x (aref v (+ (* i +vertex-floats+) k))))
+                       (setf (aref lo k) (min (aref lo k) x) (aref hi k) (max (aref hi k) x)))))
+    (let* ((cell (* fraction (loop for k below 3 maximize (- (aref hi k) (aref lo k)))))
+           (inv (if (> cell 1f-8) (/ 1f0 cell) 0f0))
+           (map (make-array nv :element-type '(unsigned-byte 32)))
+           (counts (make-array nv :element-type '(unsigned-byte 32) :initial-element 0))
+           (out (make-array (length v) :element-type 'single-float :initial-element 0f0))
+           (table (make-hash-table :test #'equal)) (next 0)
+           (indices (make-array (length ix) :element-type '(unsigned-byte 32))) (n 0))
+      (when (zerop inv) (return-from r40-cluster-mesh mesh))
+      ;; C uses each triangle corner's original packed fields. Indexed input
+      ;; retains the full source attribute stream, including atlas coordinates.
+      (dotimes (i nv)
+        (let* ((o (* i +vertex-floats+))
+               (key (append (loop for k below 3 collect (floor (* inv (aref v (+ o k)))))
+                            (loop for k from 3 below 6 collect (floor (clampf (+ (* (aref v (+ o k)) 1.5f0) 1.5f0) 0f0 3.99f0)))
+                            ;; Preserve UV wrap on painted/textured mesh edges.
+                            (loop for k from 6 below 8 collect (cond ((< (aref v (+ o k)) .001f0) 0) ((> (aref v (+ o k)) .999f0) 2) (t 1)))
+                            (loop for k from 8 below 12 collect (floor (* 15.99f0 (clampf (aref v (+ o k)) 0f0 1f0))))))
+               (id (gethash key table)))
+          (unless id (setf id next (gethash key table) next) (incf next))
+          (setf (aref map i) id)
+          (incf (aref counts id))
+          (dotimes (k +vertex-floats+) (incf (aref out (+ (* id +vertex-floats+) k)) (aref v (+ o k))))))
+      (dotimes (id next)
+        (let ((o (* id +vertex-floats+)) (inv-n (/ 1f0 (aref counts id))))
+          (dotimes (k +vertex-floats+) (setf (aref out (+ o k)) (* inv-n (aref out (+ o k)))))
+          (let ((normal (v3-norm (v3 (aref out (+ o 3)) (aref out (+ o 4)) (aref out (+ o 5))))))
+            (setf (aref out (+ o 3)) (v3-x normal) (aref out (+ o 4)) (v3-y normal) (aref out (+ o 5)) (v3-z normal)))))
+      (labels ((pos (i) (let ((o (* i +vertex-floats+))) (v3 (aref out o) (aref out (+ o 1)) (aref out (+ o 2))))))
+        (loop for i from 0 below (length ix) by 3 for a = (aref map (aref ix i))
+              for b = (aref map (aref ix (+ i 1))) for c = (aref map (aref ix (+ i 2)))
+              unless (or (= a b) (= b c) (= a c)
+                         (< (v3-len2 (v3-cross (v3- (pos b) (pos a)) (v3- (pos c) (pos a)))) 1f-15))
+                do (setf (aref indices n) a (aref indices (+ n 1)) b (aref indices (+ n 2)) c) (incf n 3)))
+      ;; Keep the original if clustering is not a useful improvement.
+      (if (or (< n 12) (>= n (* .9f0 (length ix)))) mesh
+          (let ((new-lo (make-array 3 :element-type 'single-float :initial-element most-positive-single-float))
+                (new-hi (make-array 3 :element-type 'single-float :initial-element (- most-positive-single-float))))
+            (dotimes (i next) (dotimes (k 3) (let ((x (aref out (+ (* i +vertex-floats+) k))))
+              (setf (aref new-lo k) (min (aref new-lo k) x) (aref new-hi k) (max (aref new-hi k) x)))))
+            (dotimes (i next) (dotimes (k 3)
+              (let ((span (- (aref new-hi k) (aref new-lo k))))
+                (when (> span 1f-8)
+                  (let ((j (+ (* i +vertex-floats+) k)))
+                    (setf (aref out j) (lerpf (aref lo k) (aref hi k) (/ (- (aref out j) (aref new-lo k)) span))))))))
+            (make-mesh-data :key (list :r40-actor-mesh (mesh-data-key mesh) fraction)
+                            :vertices (subseq out 0 (* next +vertex-floats+)) :indices (subseq indices 0 n)))))))
+
+(defun r40-actor-mesh (mesh tier)
+  (let* ((cache (or (gethash mesh *r40-actor-lod-cache*)
+                    (setf (gethash mesh *r40-actor-lod-cache*) (make-array 3 :initial-element nil))))
+         (key (mesh-data-key mesh))
+         (face (search "HEAD" (string-upcase (princ-to-string key))))
+         ;; Same conservative C near-face policy, then medium/crowd tiers.
+         (fraction (aref (if face #(.035f0 .055f0 .085f0) #(.065f0 .10f0 .15f0)) tier)))
+    (or (aref cache tier) (setf (aref cache tier) (r40-cluster-mesh mesh fraction)))))
+
+(defun r40-actor-root (key)
+  (loop while (consp key) when (member (car key) '(:entity :tile)) return key
+        do (setf key (car key)) finally (return key)))
+
+(defun r40-actor-batch-p (batch)
+  (and (eq (batch-material batch) :toon)
+       (let ((root (r40-actor-root (batch-key batch))))
+         (not (and (consp root) (eq (car root) :tile))))))
+
+(defun r40-actor-reduce-batch (batch g tier)
+  (let* ((mesh (batch-mesh batch)) (key (mesh-data-key mesh))
+         (root (r40-actor-root (batch-key batch)))
+         (kind (and (consp root) (eq (car root) :entity) (second root)))
+         (reg (game-registry g)))
+    (if (or (not (r40-actor-batch-p batch)) (< (mesh-triangle-count mesh) 200)
+            ;; Mod meshes/model callbacks are never rewritten, and GPU
+            ;; skins retain their vertex correspondence and palette.
+            (render-skin-for-mesh mesh) (pmap-has (registry-meshes reg) key)
+            (and kind (not (eq (registry-model reg kind) (registry-model (base-mod-registry) kind))))) batch
+        (let* ((lite (and (keywordp key) (gethash key (lite-stock-meshes))))
+               (base (if (and lite (< (mesh-triangle-count lite) (mesh-triangle-count mesh))) lite mesh))
+               (reduced (if (render-skin-for-mesh base) base (r40-actor-mesh base tier))))
+          (if (eq reduced mesh) batch (batch-with batch :key (list (batch-key batch) :r40-actor-lod tier) :mesh reduced))))))
+
+(defun r40-actor-lod-frame (frame g)
+  "Reduce visual triangles before the renderer's actor budget selection.
+   Never drop an actor, limb or effect. Escalate whole mesh detail tiers in
+   a populated scene; every instance retains identical packed transforms."
+  (let* ((profile (settings-graphics (game-settings g)))
+         (mobile (member :leaf-mobile-build *features*))
+         (limit (if mobile 38333 (case profile (:low-end 100000) (:performance 140000) (:balanced 180000) (t 300000))))
+         (batches (frame-batches frame)))
+    (if (or (eq profile :quality) (eq (game-mode g) :photo)) frame
+        (labels ((cost (bs) (loop for b in bs when (r40-actor-batch-p b) sum (* (batch-count b) (mesh-triangle-count (batch-mesh b))))))
+          (let ((tier (if (or mobile (eq profile :low-end)) 1 0)))
+            (when (> (cost batches) limit)
+              (loop for level from tier to 2 for candidate = (mapcar (lambda (b) (r40-actor-reduce-batch b g level)) batches)
+                    when (or (<= (cost candidate) limit) (= level 2))
+                      do (return-from r40-actor-lod-frame (frame-with frame :batches candidate))))
+            frame)))))
+
 (defun game-frame (g)
   "PURE: the whole game as one picture description."
   (setf g (road-game-sync g))
@@ -1115,7 +1228,7 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
          (frame (cond ((intro-active-p g) (cinematic-frame g))
                      ((and (eq (game-mode g) :menu) (eq (menu-screen g) :character-room)) (character-room-frame g))
                      ((workshop-open-p g) (workshop-frame g))
-                     (t (lighter-world-frame (world-frame g) g)))))
+                     (t (r40-actor-lod-frame (lighter-world-frame (world-frame g) g) g)))))
     (if (settings-reduced-flashes (game-settings g)) (reduce-screen-effects frame) frame)))
 
 (defun chromatic-atmosphere (g a)
@@ -1139,8 +1252,7 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
                 :atmosphere (let ((pos (player-pos (game-player g))))
                               (multiple-value-bind (kind strength) (weather-here g)
                                 (chromatic-atmosphere g (season-atmosphere (weather-atmosphere (life-atmosphere (game-world g) (atmosphere-at (terrain-regions terrain) (v3-x pos) (v3-z pos) (world-clock (game-world g)))) kind strength) (world-clock (game-world g))))))
-                :batches (append (visible-generated-terrain terrain (player-pos (game-player g))
-                                                               (if (member :leaf-mobile-build *features*) 380f0 555f0))
+                :batches (append (r40-game-terrain-batches g)
                                  (civic-scenery-batches g
                                    (r32-visible-generated-scenery terrain (game-scenery g) (player-pos (game-player g)) (settings-graphics (game-settings g))))
                                  (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g)))

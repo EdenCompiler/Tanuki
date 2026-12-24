@@ -399,3 +399,174 @@
           (when q (setf w (world-put w (entity-with e :pos q))))))
       (setf w (world-set-flag w :seeded-wildlife-start t)))
     (game-with g :world w)))
+
+;;; R40 gameplay streaming. The old exact 32-cell path remains available to
+;;; exporters and compatibility fixtures. Render tiles are independent of the
+;;; collision mesh, and near/actor-covered terrain is always exact.
+(defstruct r40-terrain-resident batch age)
+(defvar *r40-terrain-payload-cache* (make-hash-table :test #'eq :weakness :key))
+(defvar *r40-terrain-indices* (make-hash-table :test #'equal))
+(defvar *r40-terrain-epoch* 0)
+(defvar *r40-terrain-prefetch-anchor* (make-hash-table :test #'eq :weakness :key))
+(defvar *r40-terrain-stream-stats* nil)
+
+(defun r40-terrain-profile (profile)
+  ;; 80m tiles, matching the C native 8x10m grid. Low profile keeps a
+  ;; 5x5-ish window; further profiles retain a fog-covered horizon.
+  (case profile
+    (:low-end (values 160f0 32f0 48))
+    (:performance (values 230f0 60f0 96))
+    (:quality (values 400f0 150f0 160))
+    (otherwise (values 305f0 90f0 112))))
+
+(defun r40-terrain-key (tile lod)
+  (list :terrain-tile (r32-terrain-tile-cells tile)
+        (r32-terrain-tile-x tile) (r32-terrain-tile-z tile)
+        (r32-terrain-tile-width tile) (r32-terrain-tile-height tile) lod))
+
+(defun r40-terrain-payload (mesh tile lod)
+  "Direct exact/full or edge-stitched coarse extraction from the authoritative
+   world grid. Never allocate a dense intermediate mesh for a coarse tile."
+  (let* ((key (r40-terrain-key tile lod))
+         (source-key (list key (mesh-data-key mesh)))
+         (cells (r32-terrain-tile-cells tile))
+         (w (r32-terrain-tile-width tile)) (h (r32-terrain-tile-height tile))
+         (x (r32-terrain-tile-x tile)) (z (r32-terrain-tile-z tile))
+         (stride (1+ cells)) (source (mesh-data-vertices mesh)))
+    (if (or (= lod 1) (< w lod) (< h lod))
+        (let ((b (r32-terrain-tile-payload mesh tile)))
+          (batch-with b :key key :mesh (mesh-data-with (batch-mesh b) :key source-key)))
+        (let ((lookup (make-array (* (1+ w) (1+ h)) :element-type 'fixnum :initial-element -1))
+              (vertices (make-array 0 :element-type 'single-float :adjustable t :fill-pointer 0))
+              (indices (make-array 0 :element-type '(unsigned-byte 32) :adjustable t :fill-pointer 0)))
+          (labels ((vertex (xx zz)
+                     (let* ((slot (+ xx (* zz (1+ w)))) (prior (aref lookup slot)))
+                       (if (>= prior 0) prior
+                           (let ((old (* +vertex-floats+ (+ x xx (* (+ z zz) stride))))
+                                 (index (floor (length vertices) +vertex-floats+)))
+                             (setf (aref lookup slot) index)
+                             (dotimes (lane +vertex-floats+)
+                               (vector-push-extend (aref source (+ old lane)) vertices))
+                             index))))
+                   (triangle (a b c)
+                     (vector-push-extend a indices) (vector-push-extend b indices) (vector-push-extend c indices)))
+            ;; Non-divisible edge tiles still get the correct final cell.
+            (loop for z0 from 0 below h by lod for z1 = (min h (+ z0 lod)) do
+              (loop for x0 from 0 below w by lod for x1 = (min w (+ x0 lod)) do
+                (if (or (= (- x1 x0) 1) (= (- z1 z0) 1))
+                    (loop for zz from z0 below z1 do
+                      (loop for xx from x0 below x1 do
+                        (triangle (vertex xx zz) (vertex xx (1+ zz)) (vertex (1+ xx) zz))
+                        (triangle (vertex (1+ xx) zz) (vertex xx (1+ zz)) (vertex (1+ xx) (1+ zz)))))
+                    (let ((center (vertex (floor (+ x0 x1) 2) (floor (+ z0 z1) 2)))
+                          (ring (append
+                                  (if (= x0 0) (loop for zz from z0 below z1 collect (vertex x0 zz)) (list (vertex x0 z0)))
+                                  (if (or (= z1 h) (= (- h z1) 1)) (loop for xx from x0 below x1 collect (vertex xx z1)) (list (vertex x0 z1)))
+                                  (if (or (= x1 w) (= (- w x1) 1)) (loop for zz downfrom z1 above z0 collect (vertex x1 zz)) (list (vertex x1 z1)))
+                                  (if (= z0 0) (loop for xx downfrom x1 above x0 collect (vertex xx z0)) (list (vertex x1 z0))))))
+                      (loop for (a b) on ring do (triangle center a (or b (first ring))))))))
+            ;; Bounds stored by all callers use all positions; put source
+            ;; corners at the extrema separately rather than relying on the
+            ;; vertex visitation order of the fan.
+            (batch-of key
+                      (make-mesh-data :key source-key
+                        :vertices (coerce vertices '(simple-array single-float (*)))
+                        :indices (coerce indices '(simple-array (unsigned-byte 32) (*))))
+                      :terrain (list (make-draw-inst))))))))
+
+(defun r40-terrain-candidates (terrain pos radius)
+  "Enumerate only the bounded grid window. Exact world edge divisibility and
+   negative positions use integer source grid coordinates."
+  (let* ((mesh (terrain-mesh terrain))
+         (cells (1- (isqrt (floor (length (mesh-data-vertices mesh)) +vertex-floats+))))
+         (size (terrain-size terrain)) (step (/ size cells))
+         (tile-cells (max 4 (min 32 (round 80f0 step))))
+         (span (* tile-cells step)) (half (* .5f0 size))
+         (x (+ half (v3-x pos))) (z (+ half (v3-z pos)))
+         (out nil) (shared *r40-terrain-indices*))
+    (loop for tz from (max 0 (floor (- z radius) span)) to (min (floor (1- cells) tile-cells) (floor (+ z radius) span)) do
+      (loop for tx from (max 0 (floor (- x radius) span)) to (min (floor (1- cells) tile-cells) (floor (+ x radius) span))
+            for gx = (* tx tile-cells) for gz = (* tz tile-cells)
+            for w = (min tile-cells (- cells gx)) for h = (min tile-cells (- cells gz))
+            for xmin = (- (* gx step) half) for zmin = (- (* gz step) half)
+            for xmax = (+ xmin (* w step)) for zmax = (+ zmin (* h step))
+            for dx = (max 0f0 (- xmin (v3-x pos)) (- (v3-x pos) xmax))
+            for dz = (max 0f0 (- zmin (v3-z pos)) (- (v3-z pos) zmax))
+            for distance = (sqrt (+ (* dx dx) (* dz dz)))
+            when (<= distance radius) do
+              (let ((dim (cons w h)))
+                (push (cons distance
+                            (make-r32-terrain-tile :cells cells :x gx :z gz :width w :height h
+                              :min-x xmin :min-z zmin :max-x xmax :max-z zmax
+                              :indices (or (gethash dim shared)
+                                           (setf (gethash dim shared) (r32-grid-tile-indices w h)))))
+                      out))))
+    (stable-sort (nreverse out) #'< :key #'car)))
+
+(defun r40-terrain-touch-p (tile contacts)
+  (some (lambda (p) (<= (r32-terrain-layout-distance tile p) 4f0)) contacts))
+
+(defun r40-visible-terrain (terrain pos profile &optional contacts)
+  (setf *r32-all-terrain-payloads* nil)
+  (multiple-value-bind (radius near capacity) (r40-terrain-profile profile)
+    (let* ((mesh (terrain-mesh terrain))
+           (table (or (gethash mesh *r40-terrain-payload-cache*)
+                      (setf (gethash mesh *r40-terrain-payload-cache*) (make-hash-table :test #'equal))))
+           (candidates (r40-terrain-candidates terrain pos radius))
+           (now (incf *r40-terrain-epoch*)) (misses 0) (fine 0) (triangles 0) (out nil))
+      (dolist (candidate candidates)
+        (let* ((distance (car candidate)) (tile (cdr candidate))
+               (lod (cond ((or (<= distance near) (r40-terrain-touch-p tile contacts)) 1)
+                          ((< distance (* 1.6f0 near)) 2) (t 4)))
+               (key (r40-terrain-key tile lod))
+               (cached (gethash key table)))
+          (when (= lod 1) (incf fine))
+          (unless cached
+            (incf misses)
+            (setf cached (make-r40-terrain-resident
+                           :batch (or (r32-prefetch-take (list :r40-terrain mesh key))
+                                      (r40-terrain-payload mesh tile lod)))
+                  (gethash key table) cached))
+          (setf (r40-terrain-resident-age cached) now)
+          (let ((batch (r40-terrain-resident-batch cached)))
+            (incf triangles (mesh-triangle-count (batch-mesh batch)))
+            (push batch out))))
+      ;; The active selection is never evicted. Retain previous neighbors only
+      ;; within the per-profile memory bound, oldest-first across teleport.
+      (let ((limit (max capacity (length out))))
+        (when (> (hash-table-count table) limit)
+          (loop for entry in (sort (loop for key being the hash-keys of table using (hash-value value)
+                                         when (< (r40-terrain-resident-age value) now)
+                                           collect (cons key (r40-terrain-resident-age value))) #'< :key #'cdr)
+                while (> (hash-table-count table) limit) do (remhash (car entry) table))))
+      (when *r32-prefetch-enabled*
+        (let ((anchor (list profile (floor (v3-x pos) 24f0) (floor (v3-z pos) 24f0))))
+          (unless (equal anchor (gethash mesh *r40-terrain-prefetch-anchor*))
+            (setf (gethash mesh *r40-terrain-prefetch-anchor*) anchor)
+            (loop for candidate in (r40-terrain-candidates terrain pos (+ radius 60f0))
+                  for tile = (cdr candidate) for tile-key = (r40-terrain-key tile 4)
+                  with offered = 0
+                  when (and (> (car candidate) radius) (not (gethash tile-key table))) do
+                    (when (r32-prefetch-offer (list :r40-terrain mesh tile-key)
+                              (let ((immutable tile)) (lambda () (r40-terrain-payload mesh immutable 4))))
+                      (incf offered))
+                  when (= offered 2) do (return)))))
+      (setf *r40-terrain-stream-stats* (list :tiles (length out) :fine fine :triangles triangles
+                                          :misses misses :resident (hash-table-count table)))
+      (nreverse out))))
+
+(defun r40-terrain-contacts (g pos)
+  "Protect actual actor/building contact zones, not decorative vegetation."
+  (loop for e in (or (and (boundp '*r15-view-entities*) *r15-view-entities*) (world-entity-list (game-world g)))
+        when (and (or (entity-prop e :npc) (military-soldier-p e)
+                      (registry-foe (game-registry g) (entity-kind e))
+                      (member (entity-kind e) '(:border-camp :frontier-house :frontier-stall :village-hall :village-gate :witness)))
+                  (< (xz-distance (entity-pos e) pos) (min 140f0 (gameplay-draw-distance g e))))
+          collect (entity-pos e)))
+
+(defun r40-game-terrain-batches (g &optional (pos (player-pos (game-player g))) (profile (settings-graphics (game-settings g))))
+  (r40-visible-terrain (game-terrain g) pos profile (r40-terrain-contacts g pos)))
+
+(defun r40-terrain-batch-p (b)
+  (let ((key (batch-key b)))
+    (and (consp key) (eq (first key) :terrain-tile) (= (length key) 7))))

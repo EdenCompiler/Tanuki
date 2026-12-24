@@ -537,18 +537,102 @@ surface names are looked up in."
                              :payload chunk))
              :cell-size (float +scenery-tile-size+ 1f0)))))
 
-(defun visible-scenery-batches (scenery pos &optional (profile :balanced))
-  "Choose a tile's prebuilt LOD by distance to its closest edge. No mesh rebuilds."
+(defvar *r40-scenery-stats* nil)
+(defun r40-scenery-profile (profile)
+  "Radius and coarse triangle budgets follow the C near-first stream. Near
+   collision-relevant tiles are not dropped even if they exceed the budget."
+  (case profile
+    (:low-end (values 48f0 4f0 24f0 28000))
+    (:performance (values 72f0 8f0 38f0 45000))
+    (:quality (values 146f0 28f0 60f0 180000))
+    (otherwise (values 112f0 20f0 48f0 85000))))
+
+(defun r40-scenery-distance (key pos)
+  (destructuring-bind (cx cz) key
+    (let* ((size +scenery-tile-size+) (x (* cx size)) (z (* cz size))
+           (dx (max 0f0 (- x (v3-x pos)) (- (v3-x pos) (+ x size))))
+           (dz (max 0f0 (- z (v3-z pos)) (- (v3-z pos) (+ z size)))))
+      (sqrt (+ (* dx dx) (* dz dz))))))
+
+(defun r40-scenery-grass-p (key)
+  (member key '(:tuft :tuft-mid :tuft-far :blade :blade-mid :blade-far)))
+
+(defun r40-scenery-vegetation-p (key)
+  (and (consp key) (or (member :vegetation key) (some #'r40-scenery-vegetation-p key))))
+
+(defun r40-lite-mesh-triangles (key original profile)
+  ;; The established low-end stock variants are applied by lighter-world-frame.
+  ;; Count the real submitted mesh rather than its high detail packet source.
+  (if (and (eq profile :low-end) (keywordp key) (fboundp 'lite-stock-meshes))
+      (let ((mesh (gethash key (lite-stock-meshes))))
+        (if mesh (mesh-triangle-count mesh) original))
+      original))
+
+(defun r40-select-scenery (tiles pos profile mesh-key-fn cost-fn batch-key-fn)
+  "Build a sorted fixed-landmark reservation before choosing optional plants.
+   Every nearby road, shrine and architecture batch remains whole; near solid
+   foliage remains visible using the source far LOD if needed. No cutoff ever
+   removes collision data, and no mesh is truncated mid-triangle."
+  (multiple-value-bind (radius near mid budget) (r40-scenery-profile profile)
+    (let* ((candidates
+             (stable-sort (loop for tile in tiles for distance = (r40-scenery-distance (car tile) pos)
+                                when (<= distance radius) collect (cons distance tile))
+                          #'< :key #'car))
+           (used 0) (fixed-cost 0) (near-cost 0) (coarsened 0) (omitted 0)
+           (result nil) (plants nil) (chosen (make-hash-table :test #'equal)))
+      ;; Reserve fixed scenery before discretionary vegetation, regardless of
+      ;; budget. This also keeps road connections and multi-mesh lanterns intact.
+      (dolist (item candidates)
+        (destructuring-bind (distance key &rest levels) item
+          (let* ((important (<= distance near))
+                 (level (cond ((eq profile :low-end) 2)
+                              ((and important (eq profile :quality)) 0)
+                              ((<= distance mid) 1) (t 2)))
+                 (grass-range (case profile (:low-end 4f0) (:performance 16f0) (otherwise 55f0))))
+            (when (and (= level 2) (<= distance mid)) (incf coarsened))
+            (dolist (b (nth level levels))
+              (let ((n (funcall cost-fn b))
+                    (grass (r40-scenery-grass-p (funcall mesh-key-fn b))))
+                (cond
+                  ((not (r40-scenery-vegetation-p (funcall batch-key-fn b)))
+                   (incf used n)
+                   (incf fixed-cost n)
+                   (setf (gethash key chosen) t)
+                   (push b result))
+                  ((and important (not grass))
+                   (incf used n)
+                   (incf near-cost n)
+                   (setf (gethash key chosen) t)
+                   (push b result))
+                  ((and grass (> distance grass-range)) (incf omitted))
+                  (t (push (list key b n) plants))))))))
+      ;; Nearest optional vegetation wins, after mandatory objects and actors
+      ;; have their own reserved budgets. Prefer complete geometry batches.
+      (dolist (entry (nreverse plants))
+        (destructuring-bind (key b n) entry
+          (if (<= (+ used n) budget)
+              (progn
+                (incf used n)
+                (setf (gethash key chosen) t)
+                (push b result))
+              (incf omitted))))
+      (setf *r40-scenery-stats*
+            (list :chunks (hash-table-count chosen) :triangles used :fixed fixed-cost
+                  :near-solid near-cost :coarse coarsened :omitted omitted :budget budget))
+      (nreverse result))))
+
+(defun r40-unpacked-scenery-batches (scenery pos &optional (profile :balanced))
   (if (null (scenery-chunks scenery)) (scenery-batches scenery)
-      (loop with radius = (case profile (:low-end (if (member :leaf-mobile-build *features*) 45f0 86f0)) (:performance 115f0) (t 146f0))
-            for ((cx cz) . levels) in (spatial-grid-circle-query (scenery-partition (scenery-chunks scenery))
-                                                                (v3-x pos) (v3-z pos) radius)
-            for dx = (max 0.0 (- (abs (- (* (+ cx .5) +scenery-tile-size+) (v3-x pos))) (* .5 +scenery-tile-size+)))
-            for dz = (max 0.0 (- (abs (- (* (+ cz .5) +scenery-tile-size+) (v3-z pos))) (* .5 +scenery-tile-size+)))
-            for distance = (sqrt (+ (* dx dx) (* dz dz)))
-            for near = (case profile (:quality 28.0) (:performance -1.0) (:low-end -1.0) (t 1.0))
-            for mid = (case profile (:quality 60.0) (:performance 14.0) (:low-end 5.0) (t 38.0))
-            when (< distance radius)
-              append (remove-if (lambda (b)
-                                  (and (> distance (case profile (:low-end (if (member :leaf-mobile-build *features*) 11.0 27.0)) (:performance 40.0) (t 55.0))) (member (mesh-data-key (batch-mesh b)) '(:tuft :tuft-mid :tuft-far :blade :blade-mid :blade-far))))
-                                (nth (cond ((< distance near) 0) ((< distance mid) 1) (t 2)) levels)))))
+      (multiple-value-bind (radius) (r40-scenery-profile profile)
+        (r40-select-scenery
+          (spatial-grid-circle-query (scenery-partition (scenery-chunks scenery))
+                                     (v3-x pos) (v3-z pos) radius)
+          pos profile
+          (lambda (b) (mesh-data-key (batch-mesh b)))
+          (lambda (b) (* (batch-count b)
+                         (r40-lite-mesh-triangles (mesh-data-key (batch-mesh b))
+                                                   (mesh-triangle-count (batch-mesh b)) profile)))
+          #'batch-key))))
+
+(defun visible-scenery-batches (scenery pos &optional (profile :balanced))
+  (r40-unpacked-scenery-batches scenery pos profile))

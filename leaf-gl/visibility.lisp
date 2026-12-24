@@ -185,3 +185,183 @@
       (setf *visibility-parent-tests* parent-tests *visibility-leaf-tests* leaf-tests
             *visibility-skipped-leaves* skipped)
       (nreverse result))))
+
+;;;; R40: geometry submission governor. Immutable frame protocol and source
+;;;; simulation stay untouched. Budgeting occurs AFTER independent visibility
+;;;; and BEFORE static-tile merging and GPU residency.
+(defstruct render-pressure
+  (cost 0f0 :type single-float) (gpu 0f0 :type single-float)
+  (slow 0f0 :type single-float) (fast 0f0 :type single-float)
+  (age 0f0 :type single-float) (level 0 :type fixnum))
+(defvar *render-pressure* (make-render-pressure))
+(defun render-budget-governor-update (state dt cost &optional (gpu 0f0) (thermal -1) (enabled t))
+  "Exact C governor thresholds; cost is observed wall milliseconds, optional
+GPU time is a separate sample rather than inferred from presentation."
+  (unless enabled
+    (setf (render-pressure-cost state) 0f0 (render-pressure-gpu state) 0f0
+          (render-pressure-slow state) 0f0 (render-pressure-fast state) 0f0
+          (render-pressure-age state) 0f0 (render-pressure-level state) 0)
+    (return-from render-budget-governor-update 0))
+  (let* ((dt (clampf (float dt 1f0) 0f0 .25f0))
+         (cost (if (> cost 0) (float cost 1f0) 33f0))
+         (blend (min 1f0 (* dt 4f0))))
+    (setf (render-pressure-cost state)
+          (if (plusp (render-pressure-cost state))
+              (lerpf (render-pressure-cost state) cost blend) cost))
+    (when (plusp gpu)
+      (setf (render-pressure-gpu state)
+            (if (plusp (render-pressure-gpu state))
+                (lerpf (render-pressure-gpu state) (float gpu 1f0) blend)
+                (float gpu 1f0))))
+    (let* ((stress (max (render-pressure-cost state) (render-pressure-gpu state)))
+           (floor (cond ((>= thermal 3) 2) ((= thermal 2) 1) (t 0))))
+      (setf (render-pressure-level state) (max floor (render-pressure-level state)))
+      (cond ((or (> stress 48f0) (>= thermal 2))
+             (incf (render-pressure-slow state) dt) (setf (render-pressure-fast state) 0f0)
+             (when (and (>= (render-pressure-slow state) (cond ((> stress 85f0) .8f0) ((> stress 60f0) 1.4f0) (t 2.5f0)))
+                        (< (render-pressure-level state) 3))
+               (incf (render-pressure-level state))
+               (setf (render-pressure-slow state) 0f0 (render-pressure-age state) 0f0)))
+            ((and (< stress 33.5f0) (< thermal 2))
+             (incf (render-pressure-fast state) dt) (setf (render-pressure-slow state) 0f0)
+             (when (and (> (render-pressure-fast state) 15f0) (> (render-pressure-age state) 15f0)
+                        (> (render-pressure-level state) floor))
+               (decf (render-pressure-level state))
+               (setf (render-pressure-fast state) 0f0 (render-pressure-age state) 0f0)))
+            (t (setf (render-pressure-fast state) 0f0 (render-pressure-slow state) 0f0))))
+    (incf (render-pressure-age state) dt)
+    (render-pressure-level state)))
+
+(defun render-budget-limits (profile mobile &optional (level 0))
+  "Values: scenery, actor, effect, and shadow triangles. C parity for mobile
+low/performance budgets; desktop budgets allow a richer whole scene."
+  (let ((p (max 0 (min 3 level))))
+    (if mobile
+        (values (aref (case profile (:low-end #(28000 22000 17000 13000))
+                                   (:performance #(45000 33000 24000 17500))
+                                   (:balanced #(80000 60000 45000 33000))
+                                   (t #(120000 95000 70000 45000))) p)
+                (aref #(38333 32000 26000 21000) p)
+                (aref #(14000 12000 10000 8000) p)
+                (if (zerop p) 50000 30000))
+        (case profile
+          (:low-end (values 75000 100000 24000 80000))
+          (:performance (values 120000 140000 38000 120000))
+          (:balanced (values 260000 180000 50000 200000))
+          (otherwise (values 500000 300000 80000 350000))))))
+
+(defun budget-batch-root (key)
+  "The prefix of a model-parts key, through any LOD/seed wrappers."
+  (loop while (consp key)
+        when (eq (car key) :entity) return key
+        when (eq (car key) :tile) return key
+        do (setf key (car key))
+        finally (return key)))
+(defun budget-key-contains-p (key marker)
+  (or (eq key marker) (and (consp key) (some (lambda (part) (budget-key-contains-p part marker)) key))))
+
+(defun budget-vegetation-key-p (key)
+  "Only tagged vegetation is discretionary. Legacy packs predate the tag and
+   retain SCENERY-* keys; recognize the known vegetation primitive prefixes,
+   never infer that an unknown or custom authored asset is disposable."
+  (or (budget-key-contains-p key :vegetation)
+      (if (consp key)
+          (some #'budget-vegetation-key-p key)
+          (and (symbolp key)
+               (let ((name (symbol-name key)))
+                 (some (lambda (prefix) (eql (search prefix name) 0))
+                       '("SCENERY-CROWN-" "SCENERY-TRUNK-" "SCENERY-PINE-" "SCENERY-TUFT-"
+                         "SCENERY-BLADE-" "SCENERY-BOULDER-" "SCENERY-MUSHROOM-")))))))
+
+(defun budget-fixed-root-p (root)
+  "Preserve the puzzle/settlement silhouette, not merely an arbitrary radius
+   of anonymous opaque geometry. Entity groups use the same source kind keys
+   regardless of LOD, seed or packed-stream wrappers."
+  (if (and (consp root) (eq (car root) :entity))
+      (member (second root) '(:lantern :accord-lantern :fragment :withered :sprout :stone :plinth
+                              :frontier-house :frontier-stall :village-hall :village-garden
+                              :village-gate :village-well :village-lantern :village-bench
+                              :arena :world-body :pool :shrine :witness :dojo :heritage-site
+                              :border-camp :railway-station :bell :ruin :cave))
+      (member root '(:opening-architecture :bell-court-witnesses :pillars :pillar-trims :floors
+                     :graded-road :built-road :road-projects :city-construction
+                     :rail-bed :rail-ties :rail-steel :rail-bridge-piers :ruin-dynamic))))
+
+(defun budget-batch-category (b root tile)
+  (cond ((member (batch-material b) '(:terrain :water)) :terrain)
+        ((and tile (budget-vegetation-key-p root)) :scenery)
+        ((or tile (budget-fixed-root-p root)) :fixed)
+        ((eq (batch-material b) :toon) :actor)
+        (t :effect)))
+
+(defun budget-ground-distance2 (b focus)
+  (let* ((bounds (packed-batch-bounds b)) (c (car bounds)) (e (cdr bounds))
+         (dx (max 0f0 (- (abs (- (v3-x c) (v3-x focus))) (v3-x e))))
+         (dz (max 0f0 (- (abs (- (v3-z c) (v3-z focus))) (v3-z e)))))
+    (+ (* dx dx) (* dz dz))))
+(defun budget-batch-triangles (b)
+  (* (batch-count b) (mesh-triangle-count (batch-mesh b))))
+(defstruct budget-group key category (distance most-positive-single-float) (triangles 0)
+  important (order 0) batches)
+(defun budget-pass-batches (batches focus profile mobile &key shadow (level (if mobile (render-pressure-level *render-pressure*) 0)))
+  "Return selected immutable batches and counters. Complete groups, never
+individual anatomical pieces, are admitted nearest first. Terrain coverage,
+water, the player, nearby actors, authored roads/props within 48m and the current vegetation chunk are retained
+even if they exhaust the discretionary budget. Shadow uses a strict separate
+limit and may draw a caster outside the camera frustum."
+  (multiple-value-bind (scenery-limit actor-limit effect-limit shadow-limit)
+      (render-budget-limits profile mobile level)
+    (let ((groups (make-hash-table :test #'equal)) (ordered nil) (selected (make-hash-table :test #'eq))
+          (scenery 0) (fixed 0) (actors 0) (effects 0) (terrain 0) (shadows 0) (dropped 0) (culled-triangles 0)
+          (important 0) (ordinal 0))
+      (dolist (b batches)
+        (let* ((root (budget-batch-root (batch-key b)))
+               (tile (and (consp root) (eq (car root) :tile) (second root)))
+               (category (budget-batch-category b root tile))
+               (key (cond (tile (list category tile)) ((eq category :terrain) (list category (batch-key b))) (t (list category root))))
+               (distance (budget-ground-distance2 b focus))
+               (hero (member root '(:tanuki :cho)))
+               (essential (or (and (not shadow) (eq category :terrain)) hero
+                              (and (eq category :fixed) (<= distance (* 48f0 48f0)))
+                              (and (eq category :scenery) tile (equal tile (list (floor (v3-x focus) 24) (floor (v3-z focus) 24))))
+                              (and (eq category :actor) (< distance (* 15f0 15f0)))
+                              (and (eq category :effect) (< distance (* 30f0 30f0)))))
+               (g (or (gethash key groups)
+                      (let ((g (make-budget-group :key key :category category :order ordinal)))
+                        (incf ordinal) (push g ordered) (setf (gethash key groups) g)))))
+          (incf (budget-group-triangles g) (budget-batch-triangles b))
+          (setf (budget-group-distance g) (min distance (budget-group-distance g))
+                (budget-group-important g) (or essential (budget-group-important g)))
+          (push b (budget-group-batches g))))
+      ;; Stable ordering within equally distant groups; source draw order is
+      ;; restored afterwards (including translucent effects).
+      (setf ordered (stable-sort (nreverse ordered)
+          (lambda (a b)
+            (let ((ia (budget-group-important a)) (ib (budget-group-important b)))
+              (cond ((not (eq (not (null ia)) (not (null ib)))) ia)
+                    ((and shadow (not (eq (budget-group-category a) (budget-group-category b))))
+                     (< (position (budget-group-category a) '(:actor :fixed :scenery :terrain :effect))
+                        (position (budget-group-category b) '(:actor :fixed :scenery :terrain :effect))))
+                    (t (< (budget-group-distance a) (budget-group-distance b))))))))
+      (dolist (g ordered)
+        (let* ((n (budget-group-triangles g)) (cat (budget-group-category g))
+               (used (ecase cat (:terrain terrain) (:scenery scenery) (:fixed fixed) (:actor actors) (:effect effects)))
+               (limit (ecase cat (:terrain most-positive-fixnum) (:scenery scenery-limit) (:fixed scenery-limit) (:actor actor-limit) (:effect effect-limit)))
+               (keep (if shadow (<= (+ shadows n) shadow-limit)
+                         (or (budget-group-important g) (<= (+ used n) limit)))))
+          (if keep
+              (progn
+                (when (budget-group-important g) (incf important n))
+                (if shadow (incf shadows n)
+                    (ecase cat (:terrain (incf terrain n)) (:scenery (incf scenery n)) (:fixed (incf fixed n)) (:actor (incf actors n)) (:effect (incf effects n))))
+                (dolist (b (budget-group-batches g)) (setf (gethash b selected) t)))
+              (progn (incf dropped (length (budget-group-batches g))) (incf culled-triangles n)))))
+      (values (remove-if-not (lambda (b) (gethash b selected)) batches)
+              (if shadow
+                  (list :budget-shadow-limit shadow-limit :budget-shadow-triangles shadows
+                        :budget-shadow-culled dropped :budget-shadow-triangles-culled culled-triangles)
+                  (list :budget-pressure level :budget-scenery-limit scenery-limit :budget-scenery-triangles scenery
+                        :budget-fixed-triangles fixed :budget-actor-limit actor-limit :budget-actor-triangles actors
+                        :budget-effect-limit effect-limit :budget-effect-triangles effects
+                        :budget-terrain-triangles terrain :budget-protected-triangles important
+                        :budget-scene-culled dropped :budget-scene-triangles-culled culled-triangles))))))
