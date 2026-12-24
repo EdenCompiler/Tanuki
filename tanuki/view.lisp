@@ -139,6 +139,30 @@ mandala is open, and with :talk when the tanuki is talking to it."
                (setf (gethash mesh *support-position-cache*) packed)))
          3))))
 
+(defun r55-support-vertex-depth (vertices stride matrix near sampler)
+  "Exact CPU fallback on packed positions, with invariant matrix coefficients
+   held in typed locals, no vertex objects or generic terrain dispatch."
+  (declare (type (simple-array single-float (*)) vertices matrix)
+           (type fixnum stride) (type single-float near) (type function sampler)
+           (optimize (speed 3) (safety 1) (debug 1)))
+  (let ((a0 (aref matrix 0)) (a1 (aref matrix 1)) (a2 (aref matrix 2))
+        (b0 (aref matrix 4)) (b1 (aref matrix 5)) (b2 (aref matrix 6))
+        (c0 (aref matrix 8)) (c1 (aref matrix 9)) (c2 (aref matrix 10))
+        (tx (aref matrix 12)) (ty (aref matrix 13)) (tz (aref matrix 14))
+        (limit (+ near .04f0)) (depth 0f0))
+    (declare (type single-float a0 a1 a2 b0 b1 b2 c0 c1 c2 tx ty tz limit depth))
+    (loop for i fixnum from 0 below (length vertices) by stride
+          for x single-float = (aref vertices i)
+          for y single-float = (aref vertices (+ i 1))
+          for z single-float = (aref vertices (+ i 2))
+          for wy single-float = (+ ty (* x a1) (* y b1) (* z c1))
+          when (< wy limit)
+            do (let* ((wx (+ tx (* x a0) (* y b0) (* z c0)))
+                      (wz (+ tz (* x a2) (* y b2) (* z c2)))
+                      (height (float (funcall sampler wx wz) 1f0)))
+                 (setf depth (max depth (- height wy)))))
+    depth))
+
 (defvar *mobile-support-registry* nil)
 (defun support-part-depth (terrain meshes part ground)
   "Maximum visible penetration of this lower-body part. Cheap bounds reject
@@ -187,23 +211,13 @@ mandala is open, and with :talk when the tanuki is talking to it."
                (deep 0f0))
           (when (< ly (+ near .04f0))
             (multiple-value-bind (verts stride)
-                (if (and *mobile-support-registry* (fboundp 'r14-support-vertex-depth))
-                    (support-position-vertices mesh)
-                    (values (mesh-data-vertices mesh) +vertex-floats+))
+                (support-position-vertices mesh)
               (declare (type (simple-array single-float (*)) verts) (type fixnum stride))
               (if (and *mobile-support-registry* (fboundp 'r14-support-vertex-depth))
                   (setf deep (if (fboundp 'r15-fast-support-depth)
                                  (r15-fast-support-depth terrain verts mat near flat cx cz rx rz sampler (second contact) (not (null contact)) stride)
                                  (r14-support-vertex-depth verts mat near flat sampler stride)))
-                  (progn
-                    (loop for i fixnum from 0 below (length verts) by +vertex-floats+
-                          for x = (aref verts i) for y = (aref verts (+ i 1)) for z = (aref verts (+ i 2))
-                          for wy = (+ (aref mat 13) (* x (aref mat 1)) (* y (aref mat 5)) (* z (aref mat 9)))
-                          when (< wy (+ near .04f0))
-                            do (if flat (setf deep (max deep (- near wy)))
-                                   (let ((wx (+ cx (* x (aref mat 0)) (* y (aref mat 4)) (* z (aref mat 8))))
-                                         (wz (+ cz (* x (aref mat 2)) (* y (aref mat 6)) (* z (aref mat 10)))))
-                                     (setf deep (max deep (- (terrain-height terrain wx wz) wy))))))))))
+                  (setf deep (r55-support-vertex-depth verts stride mat (float near 1f0) sampler)))))
           deep)))))
 
 (defun grounded-creature-parts (g parts pos)
@@ -1277,6 +1291,7 @@ support feet don't move when detail changes. Cached by source mesh identity."
 ;;;; Preserve immutable packed buffers and GPU residency: one cached recolor per
 ;;;; original static instance array, not a new upload on every frame.
 (defvar *ink-scenery-cache* (make-hash-table :test #'eq :weakness :key))
+(defvar *r55-ink-batch-cache* (make-hash-table :test #'eq :weakness :key))
 (defun campaign-ink-scenery-batches (g batches)
   (if (not (campaign-chromatic-mode-p (game-world g))) batches
       (mapcar
@@ -1290,7 +1305,11 @@ support feet don't move when detail changes. Cached by source mesh identity."
                                (when (> (hash-table-count *ink-scenery-cache*) 768)
                                  (clrhash *ink-scenery-cache*))
                                (setf (gethash source *ink-scenery-cache*) data)))))
-               (batch-with b :data ink))))
+               (or (gethash b *r55-ink-batch-cache*)
+                   (progn
+                     (when (>= (hash-table-count *r55-ink-batch-cache*) 768)
+                       (clrhash *r55-ink-batch-cache*))
+                     (setf (gethash b *r55-ink-batch-cache*) (batch-with b :data ink)))))))
        batches)))
 (defun world-frame (g)
   "PURE: the valley, and everything in it, as one picture description."

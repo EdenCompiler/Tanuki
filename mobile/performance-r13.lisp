@@ -103,7 +103,10 @@
 (defun r36-build-atlas-layer (g cx cy radius range)
   "Build only the actual requested layout; prepack on the view owner."
   (incf *r36-atlas-rebuild-count*)
-  (let ((items (atlas-terrain g cx cy radius range)))
+  (let* ((small (and (eq (settings-graphics (game-settings g)) :low-end) (<= radius 80f0)))
+         (*r55-atlas-rings* (if small 8 12))
+         (*r55-atlas-sides* (if small 48 72))
+         (items (atlas-terrain g cx cy radius range)))
     (list :atlas-layer items (leaf-gl::tessellate-ui-items items))))
 (defvar *r16-map-overlay-key* nil)
 (defvar *r16-map-overlay* nil)
@@ -124,7 +127,7 @@
   (let* ((range (minimap-range g)) (p (player-pos (game-player g)))
          (scale (/ radius range)) (world (game-world g))
          (key (list (game-terrain g) (world-flag world :fog 0) cx cy radius range
-                    (creative-p g) (side-trip-p g)))
+                    (creative-p g) (side-trip-p g) (settings-graphics (game-settings g))))
          (anchor *r13-map-anchor*))
     (when (or (null anchor) (not (equal key *r13-map-key*))
               (> (xz-distance p anchor) (min 4f0 (* range .10f0))))

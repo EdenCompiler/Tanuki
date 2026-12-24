@@ -1,4 +1,85 @@
-# Android build: R54
+# Android build: R55
+
+R55 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
+SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity
+preview (`org.leaf.tanuki.r55preview`, version 55/5.5-mobile-alpha) installs
+separately from R54. No Java/DEX application. Optimized runtime systems are
+computed from persistent state, leaving the verified static valley pack
+unchanged.
+
+Reproduce the incremental mobile build using the verified R54 APK and the
+cross-toolchain setup described below:
+
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R54-Android-ARM64-Preview.apk --reuse-launcher
+    export HOME="$PWD/dist/android/runtime-home"
+    export LEAF_R55_CHANGED="tanuki/game.lisp tanuki/gear.lisp tanuki/minimap.lisp tanuki/progression-adventure.lisp tanuki/view.lisp tanuki/world-generator.lisp tanuki/world.lisp"
+    ecl -norc -shell mobile/recompile-r55-modules.lisp
+    # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    ecl -norc -shell mobile/compile-native-hot.lisp
+    ecl -norc -shell mobile/compile-native-runtime.lisp
+    # Reuse the static valley only after verifying the hash and unchanged static inputs.
+    sha256sum dist/android/precompiled/valley.bin
+    # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
+    printf 'R55 verified unchanged R54 static valley\n' > dist/android/valley-r55.ok
+    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
+    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R55-preview.xml sbcl --script build-android.lisp
+    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
+
+Both game AOT libraries are rebuilt from R55 source; the current mobile entry,
+UI and portable fallback use the same gameplay and performance policies. Native controls support simultaneous movement, camera and actions, a contextual spell workbench, direct conversation choices and an optional keyboard. Physical phone
+performance and audio remain unverified.
+
+### Repeatable host-only mobile CPU checks
+
+Stage the packed release assets under a disposable HOME (never an existing
+player save folder), then run from the project root:
+
+    mkdir -p /tmp/tanuki-cpu-check/leaf-app
+    cp dist/android/assets/sculpts.bin /tmp/tanuki-cpu-check/
+    cp dist/android/precompiled/{valley,albedo}.bin /tmp/tanuki-cpu-check/leaf-app/
+    HOME=/tmp/tanuki-cpu-check taskset -c 0,1 prlimit --as=3221225472:3221225472 ecl -norc -shell tests/r55-mobile-cpu-benchmark.lisp
+    HOME=/tmp/tanuki-cpu-check taskset -c 0,1 prlimit --as=3221225472:3221225472 ecl -norc -shell tests/r55-mobile-pipeline-stability.lisp
+
+The 100-frame fixture uses the signed release's portable modules and Android
+policy code, authentic touch movement/camera and baked streaming data. It
+reports cold world setup, warm CPU step/frame construction quantiles, batch
+and triangle counts, and streaming residency. The 3 GiB address-space bound
+and two-core host affinity are deliberately constrained, but the x86 host,
+portable ECL fallback, and absence of physical Mali GPU rendering mean
+these are not Moto G24 FPS, memory usage, native AOT or thermal measurements.
+
+### R54 → R55 controlled host results
+
+One sequential, unloaded comparison used the same x86 host ECL 26.5.5,
+CPU cores 0 and 1, 3 GiB virtual address-space cap, fresh isolated homes,
+identical baked sculpt/valley bytes, 100 touch-driven frames and 90 warm
+samples (first 10 excluded). Simulation movement was 11.98 m in each run.
+
+| Metric (host CPU only) | R54 | R55 |
+| --- | ---: | ---: |
+| Simulation median | 12.05 ms | 7.72 ms |
+| Simulation p90 | 22.79 ms | 19.74 ms |
+| Frame construction median | 35.47 ms | 27.30 ms |
+| Frame construction p90 | 73.31 ms | 54.25 ms |
+| Mean HUD stage | 17.81 ms | 7.09 ms |
+| Mean entity preparation stage | 8.62 ms | 9.95 ms |
+| Cold world setup | 782.5 ms | 761.3 ms |
+| First cold frame construction | 943.95 ms | 840.86 ms |
+| Warm p50/p90 triangle counts | 90,891 / 94,111 | 90,891 / 94,111 |
+| Warm p50/p90 batch counts | 223 / 223 | 223 / 223 |
+
+Both runs retained 118/9,756 stock batches, 35/354 meshes, and opened four
+stream packets. Both used the portable bytecode runtime and prepared actual
+frame descriptions, but did not submit physical GPU draws. Native ARM64
+device FPS, thermal throttling, memory use, audio, and installation behavior
+are **not** inferred from these measurements. One noisy preliminary R55 run
+overlapping compilation showed higher p90; the table is the deliberate
+unloaded repeat. The separate live parallel test completed 24 ordered
+movement frames and stopped its workers cleanly on opening the journal.
+
+## Historical R54 release notes
 
 R54 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
 SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity

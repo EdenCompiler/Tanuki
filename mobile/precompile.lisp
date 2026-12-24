@@ -28,6 +28,6 @@
              (load file :verbose nil :print nil))
            (push name names))
   (with-open-file (out (merge-pathnames "manifest.sexp" output) :direction :output :if-exists :supersede)
-    (write (list :leaf-release 54 :platform-count (length platform) :modules (nreverse names)) :stream out :readably t))
+    (write (list :leaf-release 55 :platform-count (length platform) :modules (nreverse names)) :stream out :readably t))
   (format t "~&PRECOMPILED ~D modules (~D platform).~%" (length all) (length platform)))
 (ext:quit)

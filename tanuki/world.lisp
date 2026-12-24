@@ -271,10 +271,36 @@ Scratch comes from the per-lane cache; nested queries check out their own."
   "Spatially relevant entities, retaining stable ID order. KINDS NIL means all."
   (ecs-near (world-columns world kinds) pos range strict))
 
+(defun r55-near-property-candidates (world pos)
+  "One exact eight-pace neighborhood per immutable map and XZ position.
+   Reuse the distances for all contextual property queries in this step/frame,
+   including mod-authored properties. Civic eligibility is checked later."
+  (let* ((cache *world-query-cache*)
+         (table (or (gethash :r55-property-near cache)
+                    (setf (gethash :r55-property-near cache) (make-hash-table :test #'equal))))
+         (key (list (world-entities world) (v3-x pos) (v3-z pos))))
+    (multiple-value-bind (items found) (gethash key table)
+      (if found items
+          (let ((items nil))
+            (ecs-map-near (world-columns world) pos 8f0
+                          (lambda (e distance) (push (cons distance e) items)))
+            (when (>= (hash-table-count table) 16) (clrhash table))
+            (setf (gethash key table) (nreverse items)))))))
+
 (defun world-nearest-property (world prop pos range)
   "Single nearest entity; no sorted list or per-candidate allocations.
    Radius rejection precedes property and civic checks. Equal distances
    select the smallest ID, matching the original sorted entity list."
+  (when (and *world-query-cache* (<= 0 range 8f0))
+    (let ((best nil) (limit range))
+      (dolist (candidate (r55-near-property-candidates world pos) best)
+        (let ((distance (car candidate)) (e (cdr candidate)))
+          (when (and (<= distance limit)
+                     (or (null best) (< distance limit) (< (entity-id e) (entity-id best)))
+                     (entity-prop e prop) (not (entity-prop e :civic-planned))
+                     (civic-resident-present-p world e))
+            (setf best e limit distance))))
+      (return-from world-nearest-property best)))
   (let ((best nil) (limit range) (px (v3-x pos)) (pz (v3-z pos))
         (columns nil))
     (declare (type single-float px pz))

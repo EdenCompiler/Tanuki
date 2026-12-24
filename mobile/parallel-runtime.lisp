@@ -68,10 +68,12 @@
                  *r14-road-data* *support-position-cache* *civic-collision-cache* *scar-index-cache* *civic-vegetation-cache*
                  *ruin-gate-collider-cache* *room-interior-collider-cache* *built-road-batch-cache*
                  *railway-cache* *scenery-partition-cache* *lite-batch-cache* *terrain-lite-cache*
+                 *opening-recovery-collision-cache* *regional-recovery-collider-cache* *dungeon-gate-cache*
                  *phone-render-meshes* *phone-render-batches* *static-entity-parts* *support-mesh-bounds*))
          (strong '(*r15-sim-costs* *r14-view-costs* *r14-entity-parts-cache* *r14-entity-batch-cache* *r24-static-prop-cache* *r24-opaque-prop-batches*
                    *r16-serpent-poses* *architect-house-cache* *room-visual-cache*
-                   *culture-house-cache* *civic-road-blueprints* *pt-br-dynamic-cache*))
+                   *culture-house-cache* *civic-road-blueprints* *pt-br-dynamic-cache*
+                   *generated-resident-profiles*))
          (vars (append weak strong '(*r15-view-neighborhood* *r15-view-entities* *r14-resting-hero*
                                      *r13-map-anchor* *r13-map-key* *r13-map-layer*
                                      *r16-map-overlay-key* *r16-map-overlay* *r12-hud-key* *r12-hud-value*
@@ -93,6 +95,8 @@
                   (*civic-collision-cache* . 96) (*scar-index-cache* . 96)
                   (*civic-vegetation-cache* . 96) (*ruin-gate-collider-cache* . 96)
                   (*room-interior-collider-cache* . 96) (*built-road-batch-cache* . 96)
+                  (*opening-recovery-collision-cache* . 16) (*regional-recovery-collider-cache* . 16)
+                  (*dungeon-gate-cache* . 16)
                   (*railway-cache* . 96) (*scenery-partition-cache* . 32)
                   (*lite-batch-cache* . 512) (*terrain-lite-cache* . 128)
                   (*phone-render-meshes* . 384) (*phone-render-batches* . 512)
@@ -234,6 +238,12 @@
 (defun r17-start-pipeline (initial step view &key latest stop-p player-lane)
   "Host fixture and future Android lanes. STEP receives state and command;
    VIEW receives a state. LATEST replaces stale *render* snapshots only."
+  ;; Authored dialogue profile initialization writes to the shared localization
+  ;; catalog. Do that on the owner before either worker is launched.
+  (when (and (boundp '+campaign-atlas-local-npcs+) (fboundp 'speech-atlas-profile))
+    (dolist (region +campaign-atlas-local-npcs+)
+      (loop for i below (length (cdr region))
+            do (speech-atlas-profile (campaign-atlas-npc-id (car region) i)))))
   (let ((p (make-r17-pipeline :latest-state initial
                                :player-lane (when player-lane (ignore-errors (r27-start-player-lane player-lane))))))
     (setf (r17-pipeline-sim-worker p)

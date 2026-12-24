@@ -140,17 +140,26 @@
           when segment collect (atlas-stroke (first segment) (second segment) 0.6
                                               (v4 0.28 0.33 0.24 (if overview (+ 0.13 (* 0.19 seen)) 0.36))))))
 
+(defvar *r55-atlas-rings* 12)
+(defvar *r55-atlas-sides* 72)
+(defvar *r55-atlas-direction-cache* (make-hash-table :test #'eql))
+(defun r55-atlas-directions (sides)
+  (or (gethash sides *r55-atlas-direction-cache*)
+      (setf (gethash sides *r55-atlas-direction-cache*)
+            (coerce (loop for i below sides for angle = (* +tau+ (/ i sides))
+                          collect (cons (cos angle) (sin angle))) 'vector))))
 (defun atlas-terrain (g cx cy radius range)
   "Concentric triangulation samples the real terrain continuously around Poko.
    No cell snapping; the rim is a true circle and fog is read, never changed."
   (let* ((terrain (game-terrain g)) (world (game-world g)) (pos (player-pos (game-player g)))
          (ox (v3-x pos)) (oz (v3-z pos)) (scale (/ radius range))
-         (rings 12) (sides 72) (grid (make-array (1+ rings))) (triangles nil) (contours nil))
+         (rings *r55-atlas-rings*) (sides *r55-atlas-sides*)
+         (directions (r55-atlas-directions sides)) (grid (make-array (1+ rings))) (triangles nil) (contours nil))
     (setf (aref grid 0) (vector (atlas-sample terrain world cx cy cx cy ox oz scale)))
     (loop for ring from 1 to rings for r = (* radius (/ ring rings))
           do (setf (aref grid ring)
-                   (coerce (loop for i below sides for a = (* +tau+ (/ i sides))
-                                collect (atlas-sample terrain world (+ cx (* r (cos a))) (+ cy (* r (sin a)))
+                   (coerce (loop for i below sides
+                                collect (atlas-sample terrain world (+ cx (* r (car (aref directions i)))) (+ cy (* r (cdr (aref directions i))))
                                                       cx cy ox oz scale)) 'vector)))
     (labels ((emit (pts)
                (push (atlas-triangle pts) triangles)
@@ -474,6 +483,19 @@
          append (list (ui-disc x y 6.2 +atlas-parchment+)
                       (ui-text (- x 4.2) (- y 5.5) 1.4 name +atlas-ink+)))))
 
+(defvar *r55-atlas-terrain-cache* nil)
+(defun r55-atlas-terrain (g cx cy radius range)
+  "Reuse identical sample coordinates/fog. The map is still exact during
+movement, and every live marker is projected independently each frame."
+  (let* ((p (player-pos (game-player g)))
+         (key (list (game-terrain g) (world-flag (game-world g) :fog 0)
+                    (v3-x p) (v3-z p) cx cy radius range *r55-atlas-rings* *r55-atlas-sides*)))
+    (if (equal key (car *r55-atlas-terrain-cache*))
+        (cdr *r55-atlas-terrain-cache*)
+        (let ((layer (atlas-terrain g cx cy radius range)))
+          (setf *r55-atlas-terrain-cache* (cons key layer))
+          layer))))
+
 (defun minimap-illustration (g cx cy radius)
   "Always center Poko, scroll continuously, then overlay real signs in clear layers."
   (when (and (member :leaf-mobile-build *features*) (fboundp 'r13-minimap-illustration))
@@ -484,7 +506,7 @@
                   (ui-disc cx cy (+ radius 4) +atlas-ink+)
                   (ui-disc cx cy (+ radius 1.7) +atlas-gold+)
                   (ui-disc cx cy radius +atlas-parchment+))
-            (atlas-terrain g cx cy radius range)
+            (r55-atlas-terrain g cx cy radius range)
             (atlas-obstacles g cx cy radius range)
             (atlas-roads g cx cy radius range)
             (atlas-opening-paths g cx cy radius range)

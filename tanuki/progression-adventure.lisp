@@ -504,25 +504,39 @@ No catch-up avalanche: credit at most three missed days, no closed towns."
                                               :yaw (+ (fifth back) 3.1415927f0))
                           :rig (rig-with (start-rig) :yaw (fifth back)
                                   :focus (v3 x (+ (terrain-height (game-terrain next) x z) 1.5f0) z)))))))
-(defun adventure-road-batches (g)
+(defun r55-build-road-gates (g gates)
   "Only nearby gates are submitted. The portal frame is a kit of shared
    geometry; no per-region meshes or resident world-scale arrays."
   (unless (or (not (campaign-p (game-world g))) (side-trip-p g) (dungeon-active-p (game-world g)))
-    (let ((parts nil) (p (player-pos (game-player g))) (w (game-world g)))
-      (dolist (gate (adventure-road-gates w))
+    (let ((parts nil) (w (game-world g)))
+      (dolist (gate gates)
         (destructuring-bind (other label x z yaw) gate
           (declare (ignore other label))
-          (when (< (xz-distance p (v3 x 0f0 z)) 100f0)
-            (let ((h (terrain-height (game-terrain g) x z)) (c (rgb .70 .60 .35)) (blue (rgb .45 .78 .96)))
+          (let ((h (terrain-height (game-terrain g) x z)) (c (rgb .70 .60 .35)) (blue (rgb .45 .78 .96)))
               (dolist (off '(-2.2f0 2.2f0))
                 (let ((px (+ x (* off (cos yaw)))) (pz (- z (* off (sin yaw)))))
                   (push (dungeon-box px (+ h 1.8f0) pz .45f0 1.8f0 .45f0 c yaw) parts)
                   (push (make-model-part :mesh :sphere :surface :gold
                           :inst (instance-at px (+ h 3.7f0) pz .3f0 .45f0 .3f0 blue :emissive .8f0 :corruptible 0f0)) parts)))
               (push (dungeon-box x (+ h 3.55f0) z 2.7f0 .20f0 .5f0 c yaw) parts)
-              (push (dungeon-box x (+ h .08f0) z 2.5f0 .08f0 1.3f0 blue yaw) parts)))))
-      (append (exploration-batches g) (model-parts->batches (list :adventure-road-gates (campaign-atlas-region-id w))
-                            (game-meshes g) parts :surfaces (game-surfaces g) :outline 1f0)))))
+              (push (dungeon-box x (+ h .08f0) z 2.5f0 .08f0 1.3f0 blue yaw) parts))))
+      (model-parts->batches (list :adventure-road-gates (campaign-atlas-region-id w))
+                            (game-meshes g) parts :surfaces (game-surfaces g) :outline 1f0))))
+
+(defvar *r55-road-gate-cache* nil)
+(defun adventure-road-batches (g)
+  "Keep static gate instance buffers across camera movement. Rebuild only when
+the visible gate set or exact terrain/asset catalogue changes."
+  (unless (or (not (campaign-p (game-world g))) (side-trip-p g) (dungeon-active-p (game-world g)))
+    (let* ((p (player-pos (game-player g)))
+           (gates (remove-if-not (lambda (r) (< (xz-distance p (v3 (third r) 0f0 (fourth r))) 100f0))
+                                  (adventure-road-gates (game-world g))))
+           (key (list (game-terrain g) (game-meshes g) (game-surfaces g)
+                      (campaign-atlas-region-id (game-world g)) gates))
+           (batches (if (equal key (car *r55-road-gate-cache*)) (cdr *r55-road-gate-cache*)
+                        (let ((value (r55-build-road-gates g gates)))
+                          (setf *r55-road-gate-cache* (cons key value)) value))))
+      (append (exploration-batches g) batches))))
 
 (defun adventure-prompt (g)
   (when (adventure-active-p g)
@@ -813,7 +827,7 @@ No catch-up avalanche: credit at most three missed days, no closed towns."
     (when r (make-menu-row :label (format nil "Return to ~A" (third r)) :value "+20s"
                            :hint "Only a restored shelter in this district. Unavailable in danger."
                            :action (lambda (g) (exploration-camp-travel g r))))))
-(defun exploration-batches (g)
+(defun r55-build-exploration-batches (g)
   ;; Tiny shared kits, bounded to visible sites. Uses existing geometry only.
   (let* ((w (game-world g)) (p (player-pos (game-player g))) (parts nil))
     (when (and (campaign-p w) (not (side-trip-p g)) (not (dungeon-active-p w)))
@@ -842,3 +856,21 @@ No catch-up avalanche: credit at most three missed days, no closed towns."
                                         :corruptible (if done 0f0 1f0))) parts))))
       (model-parts->batches (list :exploration (campaign-atlas-region-id w)) (game-meshes g) parts
                             :surfaces (game-surfaces g) :outline 1f0))))
+
+
+(defvar *r55-exploration-batch-cache* nil)
+(defun exploration-batches (g)
+  "Stable retained instance data for authored sites, while real visibility and
+completion/colour state invalidate immediately."
+  (let ((w (game-world g)) (p (player-pos (game-player g))))
+    (when (and (campaign-p w) (not (side-trip-p g)) (not (dungeon-active-p w)))
+      (let ((key (list (game-terrain g) (game-meshes g) (game-surfaces g)
+                      (campaign-atlas-region-id w)
+                      (loop for r in (exploration-local-sites w)
+                            when (and (exploration-state w r :point)
+                                      (< (xz-distance p (exploration-pos w r)) 95f0))
+                              collect (list r (exploration-point w r) (exploration-state w r :done))))))
+        (if (equal key (car *r55-exploration-batch-cache*))
+            (cdr *r55-exploration-batch-cache*)
+            (let ((value (r55-build-exploration-batches g)))
+              (setf *r55-exploration-batch-cache* (cons key value)) value))))))

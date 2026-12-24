@@ -249,7 +249,7 @@
 (defun gear-near-node (g)
   (unless (side-trip-p g)
     (let ((p (player-pos (game-player g))) (w (game-world g)))
-      (find-if (lambda (node) (and (gear-node-ready-p w node) (< (xz-distance p (v3 (third node) 0 (fourth node))) 2.0)
+      (find-if (lambda (node) (and (< (xz-distance p (v3 (third node) 0 (fourth node))) 2.0) (gear-node-ready-p w node)
                                    (< (abs (- (v3-y p) (terrain-height (game-terrain g) (third node) (fourth node)))) 1.0)))
                (gear-resources-for-world w)))))
 (defun gear-harvest (g)

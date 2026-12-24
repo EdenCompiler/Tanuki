@@ -123,8 +123,13 @@ game starts on the title screen instead, the valley turning slowly behind the me
 
 (defun game-request (g request)
   "G with REQUEST added to its outbox, for the program around the game to carry out."
-  (if (and (side-trip-p g) (member (first request) '(:save :load))) g
-      (game-with g :outbox (cons request (game-outbox g)))))
+  (cond ((and (side-trip-p g) (member (first request) '(:save :load))) g)
+        ;; All requests are executed against the final immutable game snapshot.
+        ;; Nested progression/restoration hooks often request the same autosave.
+        ;; Retain barriers and explicit manual saves in their original order.
+        ((and (equal request '(:save :auto))
+              (equal (first (game-outbox g)) request)) g)
+        (t (game-with g :outbox (cons request (game-outbox g))))))
 
 (defun open-screen (g screen &rest props)
   "The menu mode, showing SCREEN (:title :pause :practice :extras :settings :new :load :save :controls :mods :confirm and the rest, see MENU-ROWS). The
@@ -532,18 +537,27 @@ turned, so the pause costs nothing but a beat of weight."
           ((and (campaign-p w) (find (quest-id (car row)) (campaign-quest-list g) :key (lambda (r) (quest-id (car r)))))
            (game-say (game-with g :world (world-set-flag w :campaign-tracked (quest-id (car row)))) "Objective tracked." 2f0))
           (t g))))
-(defun current-quest (g)
+(defun r55-current-quest-uncached (g)
   "The first unfinished main objective, or NIL outside a story session."
   (when (dungeon-active-p (game-world g))
     (let* ((d (dungeon-current g)) (extra (dungeon-extra-quest g)))
-      (return-from current-quest (if (and (eq (dungeon-state (game-world g) d :tracked) :annex) extra (not (cdr extra)))
+      (return-from r55-current-quest-uncached (if (and (eq (dungeon-state (game-world g) d :tracked) :annex) extra (not (cdr extra)))
                                       (car extra) (dungeon-objective g)))))
-  (when (and (not (side-trip-p g)) (campaign-p (game-world g))) (return-from current-quest (campaign-current-quest g)))
-  (when (or (creative-p g) (living-world-p (game-world g))) (return-from current-quest nil))
+  (when (and (not (side-trip-p g)) (campaign-p (game-world g))) (return-from r55-current-quest-uncached (campaign-current-quest g)))
+  (when (or (creative-p g) (living-world-p (game-world g))) (return-from r55-current-quest-uncached nil))
   (if (pilgrimage-p (game-world g)) (pilgrimage-current-quest g)
     (if (world-flag (game-world g) :witness-demo)
       (witness-active-quest g)
       (or (witness-active-quest g) (car (find-if (lambda (entry) (and (not (cdr entry)) (not (quest-side (car entry))))) (quest-list g)))))))
+
+(defun current-quest (g)
+  "Memoize only inside a frame/step cache and only for the same game value."
+  (if *world-query-cache*
+      (let ((table (or (gethash :r55-quest *world-query-cache*)
+                       (setf (gethash :r55-quest *world-query-cache*) (make-hash-table :test #'eq)))))
+        (multiple-value-bind (quest found) (gethash g table)
+          (if found quest (setf (gethash g table) (r55-current-quest-uncached g)))))
+      (r55-current-quest-uncached g)))
 
 (defun cho-hint (g)
   "Cho the moth helps. Beside a shrine that is still waiting, each ask climbs a rung of its ladder (see primer.lisp); anywhere
