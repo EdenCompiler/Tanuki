@@ -23,6 +23,7 @@ bool dungeon_floor_at(float x, float z, float *height);
 void dungeon_tick(Game *game);
 bool dungeon_interact(Game *game);
 const char *dungeon_prompt(const Game *game);
+Vec3 dungeon_source_resolve(int id,bool locked,Vec3 point,float radius);
 void dungeon_resolve_move(const Game *game, Body *body, Vec3 before);
 void dungeon_static_mesh(Mesh *mesh, int ruin);
 void dungeon_dynamic_mesh(Mesh *mesh, const Game *game, Vec3 focus);

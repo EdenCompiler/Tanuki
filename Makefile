@@ -21,7 +21,7 @@ $(BUILD)/%.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 -include $(OBJECTS:.o=.d)
 CORE_OBJECTS = $(CORE:%.c=$(BUILD)/%.o)
-PC_TESTS = mobile_touch_test mobile_budget_test mesh_reuse_test mesh_pack_test native_kernel_test r39_world_start_test r39_founders_test r39_civic_turns_test r39_factions_test r39_research_test r39_history_test r39_city_projects_test r39_roads_test r39_lives_test r39_citizens_test r39_intelligence_test r39_wildlife_motion_test r39_navigation_test r39_rooms_test r39_city_lots_test r39_construction_test r39_discovery_test r39_shrines_test r39_merchants_test r38_world_oracle_test r38_reference_test climate_test magic_parity r9_audio_wardrobe r9_deeds r9_leaf scenery_test trials world_parity_test landmark_mod_test r9_intro dungeons editor_test training story_test camera_test mod_sdk creative_test
+PC_TESTS = mobile_touch_test mobile_budget_test mesh_reuse_test mesh_pack_test native_kernel_test r39_world_start_test r39_founders_test r39_civic_turns_test r39_factions_test r39_research_test r39_history_test r39_city_projects_test r39_roads_test r39_lives_test r39_citizens_test r39_intelligence_test r39_wildlife_motion_test r39_navigation_test r39_rooms_test r39_city_lots_test r39_construction_test r39_discovery_test r39_shrines_test r39_merchants_test r39_ruins_test r38_world_oracle_test r38_reference_test climate_test magic_parity r9_audio_wardrobe r9_deeds r9_leaf scenery_test trials world_parity_test landmark_mod_test r9_intro dungeons editor_test training story_test camera_test mod_sdk creative_test
 PC_TESTS += polity_test animation-sampling score_io_test settings_test bestiary_rigs_test workshop_test resident_rigs_test spell_particles surface_test atelier_test
 PC_TESTS += lighting_test rival_art_test rival_moves_test source_strike_test shell_test aura_test status_combat_test glyph_progression_test weave_parity_test vortex_parity_test weave_art_test photo_test soundscape_test patterns_test elemental_test tactics_test projectile_trace_test resources_test railway_test refugees_test market_supply_test economy_test kinetics_test water_magic_test hydrology_test caravans_test land_use_test chronicle_test foe_ai_test resident_mind_test life_test city_growth_test civic_roads_test element_matter_test matter_props_test room_doors_test room_contents_test frame_plan_test woodland_test quad_anatomy_test scene_batch_test volume_fx_test actor_pose_test motion_runtime_test combat_test precision_test shader_vfx_test mandala_language_test serpent_ground_test solid_graph_test foundry_test organic_test painting_test forge_test showcase_test grammar_test indexed_test shapes_test sculpts_test
 PC_TEST_BINS = $(PC_TESTS:%=$(BUILD)/test-%)
@@ -174,6 +174,9 @@ $(BUILD)/test-r39_rooms_test: tests/r39_rooms_test.c tests/fixtures/r39_rooms.h 
 
 $(BUILD)/test-mobile_touch_test: tests/mobile_touch_test.c Leaf-mobile/touch.c $(BUILD)/libleaf-tanuki.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $^ $(LDLIBS) -o $@
+
+$(BUILD)/test-r39_ruins_test: tests/r39_ruins_test.c tests/fixtures/r39_ruins.h $(BUILD)/libleaf-tanuki.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(BUILD)/libleaf-tanuki.a $(LDLIBS) -o $@
 
 $(BUILD)/test-r39_merchants_test: tests/r39_merchants_test.c tests/fixtures/r39_merchants.h $(BUILD)/libleaf-tanuki.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(BUILD)/libleaf-tanuki.a $(LDLIBS) -o $@

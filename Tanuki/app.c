@@ -1279,6 +1279,10 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         if ((!source_keys&&i->pressed[KEY_E]) || accept || i->interact) {
             if (room_door_interact(g)||game_room_stairs(g))
                 return;
+            if(g->terrain->reference_grid&&dungeon_near(g->hero.body.pos,0)>=0&&dungeon_interact(g)){
+                if(g->mode==STORY)game_save(g,a->save_path);
+                return;
+            }
             BuildingKind service_role;
             const Building *service=room_service_at(g,&service_role);
             if(service){
@@ -1438,7 +1442,16 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         uint32_t old_falls = g->deeds.falls;
         bool was_grounded=g->hero.body.grounded;
         float fall=g->hero.body.velocity.y;
+        uint8_t old_ruin[3];memcpy(old_ruin,g->ruin_state,sizeof old_ruin);
         game_step(g, m, dt);
+        if(g->terrain->reference_grid&&g->mode==STORY){
+            for(int j=0;j<3;j++){
+                unsigned old=old_ruin[j],now=g->ruin_state[j];
+                if(((old^now)&0x80u)||((old&7u)!=(now&7u)&&((now&7u)==RUIN_READY||(now&7u)==RUIN_DONE))){
+                    game_save(g,a->save_path);break;
+                }
+            }
+        }
         if (g->pilgrimage.enabled && g->deeds.falls > old_falls)
             pilgrimage_retry(g, &g->pilgrimage);
         if (g->hero.hp < old_hp - .1f)

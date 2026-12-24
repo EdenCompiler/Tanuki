@@ -4,6 +4,11 @@
 #include "../Leaf/architecture.h"
 #include "../Leaf/geometry.h"
 #include "gear.h"
+#include "bestiary.h"
+typedef struct {uint8_t ruin,gate;float x,z,r;} SourceRuinCircle;
+typedef struct {uint8_t ruin,boss;Species species;float x,z,hp,radius;} SourceRuinFoe;
+#include "r39_ruins.h"
+
 
 #define RUIN_HIDDEN 0x80u
 #define RUIN_PHASE_MASK 0x07u
@@ -188,7 +193,7 @@ static unsigned walls_for(int id, bool gate_locked, Wall out[15]) {
 
 static void phase(Game *g, int id, RuinPhase p, const char *line) {
     g->ruin_state[id] = (uint8_t)((g->ruin_state[id] & RUIN_HIDDEN) | p);
-    game_notice(g, line);
+    if(g->terrain->reference_grid)game_notice_for(g,line,4);else game_notice(g,line);
 }
 
 static int town_tag(int id) {
@@ -205,7 +210,7 @@ static bool summon(Game *g, int id, const Spawn *sp, unsigned n, bool boss) {
     /* No half-spawn transition if the creature pool is temporarily full. */
     unsigned space = MAX_CREATURES - g->creature_count;
     for (int i = 0; i < g->creature_count; ++i)
-        space += !g->creatures[i].alive;
+        space += !g->creatures[i].alive&&!g->life_journey[i];
     if (n > space)
         return false;
     for (unsigned i = 0; i < n; ++i) {
@@ -213,7 +218,17 @@ static bool summon(Game *g, int id, const Spawn *sp, unsigned n, bool boss) {
         Creature *c = game_spawn(g, sp[i].species, p, true, false, town_tag(id));
         if (!c)
             return false;
-        if (boss) {
+        if(g->terrain->reference_grid){
+            /* Registry values are authoritative: later original mods override
+               the historical ruin declaration. Native foe life is 3x source HP. */
+            for(size_t j=0;j<sizeof source_ruin_foes/sizeof *source_ruin_foes;j++){
+                const SourceRuinFoe *q=source_ruin_foes+j;
+                if(q->ruin==id&&q->boss==boss&&q->species==sp[i].species&&xzdist(p,V3(q->x,0,q->z))<.01f){
+                    c->hp=c->max_hp=3.f*q->hp;c->body.radius=q->radius;
+                    c->body.pos.y=ruin_defs[id].pos.y;break;
+                }
+            }
+        }else if (boss) {
             c->hp = c->max_hp = ruins[id].boss_hp;
             c->body.radius = ruins[id].boss_radius;
         }
@@ -225,6 +240,7 @@ static bool summon(Game *g, int id, const Spawn *sp, unsigned n, bool boss) {
 void dungeon_tick(Game *g) {
     if (!open_world(g))
         return;
+    if(g->terrain->reference_grid&&g->pilgrimage.enabled&&!g->pilgrimage.finished&&!g->pilgrimage.witness&&!g->pilgrimage.accord)return;
     Vec3 p = g->hero.body.pos;
     int id = dungeon_near(p, 0);
     if (id < 0)
@@ -326,8 +342,8 @@ bool dungeon_interact(Game *g) {
         material(h, INK_SHARD, 2);
         material(h, FOLDED_PAPER, 2);
         snprintf(line, sizeof line, "Hidden cache: +15 mon, rice, ink. %s", ruins[id].lore);
-        game_notice(g, line);
-        game_history(g, line);
+        if(g->terrain->reference_grid)game_notice_for(g,line,7);else game_notice(g,line);
+        game_history(g,line);
         break;
     case DUNGEON_KEY:
         phase(g, id, RUIN_READY,
@@ -340,8 +356,8 @@ bool dungeon_interact(Game *g) {
         h->ink = h->max_ink;
         material(h, RUNE_STONE, 3);
         h->gear_xp += 4;
-        h->inventory[2]++;
-        g->colours++;
+        if(g->terrain->reference_grid){if(h->gear_xp>10000)h->gear_xp=10000;}
+        else{h->inventory[2]++;g->colours++;}
         snprintf(line, sizeof line, "%s recovered! +%d mon, +2 praise, +1 maximum ink.",
                  ruin_defs[id].relic, ruins[id].reward);
         phase(g, id, RUIN_DONE, line);
@@ -427,6 +443,18 @@ static void collide_walls(Body *body, Vec3 before, Vec3 origin, const Wall *wall
     body->pos.z = to.z + origin.z;
 }
 
+Vec3 dungeon_source_resolve(int id,bool locked,Vec3 p,float radius){
+    if(id<0||id>=3)return p;
+    /* Source circles in authoritative original sequence, including column
+       bases and the optional portcullis. The search stays local to one ruin. */
+    for(size_t j=source_ruin_offsets[id];j<source_ruin_offsets[id+1];j++){
+        const SourceRuinCircle *c=source_ruin_circles+j;
+        if(c->ruin!=id||(c->gate&&!locked))continue;
+        float extent=radius+c->r;
+        if(fabsf(p.x-c->x)<extent&&fabsf(p.z-c->z)<extent)leaf_circle_push(&p,radius,c->x,c->z,c->r);
+    }
+    return p;
+}
 void dungeon_resolve_move(const Game *g, Body *body, Vec3 before) {
     if (!open_world(g))
         return;
@@ -437,7 +465,15 @@ void dungeon_resolve_move(const Game *g, Body *body, Vec3 before) {
         bool locked = dungeon_phase(g, id) < RUIN_READY;
         Wall walls[15];
         unsigned n = walls_for(id, locked, walls);
-        collide_walls(body, before, ruin_defs[id].pos, walls, n, locked);
+        if(g->terrain->reference_grid){
+            /* Keep the native sweep for unusually long displacement, then
+               use original circle resolution for the final contact. */
+            if(xzdist(before,body->pos)>.66f)collide_walls(body,before,ruin_defs[id].pos,walls,n,locked);
+            Vec3 old=body->pos;
+            body->pos=dungeon_source_resolve(id,locked,body->pos,body->radius);
+            if(fabsf(body->pos.x-old.x)>.001f)body->velocity.x=0;
+            if(fabsf(body->pos.z-old.z)>.001f)body->velocity.z=0;
+        }else collide_walls(body, before, ruin_defs[id].pos, walls, n, locked);
         float y;
         if (dungeon_floor_at(body->pos.x, body->pos.z, &y) && body->pos.y < y) {
             body->pos.y = y;

@@ -394,7 +394,7 @@ static void release(Game *g, Creature *c, const BeastSpec *s) {
     if (k == ATTACK_SUMMON) {
         unsigned count = brood_size(g, c);
         unsigned cap = c->species == GREAT_ASTERISK ? 4 : 3;
-        Species kind = c->species == GREAT_ASTERISK ? COMMA : c->species == AMPERSAND ? IMP : WISP;
+        Species kind = c->species == GREAT_ASTERISK || (g->terrain->reference_grid&&c->species==ASTRONOMER) ? COMMA : c->species == AMPERSAND ? IMP : WISP;
         for (unsigned j = 0; j < 2 && count + j < cap; ++j) {
             float angle = LEAF_PI * j + (float)(c->seed % 89) * .3f;
             Vec3 spawn = vadd(c->body.pos, V3(2.2f * cosf(angle), 0, 2.2f * sinf(angle)));

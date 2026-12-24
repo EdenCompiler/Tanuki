@@ -932,6 +932,7 @@ static void step_shots(Game *g,float dt){
 void game_interact(Game *g) {
     if (trial_active(g) || room_door_interact(g) || game_room_stairs(g))
         return;
+    if(g->terrain->reference_grid&&dungeon_near(g->hero.body.pos,0)>=0&&dungeon_interact(g))return;
     int heritage = heritage_near(g, 3.2f);
     if (heritage >= 0 && heritage_interact(g, heritage))
         return;

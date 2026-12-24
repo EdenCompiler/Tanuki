@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.129 R39 named dialogue and merchants)
+# Tanuki and the Quoted Moon — Leaf native C port (0.130 R39 ruin progression and collision)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -568,3 +568,7 @@ See [R39 shrine and encounter parity](docs/R39-SHRINE-PARITY.md) for the origina
 ## 0.129 — Named dialogue and merchants
 
 See [R39 merchant parity](docs/R39-MERCHANT-PARITY.md) for original named characters, purchase transactions, and the leaf gift.
+
+## 0.130 — Ruins
+
+See [R39 ruin parity](docs/R39-RUIN-PARITY.md) for the original guardian registry, physical collision catalogue, rewards and autosaves.
