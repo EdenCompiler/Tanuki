@@ -63,7 +63,7 @@ static void mobile_spell_clipboard(Mobile *m){
     jclass cls=(*e)->GetObjectClass(e,manager);
     if(request==1){
         School school;const char *source=app_spell_clipboard_source(m->app,&school);char out[SPELL_MAX_SOURCE+32];
-        if(!source||!*source||!spell_share_portable(school,source,out))goto pop;
+        if(!source||!*source||!spell_share_encode(school,source,out))goto pop;
         jclass clip=(*e)->FindClass(e,"android/content/ClipData");if(!clip)goto pop;
         jmethodID make=(*e)->GetStaticMethodID(e,clip,"newPlainText","(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;");
         jmethodID set=(*e)->GetMethodID(e,cls,"setPrimaryClip","(Landroid/content/ClipData;)V");

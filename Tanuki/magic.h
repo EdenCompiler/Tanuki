@@ -33,7 +33,7 @@ typedef enum {
     OP_LET,
     OP_REPEAT,
     OP_END_REPEAT,
-    OP_CONJURE_BOULDER, OP_EACH, OP_END_EACH, OP_WHILE, OP_END_WHILE, OP_JUMP, OP_REPORT, OP_DRAW_WATER, OP_HUM
+    OP_CONJURE_BOULDER, OP_EACH, OP_END_EACH, OP_WHILE, OP_END_WHILE, OP_JUMP, OP_REPORT, OP_DRAW_WATER, OP_HUM, OP_CAPTURE_REF
 } SpellOp;
 typedef enum {
     SUB_SELF,
@@ -47,7 +47,7 @@ typedef enum {
     SUB_ALL_LANTERNS,
     SUB_ALL_SPROUTS,
     SUB_ALL_OBJECTS,
-    SUB_ALL_WISPS, SUB_CURRENT, SUB_WEAKEST, SUB_STRONGEST, SUB_NATURAL, SUB_ALL_NATURAL, SUB_NEAREST_WET, SUB_ALL_WET, SUB_NEAREST_FROZEN, SUB_ALL_FROZEN, SUB_NEAREST_STUNNED, SUB_TREE, SUB_ALL_TREES, SUB_MOTH, SUB_ALL_MOTHS
+    SUB_ALL_WISPS, SUB_CURRENT, SUB_WEAKEST, SUB_STRONGEST, SUB_NATURAL, SUB_ALL_NATURAL, SUB_NEAREST_WET, SUB_ALL_WET, SUB_NEAREST_FROZEN, SUB_ALL_FROZEN, SUB_NEAREST_STUNNED, SUB_TREE, SUB_ALL_TREES, SUB_MOTH, SUB_ALL_MOTHS, SUB_REF_FIRST=64
 } Subject;
 typedef enum {
     PROP_HEALTH,
@@ -109,6 +109,7 @@ typedef enum { LESS, GREATER, EQUAL, LEQ, GEQ, NEQ } Comparison;
 #define EXPR_MAX 24
 #define SPELL_LOCALS 12
 #define SPELL_REVISIONS 8
+#define SPELL_REFS 12
 #define SPELL_WORDS 8
 typedef enum {
     EX_LITERAL, EX_LOCAL, EX_READ, EX_ADD, EX_SUB, EX_MUL, EX_DIV,
@@ -137,12 +138,13 @@ typedef struct {
 } Instruction;
 typedef struct {
     School school;
-    uint8_t source_rank; /* Source TQ1 requirements survive direct editing. */
     int count;
     Instruction ops[SPELL_MAX_OPS];
     char name[48];
     int local_count;
     char local_names[SPELL_LOCALS][24];
+    int ref_count;
+    char ref_names[SPELL_REFS][24];
     int revision_count;
     char revision_names[SPELL_REVISIONS][24];
     int word_count;
@@ -211,7 +213,4 @@ bool spell_preview(const Game *game, const Spell *spell, SpellPreview *preview, 
 const char *spell_recipe(School school, int index);
 bool spell_share_encode(School school, const char *source, char out[SPELL_MAX_SOURCE + 32]);
 bool spell_share_decode(const char *code, School *school, char out[SPELL_MAX_SOURCE]);
-bool spell_tq1_validate(const char *code);
-bool spell_share_portable(School school,const char *source,char out[SPELL_MAX_SOURCE+32]);
-bool spell_share_import(const Game *g,const char *code,School *school,char out[SPELL_MAX_SOURCE],SpellError *err);
 #endif

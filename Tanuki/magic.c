@@ -23,6 +23,7 @@ typedef struct {
     char word[64];
     int line, col, token_line, token_col;
     SpellError *err;
+    Spell *program;
     bool bad;
 } Lexer;
 static bool fail(Lexer *l, const char *s) {
@@ -150,8 +151,18 @@ static const char *const sources[] = {"wind", "ink"}, *const shapes[] = {"disc",
 static bool compile_loom(Lexer *l, Spell *s, Field *preview) {
     Field f = {0};
     bool warp = false;
-    while (l->word[0] && !l->bad) {
-        if (eat(l, "warp")) {
+    struct {Lexer first;int remaining;} loops[4];int depth=0,fuel=4096;
+    while(l->word[0]&&!l->bad){
+        if(--fuel<=0)return fail(l,"Loom expansion budget exceeded");
+        if(eat(l,"repeat")){
+            if(warp||depth>=4)return fail(l,"Finish the warp before opening a repeat (4 nested maximum)");
+            int count=(int)number(l,1,12,true);if(l->bad)return false;
+            loops[depth].first=*l;loops[depth].remaining=count;depth++;continue;
+        }else if(eat(l,"end")){
+            if(warp||!depth)return fail(l,"END closes a repeat containing bound warps");
+            if(--loops[depth-1].remaining>0)*l=loops[depth-1].first;else depth--;
+            continue;
+        }else if (eat(l,"warp")) {
             if (warp)
                 return fail(l, "Bind the current warp first");
             f = (Field){.pos = {0, 0, 0},
@@ -239,7 +250,7 @@ static bool compile_loom(Lexer *l, Spell *s, Field *preview) {
             return fail(l, "Unknown Loom instruction");
         if(preview&&!l->bad&&f.active)*preview=f;
     }
-    return !l->bad && (!warp || fail(l, "Finish the warp with bind")) &&
+    return !l->bad && (!depth||fail(l,"Finish the repeat with END")) && (!warp || fail(l, "Finish the warp with bind")) &&
            (s->count > 0 || fail(l, "Write a Loom instruction"));
 }
 /* Use the exact same parser for the live partial warp and the real cast.
@@ -248,19 +259,25 @@ bool spell_loom_preview_spec(const char *source,Field *preview) {
     memset(preview,0,sizeof *preview);
     if(!source||strlen(source)>=SPELL_MAX_SOURCE)return false;
     Spell scratch={.school=LOOM};SpellError error={0};
-    while(isspace((unsigned char)*source))source++;
-    if((source[0]=='T'||source[0]=='t')&&(source[1]=='Q'||source[1]=='q')&&source[2]=='1'&&isspace((unsigned char)source[3]))source+=4;
     Lexer l={.p=source,.line=1,.col=1,.err=&error};
     next(&l);(void)compile_loom(&l,&scratch,preview);
     return preview->active;
 }
+static int ref_index(const Spell *s,const char *name){if(s)for(int i=0;i<s->ref_count;i++)if(!strcmp(s->ref_names[i],name))return i;return -1;}
+static int ref_slot(Lexer *l,Spell *s){
+    if(s->ref_count>=SPELL_REFS||!isalpha((unsigned char)l->word[0])||strlen(l->word)>=24||ref_index(s,l->word)>=0){fail(l,"Invalid, duplicate or excessive subject binding");return -1;}
+    for(int i=0;i<s->local_count;i++)if(is(l,s->local_names[i])){fail(l,"Binding name already used");return -1;}
+    int k=s->ref_count++;strcpy(s->ref_names[k],l->word);next(l);return k;
+}
+static int subject_ref_index(Subject subject){int i=(int)subject-SUB_REF_FIRST;return i>=0&&i<SPELL_REFS?i:-1;}
 static int subject_word(Lexer *l) {
     static const char *const names[] = {
         "self", "nearest-foe", "air", "nearest-object", "nearest-lantern", "nearest-sprout",
         "all-foes", "nearest-wisp", "all-lanterns", "all-sprouts", "all-objects", "all-wisps",
         "current", "weakest-foe", "strongest-foe", "nearest-natural", "all-natural", "nearest-wet", "all-wet", "nearest-frozen", "all-frozen", "nearest-stunned", "nearest-tree", "all-trees", "nearest-moth", "all-moths"
     };
-    return enumword(l, names, sizeof names / sizeof *names);
+    int ref=ref_index(l->program,l->word);if(ref>=0){next(l);return SUB_REF_FIRST+ref;}
+    return enumword(l,names,sizeof names/sizeof *names);
 }
 static bool group_subject(Subject s) {
     return s == SUB_ALL_FOES || s == SUB_ALL_WISPS || s == SUB_ALL_OBJECTS ||
@@ -451,12 +468,20 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
     if (!need(l, "{"))
         return false;
     while (l->word[0] && !is(l, "}") && !l->bad) {
-        if (eat(l, "let")) {
+        if(eat(l,"capture")){
+            Instruction *i=emit(l,s,OP_CAPTURE_REF);if(!i)return false;
+            if(!isalpha((unsigned char)l->word[0])||strlen(l->word)>=24||ref_index(s,l->word)>=0)return fail(l,"Choose a new subject name");
+            char name[24];strcpy(name,l->word);next(l);
+            if(!need(l,"="))return false;int subject=subject_word(l);if(subject<0||group_subject(subject)||!need(l,";"))return fail(l,"Binding needs one entity, not a group");
+            if(s->ref_count>=SPELL_REFS)return fail(l,"Too many named subjects");
+            for(int k=0;k<s->local_count;k++)if(!strcmp(name,s->local_names[k]))return fail(l,"Binding name already used");
+            i->args[0]=s->ref_count;strcpy(s->ref_names[s->ref_count++],name);i->target=(Subject)subject;
+        } else if (eat(l, "let")) {
             Instruction *i = emit(l, s, OP_LET);
             if (!i)
                 return false;
             if (!isalpha((unsigned char)l->word[0]) || strlen(l->word) >= 24 ||
-                s->local_count >= SPELL_LOCALS)
+                s->local_count >= SPELL_LOCALS || ref_index(s,l->word)>=0)
                 return fail(l, "Invalid or excessive locals");
             for (int j = 0; j < s->local_count; j++)
                 if (is(l, s->local_names[j]))
@@ -492,7 +517,16 @@ static bool mandala_block(Lexer *l, Spell *s, int depth) {
                 int group = subject_word(l);
                 if (group < 0 || !group_subject((Subject)group))
                     return fail(l, "Each expects a subject group; while expects (condition)");
-                i->target = group;
+                i->target = group;i->args[0]=-1;i->args[1]=0;
+                if(eat(l,"as")){int k=ref_slot(l,s);if(k<0)return false;i->args[0]=k;}
+                if(eat(l,"order")){
+                    /* Reuse the typed property parser by reading the field
+                       after the group; sorting is an immutable view. */
+                    if(!need(l,"by"))return false;
+                    Instruction query={0};if(!target_prop(l,&query)||query.target!=(Subject)group)return fail(l,"Order requires group.property");
+                    i->property=query.property;i->args[1]=eat(l,"descending")?-1:1;
+                    if(i->args[1]>0)eat(l,"ascending");
+                }
             } else if (!need(l, "(") || !parse_expr(l, s, &i->expressions[0], 0, 0) ||
                        !need(l, ")"))
                 return false;
@@ -768,7 +802,7 @@ static bool compile_seal_or_loom(School school, const char *src, Spell *out, Spe
         snprintf(err->message, sizeof err->message, "Invalid spell language or source");
         return false;
     }
-    Lexer l = {.p = src, .line = 1, .col = 1, .err = err};
+    Lexer l = {.p = src, .line = 1, .col = 1, .err = err,.program=out};
     next(&l);
     if (school == LOOM) {
         snprintf(out->name, sizeof out->name, "Loom");
@@ -786,16 +820,10 @@ static bool compile_seal_or_loom(School school, const char *src, Spell *out, Spe
     return mandala_block(&l, out, 0) && (!l.word[0] || fail(&l, "Unexpected text after seal")) &&
            (out->count > 0 || fail(&l, "The seal is empty"));
 }
-#include "glyph_postcard.inc"
 bool spell_compile(School school,const char *src,Spell *out,SpellError *err) {
     if(!src||strlen(src)>=SPELL_MAX_SOURCE) {
         *out=(Spell){.school=school};*err=(SpellError){0};
         snprintf(err->message,sizeof err->message,"Source exceeds 2047 bytes or is absent");return false;
-    }
-    if(tq_header(src)||*tq_skip(src)=='('){
-        char lowered[MANDALA_LOWER_CAP];int rank;*err=(SpellError){0};*out=(Spell){.school=school};
-        if(!tq_lower(src,school,lowered,sizeof lowered,&rank,err))return false;
-        bool ok=compile_seal_or_loom(school,lowered,out,err);if(ok)out->source_rank=(uint8_t)rank;return ok;
     }
     if(school!=MANDALA||mandala_legacy(src))return compile_seal_or_loom(school,src,out,err);
     MandalaLowered lowered;
@@ -1478,6 +1506,35 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         return (PropertyRef){0};
     }
 }
+/* Named subjects are resolved once and retained for this transaction.
+   A pointer is never serialized; creature seeds prevent slot reuse from
+   changing the reference's identity. */
+typedef struct {Candidate candidate;Subject target;uint32_t seed;bool valid;} SubjectRef;
+static bool reference_alive(const Game *g,const SubjectRef *r){
+    if(!r->valid)return false;
+    if(r->candidate.creature){Creature *c=r->candidate.creature;return c->alive&&c->seed==r->seed&&xzdist(c->body.pos,g->hero.body.pos)<=glyph_rank(g)->reach;}
+    if(r->candidate.object){WorldObject *o=r->candidate.object;return o->active&&xzdist(o->body.pos,g->hero.body.pos)<=glyph_rank(g)->reach;}
+    return r->target==SUB_SELF||r->target==SUB_AIR;
+}
+static SubjectRef reference_capture(Game *g,Subject subject,Candidate current,const SubjectRef refs[SPELL_REFS]){
+    int index=subject_ref_index(subject);
+    if(index>=0)return reference_alive(g,&refs[index])?refs[index]:(SubjectRef){0};
+    if(subject==SUB_SELF||subject==SUB_AIR)return (SubjectRef){.target=subject,.valid=true};
+    if(subject==SUB_CURRENT){return (SubjectRef){.candidate=current,.target=SUB_CURRENT,.seed=current.creature?current.creature->seed:0,.valid=current.creature||current.object};}
+    Property selector=subject==SUB_LANTERN?PROP_LIT:subject==SUB_SPROUT||subject==SUB_TREE?PROP_GROWTH:subject==SUB_WISP||subject==SUB_MOTH?PROP_HARMONY:subject==SUB_OBJECT||subject==SUB_NATURAL?PROP_INTEGRITY:PROP_HEALTH;
+    PropertyRef p=property(g,subject,selector,NULL,NULL);
+    return (SubjectRef){.candidate={p.creature,p.object},.target=subject,.seed=p.creature?p.creature->seed:0,.valid=p.valid&&(p.creature||p.object)};
+}
+static PropertyRef referenced_property(Game *g,Subject subject,Property field,Candidate current,const SubjectRef refs[SPELL_REFS]){
+    int index=subject_ref_index(subject);
+    if(index>=0){
+        const SubjectRef *r=refs+index;if(!reference_alive(g,r))return (PropertyRef){0};
+        return property(g,r->target,field,r->candidate.creature,r->candidate.object);
+    }
+    Candidate b=subject==SUB_CURRENT?current:(Candidate){0};
+    if((b.creature&&!b.creature->alive)||(b.object&&!b.object->active))return (PropertyRef){0};
+    return property(g,subject,field,b.creature,b.object);
+}
 static int field_rank(Property p) {
     switch (p) {
     case PROP_LIT:
@@ -1822,7 +1879,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     return true;
 }
 static bool evaluate(Game *g, const Expression *x, const float *locals, const bool *defined,
-                     Candidate current, float *out, SpellError *err) {
+                     Candidate current,const SubjectRef refs[SPELL_REFS],float *out, SpellError *err) {
     float stack[EXPR_MAX];
     int count = 0;
     for (int i = 0; i < x->count; i++) {
@@ -1846,9 +1903,7 @@ static bool evaluate(Game *g, const Expression *x, const float *locals, const bo
             v = locals[w.local];
             break;
         case EX_READ: {
-            Candidate binding = w.subject == SUB_CURRENT ? current : (Candidate){0};
-            PropertyRef p = property(g, (Subject)w.subject, (Property)w.property,
-                                     binding.creature, binding.object);
+            PropertyRef p=referenced_property(g,(Subject)w.subject,(Property)w.property,current,refs);
             if (!p.valid)
                 return runtime_error(err, "Cannot read missing property");
             v = p.value;
@@ -2149,7 +2204,7 @@ typedef struct {
 } Revision;
 typedef struct {
     Candidate entries[ASL_GROUP_LIMIT + 1];
-    int count, index, pc;
+    int count, index, pc, reference;
 } EachFrame;
 typedef struct {
     int caller, first, arity;
@@ -2160,6 +2215,7 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
     float locals[SPELL_LOCALS] = {0};
     bool defined[SPELL_LOCALS] = {0};
     Revision revisions[SPELL_REVISIONS] = {0};
+    SubjectRef refs[SPELL_REFS]={0};
     Vec3 echo_origin[MAX_ECHOES] = {0};
     int echo_visited[MAX_ECHOES], echo_depth = 0;
     WordFrame calls[SPELL_WORDS];
@@ -2180,7 +2236,7 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
         }
         if (i->op == OP_WHILE) {
             float condition;
-            if (!evaluate(g, &i->expressions[0], locals, defined, current, &condition, e))
+            if (!evaluate(g, &i->expressions[0], locals, defined, current, refs, &condition, e))
                 return false;
             if (condition == 0) {
                 loops[pc] = 0;
@@ -2203,8 +2259,17 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
             if (!frame->count)
                 pc = i->skip - 1;
             else {
-                frame->index = 0;
-                frame->pc = pc;
+                frame->index=0;frame->pc=pc;frame->reference=(int)i->args[0];
+                if(i->args[1]!=0){
+                    if(spell_rank(g)<4)return runtime_error(e,"Ordered iteration unlocks at rank 4");
+                    float values[ASL_GROUP_LIMIT+1];for(int k=0;k<frame->count;k++){
+                        PropertyRef ref=property(g,i->target,i->property,frame->entries[k].creature,frame->entries[k].object);
+                        if(!ref.valid)return runtime_error(e,"Ordering field is not readable");values[k]=ref.value;}
+                    for(int k=1;k<frame->count;k++){Candidate item=frame->entries[k];float value=values[k];int j=k;
+                        while(j>0&&(i->args[1]>0?values[j-1]>value:values[j-1]<value)){values[j]=values[j-1];frame->entries[j]=frame->entries[j-1];j--;}
+                        values[j]=value;frame->entries[j]=item;}
+                }
+                if(frame->reference>=0&&frame->reference<SPELL_REFS)refs[frame->reference]=reference_capture(g,SUB_CURRENT,frame->entries[0],refs);
                 ++each_depth;
             }
             continue;
@@ -2213,10 +2278,13 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
             if (!each_depth || each[each_depth-1].pc != i->skip)
                 return runtime_error(e, "Bad each frame");
             EachFrame *frame = &each[each_depth-1];
-            if (++frame->index < frame->count)
-                pc = frame->pc;
-            else
+            if(++frame->index<frame->count){
+                if(frame->reference>=0&&frame->reference<SPELL_REFS)refs[frame->reference]=reference_capture(g,SUB_CURRENT,frame->entries[frame->index],refs);
+                pc=frame->pc;
+            }else{
+                if(frame->reference>=0&&frame->reference<SPELL_REFS)refs[frame->reference]=(SubjectRef){0};
                 --each_depth;
+            }
             continue;
         }
         if (i->op == OP_WORD) {
@@ -2234,7 +2302,7 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
             *call = (WordFrame){.caller = pc, .first = first, .arity = arity};
             float argument[2] = {0};
             for (int k = 0; k < arity; ++k)
-                if (!evaluate(g, &i->expressions[k], locals, defined, current, &argument[k], e))
+                if (!evaluate(g, &i->expressions[k], locals, defined, current, refs, &argument[k], e))
                     return false;
             for (int k = 0; k < arity; ++k) {
                 call->values[k] = locals[first + k];
@@ -2291,32 +2359,37 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
                 loops[at] = 0;
             continue;
         }
+        if(i->op==OP_CAPTURE_REF){
+            int k=(int)i->args[0];if(k<0||k>=SPELL_REFS)return runtime_error(e,"Invalid subject slot");
+            refs[k]=reference_capture(g,i->target,current,refs);
+            if(!refs[k].valid)return runtime_error(e,"No subject within reach for this binding");
+            continue;
+        }
         if (i->op == OP_LET) {
             int k = (int)i->args[0];
             if (k < 0 || k >= SPELL_LOCALS ||
-                !evaluate(g, &i->expressions[0], locals, defined, current, &locals[k], e))
+                !evaluate(g, &i->expressions[0], locals, defined, current, refs, &locals[k], e))
                 return false;
             defined[k] = true;
             continue;
         }
         if (i->op == OP_EMIT || i->op == OP_DRAW_WATER) {
-            if (!evaluate(g, &i->expressions[0], locals, defined, current, &i->args[1], e) ||
-                !evaluate(g, &i->expressions[1], locals, defined, current, &i->args[2], e))
+            if (!evaluate(g, &i->expressions[0], locals, defined, current, refs, &i->args[1], e) ||
+                !evaluate(g, &i->expressions[1], locals, defined, current, refs, &i->args[2], e))
                 return false;
             if (i->args[1] < 1 || i->args[1] > 8 || i->args[1] != floorf(i->args[1]) ||
                 i->args[2] < 4 || i->args[2] > 24)
                 return runtime_error(e, "Emission outside power/speed limits");
         } else if (i->expressions[0].count) {
-            if (!evaluate(g, &i->expressions[0], locals, defined, current, &i->args[0], e))
+            if (!evaluate(g, &i->expressions[0], locals, defined, current, refs, &i->args[0], e))
                 return false;
             if (i->op != OP_REPORT && i->op != OP_IF && fabsf(i->args[0]) > 2000)
                 return runtime_error(e, "Effect value outside allowed range");
         }
         PropertyRef ref = {0};
-        Candidate target = i->target == SUB_CURRENT ? current : (Candidate){0};
         if ((i->op == OP_IF && !i->args[2]) || i->op == OP_INSPECT || i->op == OP_DRAFT ||
             (i->op == OP_REWRITE && !group_subject(i->target)))
-            ref = property(g, i->target, i->property, target.creature, target.object);
+            ref=referenced_property(g,i->target,i->property,current,refs);
         if (i->op == OP_IF) {
             if (!i->args[2] && !ref.valid)
                 return runtime_error(e, "Condition has no readable property");
@@ -2338,14 +2411,15 @@ static bool mandala_run(Game *g, const Spell *s, CastPractice *practice, SpellEr
                 return runtime_error(e, "Bad revision slot");
             if (!rewrite_one(g, i, ref, practice, true, e))
                 return false;
-            revisions[index] = (Revision){i->target, i->property, ref.creature, ref.object,
+            int bound=subject_ref_index(i->target);Subject stable=bound>=0?refs[bound].target:i->target;
+            revisions[index] = (Revision){stable, i->property, ref.creature, ref.object,
                                          ref.value, i->args[0], true};
         } else if (i->op == OP_COMMIT) {
             int index = (int)i->args[1];
             if (index < 0 || index >= SPELL_REVISIONS || !revisions[index].defined)
                 return runtime_error(e, "Draft was not reached before commit");
             Revision r = revisions[index];
-            if ((r.creature && !r.creature->alive) || (r.object && !r.object->active))
+            if ((r.creature && (!r.creature->alive||xzdist(r.creature->body.pos,g->hero.body.pos)>glyph_rank(g)->reach)) || (r.object && (!r.object->active||xzdist(r.object->body.pos,g->hero.body.pos)>glyph_rank(g)->reach)))
                 return runtime_error(e, "Revision subject is no longer available");
             ref = property(g, r.target, r.property, r.creature, r.object);
             if (!ref.valid || fabsf(ref.value - r.before) > .00001f)
@@ -2491,7 +2565,6 @@ static bool cast_transaction(const Game *game, Game *destination, const Spell *s
         *preview = (SpellPreview){0};
     if (!s || !school_valid(s->school) || s->count < 1 || s->count > SPELL_MAX_OPS)
         return runtime_error(e, "Invalid spell program");
-    if(s->source_rank>spell_rank(game))return runtime_error(e,"Glyph locked at current rank");
     /* Transactional cast: no partial Ink charge or field mutation on failure. */
     Game trial = *game;
     trial.hero.school = s->school;
@@ -2700,17 +2773,11 @@ static uint32_t share_hash(const char *s) {
 bool spell_share_encode(School school, const char *source, char out[SPELL_MAX_SOURCE + 32]) {
     if (strlen(source) >= SPELL_MAX_SOURCE)
         return false;
-    if(tq_header(source)||*tq_skip(source)=='('){
-        TqPage p;if(!tq_parse(source,tq_header(source),&p)||((school==LOOM)!=p.loom))return false;
-        return tq_write_page(&p,out,SPELL_MAX_SOURCE+32,true);
-    }
     snprintf(out, SPELL_MAX_SOURCE + 32, "%s%08x:%s",
              school == LOOM ? "LOOM1:" : "ASL1:", share_hash(source), source);
     return true;
 }
 bool spell_share_decode(const char *code, School *school, char out[SPELL_MAX_SOURCE]) {
-    if(!code||!school||!out)return false;
-    if(tq_header(code)){TqPage page;if(!tq_parse(code,true,&page)||!tq_write_page(&page,out,SPELL_MAX_SOURCE,true))return false;*school=page.loom?LOOM:MANDALA;return true;}
     const char *p;
     if (!strncmp(code, "LOOM1:", 6)) {
         *school = LOOM;
@@ -2732,28 +2799,4 @@ bool spell_share_decode(const char *code, School *school, char out[SPELL_MAX_SOU
         return false;
     snprintf(out, SPELL_MAX_SOURCE, "%s", p + 9);
     return true;
-}
-
-bool spell_share_import(const Game *g,const char *code,School *school,char out[SPELL_MAX_SOURCE],SpellError *err){
-    *err=(SpellError){0};if(!spell_share_decode(code,school,out)){snprintf(err->message,sizeof err->message,"Invalid or oversized spell code");return false;}
-    Spell spell;if(!spell_compile(*school,out,&spell,err))return false;
-    if(tq_header(out)){
-        char lowered[MANDALA_LOWER_CAP];int rank;
-        if(!tq_lower(out,*school,lowered,sizeof lowered,&rank,err))return false;
-        if(*school==LOOM){int r=spell_rank(g);for(int j=0;j<spell.count;j++){
-            Instruction *i=spell.ops+j;if(i->op!=OP_BIND)continue;Field f=i->field;bool ink=f.source==ARCANE;
-            if((ink||f.shape!=DISC)&&r<3){snprintf(err->message,sizeof err->message,"Pure ink, rings and beams unlock at rank 3");return false;}
-            float max_power=ink?(r==3?3:r==4?5:8):fminf(4,r);
-            if(f.pos.z>fminf(ink?8:6,r+(ink?3:1))||f.radius>fminf(ink?6:5,r+1)||f.height>fminf(6,r+1)||f.power>max_power||f.life>fminf(ink?5:4,r)||f.speed>(ink?16:fminf(12,7+r))||f.pos.z+f.radius>glyph_rank(g)->reach){snprintf(err->message,sizeof err->message,"Warp parameters exceed current rank");return false;}
-        }}
-        if(rank>spell_rank(g)){snprintf(err->message,sizeof err->message,"Glyph locked until rank %d",rank);return false;}
-    }return true;
-}
-
-bool spell_share_portable(School school,const char *source,char out[SPELL_MAX_SOURCE+32]){
-    if(!source)return false;Spell check;SpellError diagnostics;if(!spell_compile(school,source,&check,&diagnostics))return false;
-    const char *forms[][2]={{"inscribe Lantern\nradiance of nearest-lantern becomes 1","( rewrite nearest-lantern radiance 1 )"},{"inscribe Sprout\ngrowth of nearest-sprout becomes 1","( rewrite nearest-sprout growth 1 )"},{"inscribe Mending\nmending of self becomes 1","( rewrite self mending 1 )"}};
-    if(school==MANDALA)for(size_t i=0;i<sizeof forms/sizeof *forms;i++)if(!strcmp(source,forms[i][0]))return spell_share_encode(school,forms[i][1],out);
-    if(school==LOOM&&!tq_header(source)){TqPage p;Spell program;SpellError error;if(tq_parse(source,false,&p)&&p.loom&&spell_compile(school,source,&program,&error))return tq_write_page(&p,out,SPELL_MAX_SOURCE+32,true);}
-    return spell_share_encode(school,source,out);
 }

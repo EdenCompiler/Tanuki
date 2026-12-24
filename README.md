@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.141 R39 glyph postcards)
+# Tanuki and the Quoted Moon — Leaf native C port (0.142 native advanced Mandala and Loom)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -631,3 +631,9 @@ Exact R39 train routes, timetable and destination permissions; see [R39 railway 
 ## 0.141 — Original glyph postcards
 
 Interoperable TQ1 source tokens and native Android clipboard; see [R39 postcard parity](docs/R39-POSTCARD-PARITY.md).
+
+## 0.142 — Native Mandala and Loom
+
+Retains the C-port spell languages and Android clipboard; removes the experimental Lisp-language parser.
+
+Native advanced constructs: [stable bindings, filters, ordered iteration and Loom repeats](docs/NATIVE-ADVANCED-GLYPHCRAFT.md).

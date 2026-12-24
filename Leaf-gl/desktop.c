@@ -1073,7 +1073,7 @@ int main(int argc, char **argv) {
                 School school = a->editor_school;
                 const char *source = app_spell_clipboard_source(a, &school);
                 if (source && *source) {
-                    if(spell_share_portable(school,source,share)&&SDL_SetClipboardText(share)==0)
+                    if(spell_share_encode(school,source,share)&&SDL_SetClipboardText(share)==0)
                         snprintf(a->status,sizeof a->status,"Spell copied to clipboard.");
                     else snprintf(a->status,sizeof a->status,"Cannot copy this spell.");
                 }

@@ -161,7 +161,12 @@ static const GlyphEntry covenant[] = {
     FORM("times","Marks the number of repetitions."),
     FORM("while","Repeat while a condition holds; runtime budget still applies."),
     FORM("for","Prepare a revision or iterate with for each."),
-    FORM("each","Visit each member of a group: for each all-foes."),
+    FORM("each","Visit a named member: for each foe in all-foes."),
+    FORM("bind","Capture one world subject: bind target to nearest-foe."),
+    FORM("where","Filter a named loop: where health of foe below 4."),
+    FORM("ordered","Order a loop by a readable field (rank 4)."),
+    FORM("ascending","Visit lowest values first."),
+    FORM("descending","Visit highest values first."),
     FORM("echo","Run the enclosed clause at the Moon Pool. End it with end."),
     FORM("word","Declare a reusable word, optionally with up to two parameters. End it with end."),
     VERB("invoke","Invoke a previously declared word.",0),
@@ -215,6 +220,8 @@ static const GlyphEntry covenant[] = {
     NUM("0"),NUM("1"),NUM("2"),NUM("3"),NUM("5")
 };
 static const GlyphEntry loom[] = {
+    VERB("repeat","Repeat a complete bound sequence, 1–12 times.",1),
+    VERB("end","Close a Loom repeat block.",0),
     VERB("warp","Anchor a volume: distance, radius, height.",3),
     VERB("thread","Energy source: wind or ink.",1),
     VERB("form","Choose disc, ring or beam.",1),
@@ -313,6 +320,7 @@ int editor_palette(School school,PaletteTab tab,const char *source,size_t caret,
         else if(!strcmp(op->name,"form"))choices="disc ring beam";
         else if(!strcmp(op->name,"flow")&&!given)choices="attract repel orbit jet updraft";
         else if(!strcmp(op->name,"dye"))choices="fire water cold charge";
+        else if(!strcmp(op->name,"repeat"))choices="1 2 3 4 6 8 12";
         else if(!strcmp(op->name,"warp"))choices=given==0?"0 1 2 3 4 5 6 8":"1 2 3 4 5 6";
         else if(!strcmp(op->name,"hold"))choices="1 2 3 4 5";
         else if(!strcmp(op->name,"flow"))choices="1 2 3 4 5 6 8";

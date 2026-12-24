@@ -337,19 +337,23 @@ static const char *book_source(const App *a, School *school) {
 const char *app_spell_clipboard_source(const App *a, School *school) {
     return book_source(a, school);
 }
-void app_spell_clipboard_paste(App *a, School school, const char *source) {
+void app_spell_clipboard_paste(App *a,School school,const char *source){
     if(!source)return;
-    const char *begin=source;while(*begin==' '||*begin=='\n'||*begin=='\t'||*begin=='\r')begin++;
-    bool shared=(toupper((unsigned char)begin[0])=='T'&&toupper((unsigned char)begin[1])=='Q')||!strncmp(begin,"ASL1:",5)||!strncmp(begin,"LOOM1:",6);
-    if(shared){
-        char decoded[SPELL_MAX_SOURCE];SpellError error;
-        if(!spell_share_import(&a->game,begin,&school,decoded,&error)){snprintf(a->status,sizeof a->status,"Import blocked: %.125s",error.message);return;}
+    const char *begin=source;while(isspace((unsigned char)*begin))begin++;
+    if((toupper((unsigned char)begin[0])=='T'&&toupper((unsigned char)begin[1])=='Q')||*begin=='('){
+        snprintf(a->status,sizeof a->status,"Use the native Mandala or Loom language.");return;
+    }
+    if(!strncmp(begin,"ASL1:",5)||!strncmp(begin,"LOOM1:",6)){
+        char decoded[SPELL_MAX_SOURCE];Spell program;SpellError error={0};
+        if(!spell_share_decode(begin,&school,decoded)||!spell_compile(school,decoded,&program,&error)){
+            snprintf(a->status,sizeof a->status,"Import blocked: %.125s",error.message[0]?error.message:"Invalid spell code");return;
+        }
         app_editor_paste(a,school,decoded);screen(a,GRIMOIRE);snprintf(a->status,sizeof a->status,"Shared spell imported. Review or inscribe it.");return;
     }
     if(strlen(source)>=SPELL_MAX_SOURCE){snprintf(a->status,sizeof a->status,"Import blocked: page exceeds editor capacity.");return;}
-    app_editor_paste(a, school, source);
-    screen(a, GRIMOIRE);
+    app_editor_paste(a,school,source);screen(a,GRIMOIRE);
 }
+
 static void book_test(App *a) {
     School school;
     const char *source = book_source(a, &school);
@@ -4200,7 +4204,7 @@ static void syntax_line(App *a, float x, float y, const char *line, bool printed
     static const char *words[] = {
         "seal", "rewrite", "draft", "commit", "word",    "use",   "echo", "when", "repeat",
         "let",  "emit",    "lay",   "travel", "conjure", "shove", "calm", "warp", "thread",
-        "inscribe","becomes","rises","falls","remember","change","send","restore","shelter","ask","say","foresee","affirm","invoke","otherwise","end","spread","summon","walk","push",
+        "inscribe","becomes","rises","falls","remember","change","send","restore","shelter","ask","say","foresee","affirm","invoke","otherwise","end","bind","where","ordered","ascending","descending","spread","summon","walk","push",
         "form", "flow",    "hold",  "bind",   "dye",     "slide", "cut",  "close"};
     const char *p = line;
     unsigned column = 0;

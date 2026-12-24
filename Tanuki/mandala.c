@@ -8,7 +8,7 @@
    as host C, Lisp, or interpreted outside the existing bounded VM. */
 typedef struct {const char *p;size_t n,offset;} Word;
 typedef struct {const char *source;MandalaLowered *out;SpellError *error;size_t at;} Lower;
-typedef enum {BLOCK_WHEN,BLOCK_OTHERWISE,BLOCK_BODY} Block;
+typedef enum {BLOCK_WHEN,BLOCK_OTHERWISE,BLOCK_BODY,BLOCK_FILTER} Block;
 enum { MAX_WORDS = 256, MAX_DEPTH = 6 };
 static bool eq(Word w,const char *s) {
     size_t n=strlen(s);if(w.n!=n)return false;
@@ -104,7 +104,7 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
     size_t at=w[0].offset; l->at=at;
     if(eq(w[0],"end")) {
         if(n!=1||!*depth)return bad(l,at,"END closes one open clause");
-        --*depth;return lit(l,"}",at);
+        bool filter=blocks[*depth-1]==BLOCK_FILTER;--*depth;return lit(l,filter?"} }":"}",at);
     }
     if(eq(w[0],"otherwise")) {
         if(n!=1||!*depth||blocks[*depth-1]!=BLOCK_WHEN)return bad(l,at,"OTHERWISE follows an open WHEN");
@@ -119,8 +119,21 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
             if(n!=2&&!(n==3&&eq(w[2],"times")))return bad(l,at,"Write: repeat 3 times");
             if(!lit(l,"repeat ",at)||!token(l,w[1])||!lit(l," {",at))return false;
         } else if(eq(w[0],"for")) {
-            if(n!=3||!eq(w[1],"each"))return bad(l,at,"Write: for each all-foes");
-            if(!lit(l,"each ",at)||!token(l,w[2])||!lit(l," {",at))return false;
+            if(n<3||!eq(w[1],"each"))return bad(l,at,"Write: for each target in all-foes");
+            if(n==3){if(!lit(l,"each ",at)||!token(l,w[2])||!lit(l," {",at))return false;}
+            else{
+                if(n<5||!ident(w[2])||!eq(w[3],"in"))return bad(l,at,"Write: for each target in all-foes");
+                if(!lit(l,"each ",at)||!token(l,w[4])||!lit(l," as ",at)||!token(l,w[2]))return false;int k=5;
+                if(k<n&&eq(w[k],"ordered")){
+                    if(k+2>=n||!eq(w[k+1],"by")||!ident(w[k+2]))return bad(l,w[k].offset,"Write ordered by health ascending");
+                    if(!lit(l," order by ",w[k].offset)||!property(l,w[k+2],w[4]))return false;k+=3;
+                    if(k<n&&(eq(w[k],"ascending")||eq(w[k],"descending"))){if(!space(l,w[k].offset)||!token(l,w[k]))return false;k++;}
+                }
+                if(!lit(l," {",at))return false;
+                if(k<n){if(!eq(w[k],"where")||k+1>=n)return bad(l,w[k].offset,"Use WHERE followed by a condition");
+                    if(!lit(l," when (",w[k].offset)||!expr(l,w+k+1,n-k-1)||!lit(l,") {",at))return false;
+                    blocks[*depth-1]=BLOCK_FILTER;}
+            }
         } else if(eq(w[0],"word")) {
             if(n<2||!ident(w[1]))return bad(l,at,"Give the word a name");
             if(!lit(l,"word ",at)||!expr(l,w+1,n-1)||!lit(l," {",at))return false;
@@ -138,6 +151,9 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
         }
         if(!op)return bad(l,w[3].offset,"Use becomes, rises by, or falls by");
         if(!lit(l,"rewrite ",at)||!property(l,w[0],w[2])||!lit(l,op,w[3].offset)||!expr(l,w+value,n-value))return false;
+    } else if(eq(w[0],"bind")){
+        if(n!=4||!ident(w[1])||!eq(w[2],"to")||!ident(w[3]))return bad(l,at,"Write: bind target to nearest-foe");
+        if(!lit(l,"capture ",at)||!token(l,w[1])||!lit(l," = ",at)||!token(l,w[3]))return false;
     } else if(eq(w[0],"ask")) {
         if(n!=4||!eq(w[2],"of")||!ident(w[1])||!ident(w[3]))return bad(l,at,"Write: ask radiance of nearest-lantern");
         if(!lit(l,"inspect ",at)||!property(l,w[1],w[3]))return false;
