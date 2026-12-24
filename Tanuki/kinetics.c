@@ -1,3 +1,4 @@
+#include "village_plan.h"
 #include "kinetics.h"
 #include "matter_props.h"
 #include "water_magic.h"
@@ -92,7 +93,7 @@ bool kinetic_player_blow(Game *g,Vec3 forward,bool radial,float range,float impu
 #include "projectile_trace.h"
 bool source_physics_active(const Game *g){return g&&g->terrain&&g->terrain->reference_grid&&g->mode==STORY;}
 bool source_ordinary_foe(const Game *g,const Creature *c){
-    return c&&c->alive&&c->hostile&&!c->boss_anchored&&c->gape<=0&&!source_foe_poise(g,c)&&
+    return c&&c->alive&&c->hostile&&!c->soldier&&!c->boss_anchored&&c->gape<=0&&!source_foe_poise(g,c)&&
         c->species!=REDACTOR&&c->species!=OPEN_PARENTHESIS&&c->species!=KAKKO_BODY&&source_foe_dying_age(g,c)<0;
 }
 float source_world_height(const void *ctx,float x,float z){return terrain_height(((const Game*)ctx)->terrain,x,z);}
@@ -122,11 +123,12 @@ static size_t source_dynamic_circles(const Game *g,Vec3 from,Vec3 to,float radiu
     size_t count;const SourceCivicPlot *plots=civic_source_plots(&count);
     for(size_t i=0;i<count;i++){const SourceCivicPlot *q=plots+i;
         if(q->role<CIVIC_PLOT_STALL||q->role>CIVIC_PLOT_GATE||
-           q->x+6<x0||q->x-6>x1||q->z+6<z0||q->z-6>z1||!civic_source_plot_built(g,q))continue;
+           q->x+6<x0||q->x-6>x1||q->z+6<z0||q->z-6>z1||!civic_source_plot_intact(g,q))continue;
         if(q->role==CIVIC_PLOT_STALL)ADD_CIRCLE(q->x,q->z,1.45f);
         else if(q->role==CIVIC_PLOT_GATE){for(int sign=-1;sign<=1;sign+=2)ADD_CIRCLE(q->x+sign*4*cosf(q->yaw),q->z-sign*4*sinf(q->yaw),.82f);}
         else ADD_CIRCLE(q->x-1.1f*sinf(q->yaw),q->z-1.1f*cosf(q->yaw),.37f);
     }
+    for(int i=0;i<TOWN_COUNT;i++)if(g->source_well_damage[i]<10){Vec3 w=village_world(i,7,0);ADD_CIRCLE(w.x,w.z,1.7f);}
     #undef ADD_CIRCLE
     return n;
 }

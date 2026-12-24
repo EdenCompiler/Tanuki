@@ -69,6 +69,10 @@ void chronicle_note(Game *g,const char *text){
     if(latest&&latest->day==1+(uint32_t)fmaxf(0,floorf(g->time/120))&&!strcmp(latest->text,text))return;
     write_event(g,CH_REPORT,-1,0,0,text,false);
 }
+void chronicle_destruction(Game *g,int town,uint32_t subject,const char *name,bool landmark){
+    char text[144];snprintf(text,sizeof text,"%s in %s was destroyed by the Wanderer.",name,town_name(town));
+    write_event(g,CH_DISASTER,town,UINT32_MAX,subject,text,landmark);
+}
 void chronicle_player(Game *g,int town,uint32_t subject,const char *text){
     write_event(g,CH_PLAYER,town,UINT32_MAX,subject,text,true);
 }

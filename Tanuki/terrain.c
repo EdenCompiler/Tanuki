@@ -557,7 +557,7 @@ void terrain_tile(const Terrain *t, Mesh *m, int gx, int gz, int cells) {
 /* Reference village props: lantern lane and the square's enchanted well.
    The iron posts deliberately differ in silhouette from paper lanterns. */
 void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) {
-    if (town<0 || town>=TOWN_COUNT || g->towns[town].destroyed)return;
+    if (town<0 || town>=TOWN_COUNT || (!g->terrain->reference_grid&&g->towns[town].destroyed))return;
     bool source=g->terrain->reference_grid;
     /* Built source stalls, gardens, and gates are stored independently of
        the housing/project pool. Only visible completed plots emit geometry. */
@@ -565,11 +565,15 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
         size_t n;const SourceCivicPlot *plots=civic_source_plots(&n);
         for(size_t j=0;j<n;j++){
             const SourceCivicPlot *q=plots+j;
-            if(q->town!=town||q->bit>=32||q->role==CIVIC_PLOT_LANTERN||q->role==CIVIC_PLOT_BENCH||
+            if(q->town!=town||q->bit>=32||(q->role==CIVIC_PLOT_LANTERN&&civic_source_plot_intact(g,q))||
                !civic_source_plot_built(g,q))continue;
             Vec3 p=V3(q->x,0,q->z);if(xzdist(focus,p)>range)continue;
             p.y=terrain_height(g->terrain,p.x,p.z);ModelRoot root={p,q->yaw,1};
             Color wood=RGB(.40f,.26f,.16f),leaf=RGB(.38f,.66f,.29f),paint=RGB(.62f,.32f,.28f);
+            if(!civic_source_plot_intact(g,q)){
+                for(int k=0;k<5;k++)mesh_box(m,vadd(p,V3(.35f*k-.7f,.16f,.32f*sinf(k*2.4f))),V3(.38f,.14f,.28f),k*.7f,wood);
+                continue;
+            }
             if(q->role==CIVIC_PLOT_STALL){
                 mesh_box(m,model_point(root,V3(0,.72f,0)),V3(1.75f,.65f,.85f),root.yaw,wood);
                 for(int x=-1;x<=1;x+=2)model_bone(m,root,V3(x*1.55f,.03f,.65f),V3(x*1.55f,2.75f,.65f),.10f,.10f,wood);
@@ -578,6 +582,10 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
                     mesh_box(m,model_point(root,V3(k*.52f,1.35f,-.28f)),V3(.23f,.15f,.28f),root.yaw,RGB(.56f,.39f,.24f));
                     model_ellipsoid(m,root,V3(k*.52f,1.56f,-.28f),V3(.18f,.16f,.19f),8,RGB(.94f,.63f,.30f));
                 }
+            }else if(q->role==CIVIC_PLOT_BENCH){
+                mesh_box(m,model_point(root,V3(0,.96f,0)),V3(1.10f,.12f,.62f),root.yaw,wood);
+                for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)mesh_box(m,model_point(root,V3(.84f*x,.43f,.43f*z)),V3(.10f,.43f,.10f),root.yaw,wood);
+                mesh_box(m,model_point(root,V3(.24f,1.17f,0)),V3(.26f,.13f,.22f),root.yaw,RGB(.41f,.43f,.47f));
             }else if(q->role==CIVIC_PLOT_GARDEN){
                 mesh_box(m,model_point(root,V3(0,.06f,0)),V3(3.3f,.08f,2.6f),root.yaw,RGB(.40f,.28f,.20f));
                 for(int k=-1;k<=1;k++){
@@ -649,6 +657,7 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
     if(xzdist(p,focus)>range||(!source&&!civic_road_near(g,town,p,10))) return;
     p.y=terrain_height(g->terrain,p.x,p.z);
     ModelRoot r={p,yaw,1};
+    if(source&&g->source_well_damage[town]>=10){for(int k=0;k<6;k++)mesh_box(m,vadd(p,V3(cosf(k*1.05f),.14f,sinf(k*1.05f))),V3(.35f,.14f,.28f),k*.5f,RGB(.48f,.42f,.38f));return;}
     Color stone=RGB(.55f,.46f,.43f);
     Color glow=town==3?RGB(.54f,.92f,.68f):human?RGB(.96f,.65f,.28f):RGB(.63f,.65f,.98f);
     model_bone(m,r,V3(0,0,0),V3(0,.23f,0),1.62f,1.55f,stone);

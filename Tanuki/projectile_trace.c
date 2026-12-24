@@ -7,6 +7,14 @@
 #include "models.h"
 #include "kinetics.h"
 #include "matter_props.h"
+#include "community.h"
+#include "chronicle.h"
+#include "roads.h"
+#include "economy.h"
+#include "ecology.h"
+#include "village_plan.h"
+#include "land_use.h"
+#include <stdio.h>
 
 float shot_cylinder_entry(Vec3 from,Vec3 to,Vec3 center,float radius,float bottom,float top){
     Vec3 d=vsub(to,from),o=vsub(from,center);float a=d.x*d.x+d.z*d.z;
@@ -138,7 +146,7 @@ ShotHit source_shot_trace(const Game *g,const Projectile *s,Vec3 to){
     }else{
         for(int i=0;i<g->creature_count;i++){
             const Creature *c=g->creatures+i;
-            if(c->alive&&c->hostile&&c->gape<=0&&c->species!=KAKKO_BODY)
+            if(c->alive&&c->hostile&&!c->soldier&&c->gape<=0&&c->species!=KAKKO_BODY)
                 consider(&foe,SHOT_CREATURE,i,source_circle_entry(p,to,c->body.pos,c->body.radius+.22f));
         }
         if(s->element!=NONE){
@@ -150,15 +158,7 @@ ShotHit source_shot_trace(const Game *g,const Projectile *s,Vec3 to){
                 if(o->active&&o->movable&&!o->shrine&&matter_shape(o->kind)&&o->body.pos.y-terrain_height(g->terrain,o->body.pos.x,o->body.pos.z)<1.4f)
                     consider(&carrier,SHOT_OBJECT,i,source_circle_entry(p,to,o->body.pos,o->body.radius+.15f));}
         }
-        for(int i=0;i<g->building_count;i++){
-            const Building *b=g->buildings+i;if(!b->built||b->hp<=0)continue;
-            float radius=b->role==FARM?4.7f:hypotf(b->width,b->length)*.5f+(b->role==HALL?.15f:.10f*room_plan(b).sx);
-            consider(&structure,SHOT_BUILDING,i,source_circle_entry(p,to,b->pos,radius+.15f));
-        }
-        for(int i=0;i<TOWN_COUNT;i++){const HistoryMonument *m=g->chronicle.monuments+i;
-            if(m->placed&&m->hp>0)consider(&structure,SHOT_MONUMENT,i,source_circle_entry(p,to,m->pos,.85f));}
-        for(int i=0;i<g->object_count;i++){const WorldObject *o=g->objects+i;
-            if(o->active&&o->kind==OBJECT_INVENTION)consider(&structure,SHOT_OBJECT,i,source_circle_entry(p,to,o->body.pos,1.05f));}
+        structure=source_civic_trace(g,p,to);if(structure.kind==SHOT_NONE)structure.t=2;
         if(structure.kind!=SHOT_NONE&&(wall<0||structure.t<=wall+.001f)&&structure.t<foe.t&&structure.t<carrier.t)hit=structure;
         else if(carrier.kind!=SHOT_NONE&&(wall<0||carrier.t<wall)&&carrier.t<foe.t)hit=carrier;
         else if(foe.kind!=SHOT_NONE&&(wall<0||foe.t<wall))hit=foe;
@@ -166,4 +166,134 @@ ShotHit source_shot_trace(const Game *g,const Projectile *s,Vec3 to){
     if(hit.kind==SHOT_NONE&&wall>=0)hit=(ShotHit){SHOT_SCENERY,-1,wall,to};
     if(hit.kind==SHOT_NONE)hit.t=1;
     hit.point=vlerp(p,to,hit.t);return hit;
+}
+
+/* R39 civic target categories, with source health measured in integer hearts.
+   Buildings retain native HP storage so old saves and other modes remain valid. */
+static const ShotKind civic_kinds[]={SHOT_BUILDING,SHOT_CIVIC_PLOT,SHOT_WELL,SHOT_MONUMENT,SHOT_OBJECT,SHOT_SOLDIER};
+static int civic_count(const Game *g,ShotKind kind){
+    size_t n;switch(kind){case SHOT_BUILDING:return g->building_count;
+    case SHOT_CIVIC_PLOT:civic_source_plots(&n);return (int)n;
+    case SHOT_WELL:case SHOT_MONUMENT:return TOWN_COUNT;
+    case SHOT_OBJECT:return g->object_count;case SHOT_SOLDIER:return g->creature_count;default:return 0;}
+}
+static uint32_t original_civic_id(const Game *g,ShotKind kind,int i){
+    size_t n;const SourceCivicPlot *p=civic_source_plots(&n);
+    switch(kind){
+    case SHOT_BUILDING:return civic_source_building_id(g,i);
+    case SHOT_CIVIC_PLOT:return p[i].id;
+    case SHOT_WELL:
+        for(size_t j=0;j<n;j++)if(p[j].town==i&&p[j].role==CIVIC_PLOT_GATE)return p[j].id-1;
+        return 10000u+i;
+    case SHOT_SOLDIER:{const Creature *c=g->creatures+i;unsigned last=0;
+        for(size_t j=0;j<n;j++)if(p[j].town==c->town&&p[j].role==CIVIC_PLOT_STALL&&p[j].id>last)last=p[j].id;
+        return last+1+c->role;}
+    default:return 20000u+kind*1000u+i;
+    }
+}
+static bool civic_target(const Game *g,ShotKind kind,int i,Vec3 *at,float *radius){
+    if(i<0||i>=civic_count(g,kind))return false;
+    switch(kind){
+    case SHOT_BUILDING:{const Building *b=g->buildings+i;
+        if(!b->built||b->hp<=0||b->role==SHRINE)return false;
+        *at=b->pos;*radius=b->role==FARM?4.7f:.5f*hypotf(b->width,b->length)+(b->role==HALL?.15f:.10f*room_plan(b).sx);return true;}
+    case SHOT_CIVIC_PLOT:{size_t n;const SourceCivicPlot *p=civic_source_plots(&n)+i;
+        if(p->bit>=32||!civic_source_plot_intact(g,p))return false;
+        *at=V3(p->x,terrain_height(g->terrain,p->x,p->z),p->z);
+        switch(p->role){case CIVIC_PLOT_STALL:*radius=1.45f;break;case CIVIC_PLOT_GARDEN:*radius=2.8f;break;case CIVIC_PLOT_GATE:*radius=4.8f;break;case CIVIC_PLOT_BENCH:*radius=1;break;default:*radius=.65f;break;}return true;}
+    case SHOT_WELL:
+        if(g->source_well_damage[i]>=10)return false;*at=village_world(i,7,0);at->y=terrain_height(g->terrain,at->x,at->z);*radius=1.7f;return true;
+    case SHOT_MONUMENT:{const HistoryMonument *m=g->chronicle.monuments+i;
+        if(!m->placed||m->hp<=0)return false;*at=m->pos;*radius=.70f;return true;}
+    case SHOT_OBJECT:{const WorldObject *o=g->objects+i;
+        if(!o->active||o->kind!=OBJECT_INVENTION||o->integrity<=0)return false;*at=o->body.pos;*radius=.9f;return true;}
+    case SHOT_SOLDIER:{const Creature *c=g->creatures+i;
+        if(!source_soldier_active(g,c))return false;*at=c->body.pos;*radius=.5f;return true;}
+    default:return false;
+    }
+}
+ShotHit source_civic_trace(const Game *g,Vec3 p,Vec3 q){
+    ShotHit best={SHOT_NONE,-1,2,q};uint32_t id=UINT32_MAX;
+    for(size_t k=0;k<sizeof civic_kinds/sizeof*civic_kinds;k++){
+        ShotKind kind=civic_kinds[k];int n=civic_count(g,kind);
+        for(int i=0;i<n;i++){Vec3 at;float radius;if(!civic_target(g,kind,i,&at,&radius))continue;
+            float u=source_circle_entry(p,q,at,radius+.15f);if(u<0||u>best.t)continue;
+            uint32_t v=original_civic_id(g,kind,i);
+            if(u<best.t||(u==best.t&&v<id)){best=(ShotHit){kind,i,u,vlerp(p,q,u)};id=v;}
+        }
+    }
+    return best;
+}
+static float civic_health_after(float current,float capacity,int nominal,float amount){
+    float hearts=roundf(current*nominal/capacity);
+    return fmaxf(0,hearts-ceilf(amount))*capacity/nominal;
+}
+bool source_civic_damage(Game *g,ShotKind kind,int i,float amount){
+    Vec3 at;float radius;if(!civic_target(g,kind,i,&at,&radius)||!isfinite(amount)||amount<=0)return false;
+    int town=-1;bool dead=false,landmark=false,hall=false;const char *name="Structure";
+    uint32_t id=original_civic_id(g,kind,i);
+    switch(kind){
+    case SHOT_SOLDIER:{
+        Creature *c=g->creatures+i;Town *v=g->towns+c->town;
+        int dealt=(int)fmaxf(1,ceilf(amount)-(c->role<v->armor?1:0));
+        uint8_t *d=&g->source_soldier_damage[c->town][c->role];
+        *d=(uint8_t)fminf(8,*d+dealt);c->hp=4*(8-*d);c->max_hp=32;
+        v->alarm_until=g->time+50;
+        if(*d==8){c->alive=false;c->hostile=false;c->attack=0;v->army=v->army>0?v->army-1:0;v->casualties++;if(v->weapons>0)v->weapons--;if(g->mode!=SANDBOX)v->trust=(int)clampf(v->trust-12,-100,100);
+            for(int j=0;j<g->creature_count;j++){Creature *other=g->creatures+j;if(other->alive&&other->soldier&&other->town==c->town&&other->role>=v->army){other->alive=false;other->hostile=false;}}
+        }
+        game_burst(g,vadd(at,V3(0,1,0)),RGB(.75f,.66f,.48f),6);return true;}
+    case SHOT_BUILDING:{Building *b=g->buildings+i;town=b->town;hall=b->role==HALL&&!g->city_lots[i].assigned;landmark=b->role==HALL;
+        int nominal=b->role==HALL?22:b->role==FARM?6:12;float cap=b->max_hp>0?b->max_hp:nominal;
+        b->hp=civic_health_after(b->hp,cap,nominal,amount);dead=b->hp<=0;
+        name=b->role==HALL?"Village hall":b->role==FARM?"Civic farm":"Frontier house";
+        if(dead){g->room_doors[i]=(RoomDoorState){0};land_use_sync(g);}break;}
+    case SHOT_CIVIC_PLOT:{size_t n;const SourceCivicPlot *p=civic_source_plots(&n)+i;town=p->town;
+        uint8_t *d=&g->source_plot_damage[town][p->bit];unsigned hp=civic_source_plot_health(p);
+        *d=(uint8_t)fminf(hp,*d+ceilf(amount));dead=*d>=hp;
+        switch(p->role){case CIVIC_PLOT_STALL:name="Frontier stall";break;case CIVIC_PLOT_GARDEN:name="Village garden";break;case CIVIC_PLOT_GATE:name="Village gate";break;case CIVIC_PLOT_BENCH:name="Artifact workbench";break;default:name="Frontier lantern";break;}
+        if(dead){
+            if(p->role==CIVIC_PLOT_STALL){g->civic_stalls[town]=0;const SourceCivicPlot *all=civic_source_plots(&n);for(size_t j=0;j<n;j++)if(all[j].town==town&&all[j].role==CIVIC_PLOT_STALL&&civic_source_plot_intact(g,all+j))g->civic_stalls[town]=1;}
+            if(p->role==CIVIC_PLOT_BENCH)g->civic_workbenches[town]=0;
+            g->terrain->land_revision++;
+        }break;}
+    case SHOT_WELL:town=i;g->source_well_damage[i]=(uint8_t)fminf(10,g->source_well_damage[i]+ceilf(amount));dead=g->source_well_damage[i]>=10;name="Village well";if(dead)g->terrain->land_revision++;break;
+    case SHOT_MONUMENT:{HistoryMonument *m=g->chronicle.monuments+i;town=i;m->hp=civic_health_after(m->hp,20,15,amount);dead=m->hp<=0;landmark=true;name="History monument";break;}
+    case SHOT_OBJECT:{WorldObject *o=g->objects+i;town=o->role>=224?(o->role-224)/2:-1;o->integrity=civic_health_after(o->integrity,24,14,amount);dead=o->integrity<=0;landmark=true;name="History invention";break;}
+    default:return false;
+    }
+    game_burst(g,vadd(at,V3(0,.65f,0)),RGB(.68f,.59f,.46f),dead?18:6);
+    if(town>=0&&town<TOWN_COUNT){
+        Town *v=g->towns+town;v->alarm_until=g->time+50;
+        if(dead){
+            chronicle_destruction(g,town,id,name,landmark);
+            if(g->mode!=SANDBOX)v->trust=(int)clampf(v->trust-9,-100,100);
+            if(hall){v->destroyed=true;v->food=v->tools=0;g->civic_status[town]=CIVIC_RUINED;
+                for(int j=0;j<g->creature_count;j++){Creature *c=g->creatures+j;if(c->alive&&c->soldier&&c->town==town){c->alive=false;c->hostile=false;}}
+            }
+            char line[96];snprintf(line,sizeof line,"%s: %s destroyed.",town_defs[town].name,name);game_history(g,line);game_notice(g,line);
+        }
+    }
+    return true;
+}
+bool source_civic_area(Game *g,Vec3 at,float radius,float amount,bool cone,float yaw){
+    bool hit=false;Vec3 forward=V3(sinf(yaw),0,cosf(yaw));
+    for(size_t k=0;k<sizeof civic_kinds/sizeof*civic_kinds;k++){
+        ShotKind kind=civic_kinds[k];int n=civic_count(g,kind);
+        for(int i=0;i<n;i++){Vec3 p;float r;if(!civic_target(g,kind,i,&p,&r))continue;
+            Vec3 d=vsub(p,at);d.y=0;float l=vlen(d);
+            if(l<radius+r&&(!cone||l<.00001f||vdot(d,forward)>l*cosf(1.3f)))hit|=source_civic_damage(g,kind,i,amount);
+        }
+    }
+    for(int i=0;i<g->creature_count;i++){Creature *c=g->creatures+i;if(!c->alive||!c->habitat||c->sapient||c->hostile)continue;
+        Vec3 d=vsub(c->body.pos,at);d.y=0;float l=vlen(d);
+        if(l<radius+.5f&&(!cone||l<.00001f||vdot(d,forward)>l*cosf(1.3f)))hit|=ecology_reference_hit(g,c,amount,at)>0;}
+    return hit;
+}
+void source_civic_field(Game *g,const Field *f,float amount){
+    for(size_t k=0;k<sizeof civic_kinds/sizeof*civic_kinds;k++){
+        ShotKind kind=civic_kinds[k];int n=civic_count(g,kind);
+        for(int i=0;i<n;i++){Vec3 p;float r;if(civic_target(g,kind,i,&p,&r)&&field_contains_world(g,f,p))source_civic_damage(g,kind,i,amount);}
+    }
+    for(int i=0;i<g->creature_count;i++){Creature *c=g->creatures+i;if(c->alive&&c->habitat&&!c->sapient&&!c->hostile&&field_contains_world(g,f,c->body.pos))ecology_reference_hit(g,c,amount,c->body.pos);}
 }

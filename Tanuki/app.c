@@ -3130,6 +3130,8 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         const CivicRoadPlan *p=&g->civic_roads[j];
         signature=leaf_hash(signature+p->count+g->towns[j].road_level+g->civic_stalls[j]*103u+g->civic_plot_mask[j]*109u+(p->active?p->project.key*19+1:0));
         for(int k=0;k<p->count;k++)signature=leaf_hash(signature+p->built[k].key*7+p->built[k].stage);
+        if(g->terrain->reference_grid){signature=leaf_hash(signature+g->source_well_damage[j]+17*g->civic_workbenches[j]);
+            for(int k=0;k<32;k++)if(g->source_plot_damage[j][k])signature=leaf_hash(signature+13*k+g->source_plot_damage[j][k]);}
     }
     for (int j = 0; j < 3; j++)
         signature = leaf_hash(signature + g->ruin_state[j] + 2 * g->cave_state[j]);

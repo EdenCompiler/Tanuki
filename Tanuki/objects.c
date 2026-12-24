@@ -405,7 +405,7 @@ static void object_impact(Game *g, WorldObject *o, Vec3 before) {
     if(source_physics_active(g)&&matter_shape(o->kind)&&!o->shrine){
         if(speed<=2.1f||b->pos.y-terrain_height(g->terrain,b->pos.x,b->pos.z)>1.7f||g->time<o->impact_ready)return;
         for(int k=0;k<g->creature_count;k++){
-            Creature *c=&g->creatures[k];if(!c->alive||!c->hostile||c->gape>0||xzdist(b->pos,c->body.pos)>=b->radius+c->body.radius)continue;
+            Creature *c=&g->creatures[k];if(!c->alive||!c->hostile||c->soldier||c->gape>0||xzdist(b->pos,c->body.pos)>=b->radius+c->body.radius)continue;
             float power=o->kind==OBJECT_ARCANE_STONE?12:4;
             game_damage_status_limit(g,c,power,DAMAGE_GUARD,power);
             if(c->alive&&o->element!=NONE)elemental_field_contact(g,c,o->element,4);
@@ -645,6 +645,7 @@ void model_world_object_pose(Mesh *m,const WorldObject *o,Quat orientation,float
         source_sprout(m,p,clampf(o->growth,0,1));
         break;
     case OBJECT_INVENTION:
+        if(o->integrity<=0){for(int k=0;k<5;k++)mesh_box(m,vadd(p,V3(k*.3f-.6f,.12f,.2f*sinf(k))),V3(.28f,.12f,.16f),k*.8f,RGB(.40f,.32f,.25f));break;}
         mesh_box(m, vadd(p, V3(0,.17f,0)), V3(.78f,.17f,.64f), 0, RGB(.29f,.21f,.16f));
         mesh_box(m, vadd(p, V3(0,.40f,0)), V3(.72f,.08f,.58f), 0, RGB(.58f,.39f,.24f));
         for (int j = -1; j <= 1; ++j) {

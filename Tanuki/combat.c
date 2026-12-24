@@ -1,3 +1,4 @@
+#include "projectile_trace.h"
 #include "soundscape.h"
 #include "foe_ai.h"
 #include "combat.h"
@@ -180,7 +181,7 @@ static void strike(Game *g){
     c->strikes++;deeds_note(g,DEED_EVENT_CLAW,0);
     for(unsigned i=0;i<n;i++){
         Creature *foe=&g->creatures[i];
-        if(!foe->alive||!foe->hostile||foe->species==KAKKO_BODY||foe->gape>0)continue;
+        if(!foe->alive||!foe->hostile||(source_civic_rules(g)&&foe->soldier)||foe->species==KAKKO_BODY||foe->gape>0)continue;
         Vec3 offset=vsub(foe->body.pos,h->body.pos);if(fabsf(offset.y)>2.4f)continue;
         offset.y=0;float d=vlen(offset);
         if(d>reach+foe->body.radius||(!spin&&d>.15f&&vdot(offset,forward)<d*.2674988f))continue;
@@ -201,6 +202,7 @@ static void strike(Game *g){
         foe_ai_shot_done(g,i,FOE_MISS);p->active=false;game_burst(g,p->pos,RGB(.78f,.82f,1),5);
         impact(g,p->pos,c->slash_yaw,0,.55f,3);hit=true;c->swats++;
     }
+    if(source_civic_rules(g))hit|=source_civic_area(g,h->body.pos,spin?3.7f:3.f,2+gear_stats(h).claw,!spin,c->slash_yaw);
     hit|=kinetic_player_blow(g,forward,spin,reach,spin?7:4);
     c->shake=hit?.45f:.04f;
     if(hit)c->hitstop=fmaxf(c->hitstop,spin?.075f:.045f);

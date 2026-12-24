@@ -536,6 +536,8 @@ typedef struct {
     struct {Vec3 momentum,drive;uint32_t seed;bool driving;} source_kinetic_foe[MAX_CREATURES];
     uint8_t source_arcane_pending[MAX_OBJECTS];
     _Alignas(8) uint8_t source_ground_shot[MAX_PROJECTILES];
+    _Alignas(8) uint8_t source_plot_damage[TOWN_COUNT][32];
+    uint8_t source_well_damage[TOWN_COUNT],source_soldier_damage[TOWN_COUNT][10];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -564,6 +566,9 @@ void game_civic_reference_turn(Game *g);
 uint16_t game_civic_growth_step(Game *g,int town);
 const SourceCivicPlot *civic_source_plots(size_t *count);
 bool civic_source_plot_built(const Game *g,const SourceCivicPlot *plot);
+bool civic_source_plot_intact(const Game *g,const SourceCivicPlot *plot);
+unsigned civic_source_plot_health(const SourceCivicPlot *plot);
+bool source_soldier_active(const Game *g,const Creature *c);
 bool civic_source_prop_at(const Game *g,int town,int role,float x,float z);
 void game_notice(Game *g, const char *text);
 void game_notice_for(Game *g,const char *text,float seconds);

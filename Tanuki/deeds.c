@@ -1,3 +1,4 @@
+#include "projectile_trace.h"
 #include "combat.h"
 #include "../Leaf/fxgeo.h"
 #include "deeds.h"
@@ -304,7 +305,7 @@ bool drum_tick(Game *g) {
     for (int i = 0; i < g->creature_count; i++) {
         Creature *c = &g->creatures[i];
         Vec3 delta = vsub(c->body.pos, p);
-        if (!c->alive || !c->hostile || fabsf(delta.y) > 2.4f ||
+        if (!c->alive || !c->hostile || (source_civic_rules(g)&&c->soldier) || fabsf(delta.y) > 2.4f ||
             hypotf(delta.x, delta.z) > radius + c->body.radius)
             continue;
         bool source=g->terrain->reference_grid&&g->mode==STORY;
@@ -328,6 +329,7 @@ bool drum_tick(Game *g) {
     game_burst(g, vadd(p, V3(0, .25f, 0)), RGB(.94f, .71f, .4f), 25);
     deeds_note(g, DEED_EVENT_DRUM, 0);
     landmarks_bunbuku_drum(g);
+    if(source_civic_rules(g))hit|=source_civic_area(g,p,4.6f,2,false,0);
     hit|=kinetic_player_blow(g,V3(0,0,1),true,4.6f,8);
     combat_drum_impact(g,hit);
     return true;

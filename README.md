@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.148 integrated source physics)
+# Tanuki and the Quoted Moon — Leaf native C port (0.149 civic destruction and defenders)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -661,3 +661,7 @@ See [source physics parity](docs/R39-PRECISE-PHYSICS.md).
 ## 0.148 — Integrated source physics
 
 See [integrated collision and material parity](docs/R39-INTEGRATED-PHYSICS.md).
+
+## 0.149 — Civic destruction and defenders
+
+See [civic damage parity](docs/R39-CIVIC-DAMAGE.md).

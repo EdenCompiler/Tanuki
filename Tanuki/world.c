@@ -462,10 +462,20 @@ bool civic_source_plot_built(const Game *g,const SourceCivicPlot *p){
     for(int k=0;k<g->building_count;k++)if(g->buildings[k].built&&plot_matches(g,k,p))return true;
     return false;
 }
+unsigned civic_source_plot_health(const SourceCivicPlot *p){
+    switch(p->role){case CIVIC_PLOT_STALL:return 6;case CIVIC_PLOT_GATE:return 12;case CIVIC_PLOT_BENCH:return 12;default:return 4;}
+}
+bool civic_source_plot_intact(const Game *g,const SourceCivicPlot *p){
+    return civic_source_plot_built(g,p)&&(p->bit>=32||g->source_plot_damage[p->town][p->bit]<civic_source_plot_health(p));
+}
+bool source_soldier_active(const Game *g,const Creature *c){
+    if(!c||!c->alive||!c->soldier||c->town<0||c->town>=TOWN_COUNT||c->role<0||c->role>=10)return false;
+    const Town *v=g->towns+c->town;return !v->destroyed&&v->population>0&&c->role<v->army&&g->source_soldier_damage[c->town][c->role]<8;
+}
 bool civic_source_prop_at(const Game *g,int town,int role,float x,float z){
     size_t n;const SourceCivicPlot *p=civic_source_plots(&n);
     for(size_t k=0;k<n;k++)if(p[k].town==town&&p[k].role==role&&
-       fabsf(p[k].x-x)<.1f&&fabsf(p[k].z-z)<.1f)return civic_source_plot_built(g,p+k);
+       fabsf(p[k].x-x)<.1f&&fabsf(p[k].z-z)<.1f)return civic_source_plot_intact(g,p+k);
     return false;
 }
 static const SourceCivicPlot *next_plot(const Game *g,int town,int role){
@@ -794,6 +804,11 @@ void source_foe_die(Game *g,Creature *c){
 
 float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,float max_dealt){
     if(!c||!c->alive||c->species==KAKKO_BODY||c->gape>0||amount<=0)return 0;
+    if(g->terrain->reference_grid&&(g->mode==STORY||g->mode==SANDBOX)&&c->soldier){
+        float before=c->hp;
+        source_civic_damage(g,SHOT_SOLDIER,(int)(c-g->creatures),fminf(amount,max_dealt)*.25f);
+        return before-c->hp;
+    }
     const SourceCombatFoe *source=source_foe(g,c->species);
     float scale=source?source_foe_scale(g,c)*.25f:1.f;
     bool dot=(flags&(DAMAGE_DOT|DAMAGE_FIELD))!=0,marked=!dot&&!(flags&DAMAGE_WEAVE)&&elemental_marked(g,c);
@@ -952,7 +967,7 @@ static void vortex_share_dose(Game *g,Field *f){
     }
 }
 void game_step_fields(Game *g,float dt){
-    bool source=source_physics_active(g);
+    bool source=source_physics_active(g),civic_source=source_civic_rules(g);
     /* Source order: ordinary weaves, ground transport, atmospheric vortex. */
     for(int phase=0;phase<(source?2:1);phase++){
     if(source&&phase==1)ground_matter_step(g,dt);
@@ -969,9 +984,10 @@ void game_step_fields(Game *g,float dt){
         if(f->life<=0){f->active=false;clock->initialized=false;continue;}
         if(!world_move_field(g,f,dt)){
             if(source&&!f->atmospheric&&f->speed>0){
-                Projectile probe={.pos=f->pos,.element=NONE};Vec3 q=vadd(f->pos,V3(sinf(f->yaw)*f->speed*dt,0,cosf(f->yaw)*f->speed*dt));
-                ShotHit hit=source_shot_trace(g,&probe,q);
-                if(hit.kind==SHOT_BUILDING){Building *b=g->buildings+hit.index;b->hp=fmaxf(0,b->hp-(f->source==ARCANE?5:2));}
+                Vec3 q=vadd(f->pos,V3(sinf(f->yaw)*f->speed*dt,0,cosf(f->yaw)*f->speed*dt));
+                ShotHit hit=source_civic_trace(g,f->pos,q);
+                float wall=source_world_entry(g,f->pos,q,.16f);
+                if(hit.kind!=SHOT_NONE&&(wall<0||wall>=hit.t-.01f))source_civic_damage(g,hit.kind,hit.index,f->source==ARCANE?5:2);
             }
             f->active=false;clock->initialized=false;game_burst(g,f->pos,RGB(.82f,.71f,.96f),8);continue;}
         field_witness(g,f);if(!source){water_field_react(g,f);land_use_field(g,f);resources_field(g,f);}
@@ -998,7 +1014,7 @@ void game_step_fields(Game *g,float dt){
         if(f->atmospheric)vortex_absorb(g,f);
         for(int j=0;j<g->creature_count;j++){
             Creature *c=&g->creatures[j];
-            if(!c->alive||(source&&f->atmospheric?xzdist(c->body.pos,f->pos)>=f->radius:!field_contains_world(g,f,c->body.pos)))continue;
+            if(!c->alive||(civic_source&&c->soldier)||(source&&f->atmospheric?xzdist(c->body.pos,f->pos)>=f->radius:!field_contains_world(g,f,c->body.pos)))continue;
             bool ordinary=source_physics_active(g)?source_ordinary_foe(g,c):weave_ordinary_foe(c);
             if(source_physics_active(g)&&source_ordinary_foe(g,c)){
                 Vec3 force=field_vector_world(g,f,c->body.pos);force.y=0;
@@ -1021,11 +1037,11 @@ void game_step_fields(Game *g,float dt){
                 vortex_contact(g,f,c,pulse);
             }
         }
-        bool civic=(!source&&f->atmospheric)||(!f->atmospheric&&pulse&&(arcane||f->element==FIRE||moving));
+        bool civic=(!civic_source&&f->atmospheric)||(!f->atmospheric&&pulse&&(arcane||f->element==FIRE||moving));
         if(civic){
             float civic_damage=f->atmospheric?dt*f->power:fmaxf(damage,f->element==FIRE?12:4);
-            if(source){civic_damage*=.25f;if(f->element==FIRE||(arcane&&f->power>=4))land_use_field(g,f);}
-            chronicle_fields(g,f,civic_damage/fmaxf(.01f,f->power));
+            if(civic_source){civic_damage*=.25f;if(f->element==FIRE||(arcane&&f->power>=4))land_use_field(g,f);source_civic_field(g,f,civic_damage);}
+            else {chronicle_fields(g,f,civic_damage/fmaxf(.01f,f->power));
             for(int j=0;j<g->building_count;j++){
                 Building *b=&g->buildings[j];
                 if(b->built&&b->hp>0&&field_contains_world(g,f,b->pos)&&(f->element==FIRE||arcane||moving)){
@@ -1037,6 +1053,7 @@ void game_step_fields(Game *g,float dt){
             }
             for(int k=0;k<MAX_CARAVANS;k++)if(g->caravans[k].active&&field_contains_world(g,f,g->caravans[k].pos)&&(f->element==FIRE||arcane||moving))
                 community_damage_caravan(g,&g->caravans[k],civic_damage);
+            }
         }
         if(pulse){if(f->atmospheric)vortex_share_dose(g,f);clock->next_hit=g->time+(f->atmospheric?1.5f:1.25f);}
     }
@@ -1049,13 +1066,15 @@ static void step_shots(Game *g,float dt){
     for(int i=0;i<MAX_PROJECTILES;i++)if(!g->shots[i].active&&g->foe_shot_origins[i].volley)foe_ai_shot_done(g,i,FOE_IGNORED);
     for(int i=0;i<MAX_PROJECTILES;i++){
         Projectile *s=&g->shots[i];if(!s->active)continue;
-        bool source=source_physics_active(g);
+        bool source=source_civic_rules(g);
         Vec3 from=s->pos,to=vadd(from,vmul(s->vel,source?dt:fminf(dt,s->life)));
         if(source&&s->life<dt){if(s->enemy)foe_ai_shot_done(g,i,FOE_MISS);
             else if(g->source_ground_shot[i])world_deposit_matter(g,s->pos,s->element,true);
             g->source_ground_shot[i]=0;s->active=false;continue;}
         s->life-=dt;ShotHit hit=source?source_shot_trace(g,s,to):shot_trace(g,s,to);s->pos=hit.point;int outcome=FOE_MISS;
-        switch(hit.kind){
+        if(source&&!s->enemy&&source_civic_damage(g,hit.kind,hit.index,s->element==FIRE?5:s->element!=NONE?1:ceilf(s->power*.25f))){
+            /* Source civic hits are complete, with no duplicate elemental reaction. */
+        }else switch(hit.kind){
         case SHOT_BUILDING: {
             Building *b=&g->buildings[hit.index];if(!s->enemy){
                 b->hp=fmaxf(0,b->hp-(source?(s->element==FIRE?5:ceilf(s->power*.25f)):s->power));
@@ -1669,7 +1688,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 57 };
+enum { C_SAVE_VERSION = 58 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1694,6 +1713,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 57 && h.size == offsetof(Game,source_plot_damage)) ||
                (h.version == 56 && h.size == offsetof(Game,source_ground_shot)) ||
                (h.version == 55 && h.size == offsetof(Game,source_hero_momentum)) ||
                (h.version == 54 && h.size == offsetof(Game,source_adventure_difficulty)) ||
@@ -1783,6 +1803,10 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     for(int k=0;k<MAX_CREATURES;k++)if(!isfinite(vlen(tmp.source_kinetic_foe[k].momentum))||!isfinite(vlen(tmp.source_kinetic_foe[k].drive)))return false;
     for(int k=0;k<MAX_OBJECTS;k++)if(tmp.source_arcane_pending[k]>1)return false;
     for(int k=0;k<MAX_PROJECTILES;k++)if(tmp.source_ground_shot[k]>1)return false;
+    for(int t=0;t<TOWN_COUNT;t++){if(tmp.source_well_damage[t]>10)return false;
+        for(int j=0;j<32;j++)if(tmp.source_plot_damage[t][j]>12)return false;
+        for(int j=0;j<10;j++)if(tmp.source_soldier_damage[t][j]>8)return false;}
+    if(h.version<58)for(int j=0;j<tmp.creature_count;j++){Creature *c=tmp.creatures+j;if(c->alive&&c->soldier&&c->town>=0&&c->town<TOWN_COUNT&&c->role>=0&&c->role<10)tmp.source_soldier_damage[c->town][c->role]=(uint8_t)clampf(8-ceilf(c->hp*.25f),0,8);}
     if(tmp.source_story_flags>3||tmp.source_folk_flags>63||tmp.source_shop_bought[0]>3||tmp.source_shop_bought[1]>3||tmp.source_shop_bought[2]>2||tmp.source_shop_bought[3]>99||tmp.source_shop_bought[4]>99)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;

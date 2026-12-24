@@ -1211,6 +1211,7 @@ static void reference_military_tick(Game *g){
             if(v->army>0){v->army-=(int)fminf(v->army,closed?3:1);v->desertions++;}
         }else if(v->army<capacity&&v->army<v->weapons){
             v->army++;v->recruits++;
+            for(int j=0;j<10;j++)if(g->source_soldier_damage[i][j]>=8){g->source_soldier_damage[i][j]=0;break;}
         }
     }
     for(int i=0;i<6;i++){
@@ -1228,10 +1229,10 @@ static void reference_soldiers(Game *g){
         for(int i=0;i<g->creature_count;i++){
             Creature *c=&g->creatures[i];
             if(!c->alive||!c->soldier||c->town!=t)continue;
-            if(c->role<0||c->role>=count||present[c->role]){c->alive=false;continue;}
+            if(c->role<0||c->role>=count||g->source_soldier_damage[t][c->role]>=8||present[c->role]){c->alive=false;continue;}
             present[c->role]=true;c->armored=c->role<v->armor;
         }
-        for(int role=0;role<count;role++)if(!present[role]){
+        for(int role=0;role<count;role++)if(!present[role]&&g->source_soldier_damage[t][role]<8){
             float x=(role%2?1.f:-1.f)*(role<4?3.9f:8.5f);
             float z=-47.f+3.4f*(role/2);
             Creature *c=game_spawn(g,town_defs[t].human?HUMAN:FOX,
@@ -1239,7 +1240,7 @@ static void reference_soldiers(Game *g){
             if(!c)break;
             c->citizen=c->soldier=c->handborn=true;c->role=role;
             c->weapon=t==5?2:t==2?1:0;c->armored=role<v->armor;
-            c->hp=c->max_hp=32;c->last_chat_day=c->last_gift_day=-1;
+            c->max_hp=32;c->hp=32-4*g->source_soldier_damage[t][role];c->last_chat_day=c->last_gift_day=-1;
         }
     }
 }
@@ -1702,7 +1703,7 @@ static bool technology_intact(const Game *g, int town, int index) {
     if(!tech->prototype)return g->terrain->reference_grid&&tech->completed;
     if(tech->prototype>g->object_count)return false;
     const WorldObject *p = &g->objects[tech->prototype - 1];
-    return p->active && p->kind == OBJECT_INVENTION && p->role == 224 + town * 2 + index;
+    return p->active && p->kind == OBJECT_INVENTION && (!g->terrain->reference_grid||p->integrity>0) && p->role == 224 + town * 2 + index;
 }
 static bool technology_active(const Game *g, int town, int index) {
     return community_town_ok(town) && !g->towns[town].destroyed &&
@@ -1901,6 +1902,7 @@ void community_step(Game *g, float dt) {
         if (!c->alive || !c->soldier || c->town < 0)
             continue;
         Town *v = &g->towns[c->town];
+        if(g->terrain->reference_grid){c->hostile=source_soldier_active(g,c)&&g->mode==STORY&&v->alarm_until>g->time&&xzdist(c->body.pos,g->hero.body.pos)<24;continue;}
         c->hostile =
             g->mode == STORY && (v->trust < -24 || v->suspicion >= 45 || v->alarm_until > g->time);
     }

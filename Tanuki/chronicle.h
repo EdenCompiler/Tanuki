@@ -7,6 +7,7 @@ void chronicle_initialize(Game *g,bool fresh);
 void chronicle_tick(Game *g);
 void chronicle_civic(Game *g,int kind,int town,const char *text);
 void chronicle_note(Game *g,const char *text);
+void chronicle_destruction(Game *g,int town,uint32_t subject,const char *name,bool landmark);
 void chronicle_player(Game *g,int town,uint32_t subject,const char *text);
 void chronicle_road_milestone(Game *g,int town,int stage);
 void chronicle_research(Game *g,int town,int tech,const Creature *worker,const char *text);
