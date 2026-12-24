@@ -28,7 +28,7 @@ instead of displaying a broken partial translation.
 - `leaf/frame.lisp`: optional pure text transform for rendering and measuring
   the same localized label. Menu actions and hit regions retain their IDs.
 - `tanuki/dialogue.lisp`: locale-aware wrapping and typewriter length.
-- `leaf-gl/font.lisp` and `tools/build-ui-font.py`: generated Nunito and
+- `leaf-gl/font.lisp` and `tools/build-ui-font.lisp`: generated Nunito and
   Caveat Latin accent coverage, including Á, Ã, Ç, Ê, Ó, Õ and their
   lowercase counterparts. Existing ASCII UV positions are preserved;
   the atlas includes separate accent banks. Runtime uses generated Lisp

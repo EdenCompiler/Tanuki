@@ -1,6 +1,0 @@
-Road parity: 60000 comparisons, 0 differing floats, max absolute error 0.0e+0
-R27 roads: 60.00 ms, 18.926 MB, checksum 5240.6313
-R28 roads: 12.00 ms, 0.983 MB, checksum 5240.6313
-Spatial parity: 3502 queries including negative, spill, large keys and exact boundaries.
-409600 immutable no-op updates: 24.00 ms, 0.000 MB, checksum 4096
-Persistent map and grouping invariants passed.

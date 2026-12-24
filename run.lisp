@@ -15,6 +15,9 @@
   (handler-bind ((style-warning #'muffle-warning))
     (asdf:load-system :tanuki/play)))
 
+(let ((native (merge-pathnames "dist/native/libleaf_kernels.so" (uiop:pathname-directory-pathname *load-truename*))))
+  (when (probe-file native) (leaf-gl::enable-native-kernels native)))
+
 (multiple-value-bind (mods help saves graphics) (tanuki::parse-executable-arguments (rest sb-ext:*posix-argv*))
   (if help
       (write-line tanuki::+executable-usage+)

@@ -24,11 +24,24 @@
 (defvar *r12-combined-hud* nil)
 (defvar *r12-combined-touch* nil)
 (defvar *r12-combined-ui* nil)
+(defvar *r38-hud-packed* nil)
+(defvar *r38-hud-source* nil)
+(defvar *r38-hud-pack-ms* 0f0)
 (defun combine-mobile-ui (hud overlay)
   (if (and (eq hud *r12-combined-hud*) (eq overlay *r12-combined-touch*))
       *r12-combined-ui*
-      (setf *r12-combined-hud* hud *r12-combined-touch* overlay
-            *r12-combined-ui* (append hud overlay))))
+      (let ((base hud))
+        (setf *r38-hud-pack-ms* 0f0)
+        (when (and *playing* hud leaf-gl::*gles*)
+          (unless (eq hud *r38-hud-source*)
+            (let ((start (get-internal-real-time)))
+              (setf *r38-hud-source* hud
+                    *r38-hud-packed* (list (list :packed-ui (leaf-gl::ui-vertices hud)))
+                    *r38-hud-pack-ms* (/ (* 1000f0 (- (get-internal-real-time) start)) internal-time-units-per-second))))
+          (setf base *r38-hud-packed*))
+        (unless *playing* (setf *r38-hud-source* nil *r38-hud-packed* nil))
+        (setf *r12-combined-hud* hud *r12-combined-touch* overlay
+              *r12-combined-ui* (append base overlay)))))
 (defun input-activity-p (input)
   (or (plusp (input-pressed input)) (plusp (input-released input))
       (/= 0f0 (input-mouse-dx input)) (/= 0f0 (input-mouse-dy input))

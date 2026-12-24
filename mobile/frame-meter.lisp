@@ -29,6 +29,46 @@
       (let ((sorted (sort (subseq *phone-intervals* 0 *phone-interval-count*) #'<)))
         (aref sorted (min (1- (length sorted)) (floor (* .9f0 (length sorted))))))))
 
+(defvar *r33-budget-low-windows* 0)
+(defvar *r33-budget-high-windows* 0)
+(defvar *r33-thermal-status* -1)
+(defvar *r33-thermal-last* nil)
+(defun r33-read-thermal ()
+  "Runtime lookup avoids linking API30 symbols on older API26 devices.
+   Sample at most every five seconds, releasing each acquired manager."
+  (let ((now (get-internal-real-time)))
+    (when (or (null *r33-thermal-last*)
+              (>= (- now *r33-thermal-last*) (* 5 internal-time-units-per-second)))
+      (setf *r33-thermal-last* now
+            *r33-thermal-status*
+            (or (ignore-errors
+                  (let ((acquire (cffi:foreign-symbol-pointer "AThermal_acquireManager" :library 'android-lib))
+                        (status (cffi:foreign-symbol-pointer "AThermal_getCurrentThermalStatus" :library 'android-lib))
+                        (release (cffi:foreign-symbol-pointer "AThermal_releaseManager" :library 'android-lib)))
+                    (when (and acquire status release
+                               (notany #'cffi:null-pointer-p (list acquire status release)))
+                      (let ((manager (cffi:foreign-funcall-pointer acquire () :pointer)))
+                        (unless (cffi:null-pointer-p manager)
+                          (unwind-protect (cffi:foreign-funcall-pointer status () :pointer manager :int)
+                            (cffi:foreign-funcall-pointer release () :pointer manager :void))))))) -1)))
+    *r33-thermal-status*))
+(defun r33-adjust-prefetch (p90 cpu-ms &optional (thermal -1))
+  "Hysteresis: reduce only speculative streaming when actual CPU headroom
+   disappears. Keep visible synchronous work, native resolution and gameplay."
+  (cond ((>= thermal 3)
+         (setf *r33-budget-high-windows* 0 *r33-budget-low-windows* 0)
+         (tanuki::r33-set-prefetch-budget 1))
+        ((and (> p90 38f0) (> cpu-ms 22f0))
+         (setf *r33-budget-high-windows* 0)
+         (when (>= (incf *r33-budget-low-windows*) 2)
+           (tanuki::r33-set-prefetch-budget (max 1 (- tanuki::*r33-prefetch-budget* 2)))
+           (setf *r33-budget-low-windows* 0)))
+        ((and (< thermal 2) (< p90 35f0) (< cpu-ms 16f0))
+         (setf *r33-budget-low-windows* 0)
+         (when (>= (incf *r33-budget-high-windows*) 4)
+           (tanuki::r33-set-prefetch-budget (1+ tanuki::*r33-prefetch-budget*))
+           (setf *r33-budget-high-windows* 0)))
+        (t (setf *r33-budget-low-windows* 0 *r33-budget-high-windows* 0))))
 (defvar *phone-meter-label* "Starting...")
 (defvar *phone-meter-detail* "")
 (defvar *phone-meter-count* 0)
@@ -65,23 +105,22 @@
         (let ((span (phone-timing-ms *phone-meter-start*)))
           (when (>= span 1000f0)
             (setf *phone-frame-rate* (/ (* 1000f0 *phone-meter-count*) span)
-                  *phone-meter-label* (format nil "~,0F FPS | CPU ~,0F | DRAW ~,0F | ~A"
-                                             *phone-frame-rate* (+ *phone-step-ms* *phone-view-ms*) *phone-present-ms* (cond (*phone-player-lane-active* "R28-3LANE") (*phone-parallel-active* "R28-PAR") (*r12-native-active* "R28-AOT") (*native-hot-active* "AOT") (t "BC")))
+                  *phone-meter-label* (format nil "~,0F FPS | SIM ~,0F | VIEW ~,0F | ~A"
+                                             *phone-frame-rate* *phone-step-ms* *phone-view-ms* (cond (*phone-player-lane-active* "R38-3LANE") (*phone-parallel-active* "R38-PAR") (*r12-native-active* "R38-AOT") (*native-hot-active* "AOT") (t "BC")))
                   *phone-meter-start* (get-internal-real-time)
                   *phone-meter-count* 0)
+            (r33-adjust-prefetch (or (phone-p90-interval) 0f0) (+ *phone-step-ms* *phone-view-ms*) (r33-read-thermal))
             (ignore-errors (android-log *phone-meter-label*))
             (when (and *surface* (mobile-surface-renderer *surface*))
               (let ((stats (leaf-gl::renderer-stats (mobile-surface-renderer *surface*))))
                 (setf *phone-meter-detail*
-                      (format nil "S ~,0F V ~,0F F ~,0F CAM ~,0F LAND ~,0F E ~,0F P ~,0F U ~,0F SUB ~,0F P90 ~,0F ~A~A"
-                              *phone-step-ms* *phone-view-ms* (tanuki::r15-sim-ms :frontier)
-                              (tanuki::r14-view-ms :camera)
-                              (+ (tanuki::r14-view-ms :scenery) (tanuki::r14-view-ms :terrain) (tanuki::r14-view-ms :frame-policy))
-                              (tanuki::r14-view-ms :entities) (tanuki::r14-view-ms :player)
-                              (tanuki::r14-view-ms :hud) (getf stats :cpu-submit-ms 0) (phone-p90-interval)
+                      (format nil "F ~,0F HUD ~,0F SCN ~,0F UI ~,0F HB ~,0F UB ~,0F UU ~,0F UD ~,0F P90 ~,0F ~A~A"
+                              (tanuki::r15-sim-ms :frontier) (tanuki::r14-view-ms :hud) (getf stats :cpu-scene-ms 0)
+                              (getf stats :cpu-ui-ms 0) *r38-hud-pack-ms*
+                              leaf-gl::*r38-ui-build-ms* leaf-gl::*r38-ui-upload-ms* leaf-gl::*r38-ui-draw-ms* (phone-p90-interval)
                               (if leaf-gl::*r15-direct-active* "DIRECT" "FBO")
                               (if (and (boundp 'leaf-gl::*r19-dispatch-pointers*) leaf-gl::*r19-dispatch-pointers*) " PACK" "")))
-                (ignore-errors (android-log (format nil "R28 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D p90=~,1F parallel=~S" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0)
+                (ignore-errors (android-log (format nil "R38 step=~,1F view=~,1F submit=~,1F cull=~,1F upload=~,1F scene=~,1F UI=~,1F batches=~D triangles=~D p90=~,1F parallel=~S" *phone-step-ms* *phone-view-ms* (getf stats :cpu-submit-ms 0) (getf stats :cpu-visibility-ms 0) (getf stats :cpu-residency-ms 0) (getf stats :cpu-scene-ms 0) (getf stats :cpu-ui-ms 0) (getf stats :scene-batches 0) (getf stats :scene-triangles 0)
                                             (phone-p90-interval) *phone-parallel-active*)))))))))))
 (in-package :tanuki)
 (defvar *r11-game-frame-before-meter* (symbol-function 'game-frame))

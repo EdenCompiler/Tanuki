@@ -82,3 +82,12 @@ Returns (values new-position new-velocity). Stable at any DT; OMEGA is stiffness
          (v (* (- c2 (* omega (+ d0 (* c2 dt)))) decay)))
     (declare (type f32 d0 c2 decay d v))
     (values (+ target d) v)))
+
+;;; Optional validated native batch kernels. The engine remains dependency-free;
+;;; the platform installs a function only after checking the shared library ABI.
+(defvar *native-distance-map* nil)
+(defvar *native-near-query* nil "Optional stable native spatial filter with exact distances.")
+(defvar *native-blend-map* nil)
+
+(defvar *native-affine-mesh* nil)
+(defvar *native-morph-accumulate* nil)

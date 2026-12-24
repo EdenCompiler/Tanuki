@@ -167,6 +167,30 @@ returns effects, can make them."
   (let ((dx (- x px)) (dz (- z pz)))
     (sqrt (+ (* dx dx) (* dz dz)))))
 
+(defvar *r33-grid-min-count* 4096)
+(defun r33-entity-grid (columns)
+  (let ((grid (make-hash-table :test #'equal))
+        (xs (entity-columns-xs columns)) (zs (entity-columns-zs columns)))
+    (dotimes (i (length xs))
+      (push i (gethash (leaf::spatial-cell-key (floor (aref xs i) 32f0)
+                                             (floor (aref zs i) 32f0)) grid)))
+    grid))
+(defun r33-near-ordinals (columns px pz range)
+  "Conservative broadphase, preserving original ID/callback order.
+Scratch comes from the per-lane cache; nested queries check out their own."
+  (let* ((grids (or (gethash :r33-entity-grids *world-query-cache*)
+                    (setf (gethash :r33-entity-grids *world-query-cache*) (make-hash-table :test #'eq))))
+         (grid (or (gethash columns grids) (setf (gethash columns grids) (r33-entity-grid columns))))
+         (margin (+ 2f0 range))
+         (ids (or (gethash :r33-ordinal-scratch *world-query-cache*)
+                  (make-array 128 :element-type 'fixnum :adjustable t :fill-pointer 0))))
+    (remhash :r33-ordinal-scratch *world-query-cache*)
+    (setf (fill-pointer ids) 0)
+    (loop for x from (floor (- px margin) 32f0) to (floor (+ px margin) 32f0) do
+      (loop for z from (floor (- pz margin) 32f0) to (floor (+ pz margin) 32f0) do
+        (dolist (i (gethash (leaf::spatial-cell-key x z) grid)) (vector-push-extend i ids))))
+    (sort ids #'<)))
+
 (defun ecs-map-near-f32 (columns pos range function strict)
   "Typed fast path for the common single-float game-space range."
   (let ((xs (entity-columns-xs columns)) (zs (entity-columns-zs columns))
@@ -176,11 +200,57 @@ returns effects, can make them."
              (type (simple-array single-float (*)) xs zs)
              (type single-float px pz range)
              (optimize (speed 3) (safety 1)))
-    (dotimes (i (length es))
-      (let ((dist (ecs-xz-distance (aref xs i) (aref zs i) px pz)))
-        (declare (type single-float dist))
-        (when (if strict (< dist range) (<= dist range))
-          (funcall function (aref es i) dist))))))
+    (when (and *world-query-cache* (>= (length es) *r33-grid-min-count*) (<= 0f0 range 24f0)
+               (< (abs px) 1e7) (< (abs pz) 1e7))
+      (let ((ids (r33-near-ordinals columns px pz range)))
+        (unwind-protect
+             (loop for i across ids do
+               (let ((d (ecs-xz-distance (aref xs i) (aref zs i) px pz)))
+                 (when (if strict (< d range) (<= d range)) (funcall function (aref es i) d))))
+          (when (<= (array-total-size ids) 65536)
+            (setf (gethash :r33-ordinal-scratch *world-query-cache*) ids))))
+      (return-from ecs-map-near-f32 nil))
+    ;; A compiled stable filter avoids scanning all rejected candidates in Lisp.
+    ;; Native and fallback use the same sqrt and strict/non-strict comparison.
+    (when (and leaf::*native-near-query* (>= (length es) 128))
+      (let* ((n (length es)) (cache *world-query-cache*)
+             (old (and cache (gethash :r38-near-scratch cache)))
+             (ord (if (and old (>= (length (car old)) n)) (car old) (make-array n :element-type '(unsigned-byte 32))))
+             (dist (if (and old (>= (length (cdr old)) n)) (cdr old) (make-array n :element-type 'single-float))))
+        (declare (type (simple-array (unsigned-byte 32) (*)) ord)
+                 (type (simple-array single-float (*)) dist))
+        (when cache (remhash :r38-near-scratch cache))
+        (unwind-protect
+             (let ((count (funcall leaf::*native-near-query* n ord dist xs zs px pz range strict)))
+               (assert (<= 0 count n))
+               (dotimes (i count) (funcall function (aref es (aref ord i)) (aref dist i))))
+          (when (and cache (<= n 65536)) (setf (gethash :r38-near-scratch cache) (cons ord dist)))))
+      (return-from ecs-map-near-f32 nil))
+    (let* ((n (length es))
+           (kernel (and (>= n 128) leaf::*native-distance-map*))
+           ;; The immutable columns stay owned by their snapshot. Scratch is
+           ;; checked out from the lane-local query cache, never published.
+           (scratch (and kernel
+                         (let ((old (and *world-query-cache* (gethash :r33-distance-scratch *world-query-cache*))))
+                           (when *world-query-cache* (remhash :r33-distance-scratch *world-query-cache*))
+                           (if (and old (>= (length old) n)) old
+                               (make-array n :element-type 'single-float))))))
+      (if scratch
+          (unwind-protect
+               (progn
+                 (funcall kernel n scratch xs zs px pz)
+                 (dotimes (i n)
+                   (let ((dist (aref scratch i)))
+                     (declare (type single-float dist))
+                     (when (if strict (< dist range) (<= dist range))
+                       (funcall function (aref es i) dist)))))
+            (when (and *world-query-cache* (<= (length scratch) 65536))
+              (setf (gethash :r33-distance-scratch *world-query-cache*) scratch)))
+          (dotimes (i n)
+            (let ((dist (ecs-xz-distance (aref xs i) (aref zs i) px pz)))
+              (declare (type single-float dist))
+              (when (if strict (< dist range) (<= dist range))
+                (funcall function (aref es i) dist))))))))
 (defun ecs-map-near (columns pos range function &optional strict)
   "Call FUNCTION for each near entity in ID order, passing exact distance.
    Does not allocate temporary lists or per-candidate vectors."

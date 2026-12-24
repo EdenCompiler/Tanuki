@@ -136,6 +136,12 @@
 (defvar *r13-map-anchor* nil)
 (defvar *r13-map-key* nil)
 (defvar *r13-map-layer* nil)
+(defvar *r36-atlas-rebuild-count* 0)
+(defun r36-build-atlas-layer (g cx cy radius range)
+  "Build only the actual requested layout; prepack on the view owner."
+  (incf *r36-atlas-rebuild-count*)
+  (let ((items (atlas-terrain g cx cy radius range)))
+    (list :atlas-layer items (leaf-gl::tessellate-ui-items items))))
 (defvar *r16-map-overlay-key* nil)
 (defvar *r16-map-overlay* nil)
 (defun r16-map-static-overlay (g cx cy radius range)
@@ -160,7 +166,7 @@
     (when (or (null anchor) (not (equal key *r13-map-key*))
               (> (xz-distance p anchor) (min 4f0 (* range .10f0))))
       (setf anchor p *r13-map-anchor* p *r13-map-key* key
-            *r13-map-layer* (list :atlas-layer (atlas-terrain g cx cy radius range))))
+            *r13-map-layer* (r36-build-atlas-layer g cx cy radius range)))
     (let* ((centered (game-with g :player (player-with (game-player g) :pos anchor)))
            (ox (v3-x anchor)) (oz (v3-z anchor))
            (marker (map-project (v3-x p) (v3-z p) ox oz cx cy scale)))
@@ -187,4 +193,4 @@
 (defun r13-atlas-vertices (item)
   (if (eq item *r13-atlas-source*) *r13-atlas-vertices*
       (setf *r13-atlas-source* item
-            *r13-atlas-vertices* (tessellate-ui-items (second item)))))
+            *r13-atlas-vertices* (or (third item) (tessellate-ui-items (second item))))))

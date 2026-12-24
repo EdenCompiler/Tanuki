@@ -86,7 +86,7 @@ and declare their load order in the existing manifest, for example:
 Create a single transport file from this folder:
 
 ```sh
-python tools/pack-mod.py mods/moon-garden
+sbcl --script tools/pack-mod.lisp mods/moon-garden
 ```
 
 The result, `mods/moon-garden.tanukimod`, contains the original UTF-8

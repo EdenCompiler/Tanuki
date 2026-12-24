@@ -1,2 +1,0 @@
-Renderer: llvmpipe (LLVM 19.1.7, 256 bits)
-PERFORMANCE-TESTS: 59 checks passed

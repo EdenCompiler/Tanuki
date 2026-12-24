@@ -316,12 +316,49 @@
   destination)
 (setf leaf::*mobile-bulk-copy* #'copy-stock-mesh-bytes)
 
+(defvar *native-pack-library* nil)
+(defun install-native-pack-decoder ()
+  "Install trusted built-in integer codecs BEFORE loading game modules. Missing
+   library/ABI is harmless: the portable exact decoder remains active."
+  (unless (or *native-pack-library* (uiop:getenv "LEAF_DISABLE_NATIVE_PACK"))
+    (handler-case
+        (let* ((lib (cffi:load-foreign-library "libleaf_kernels.so"))
+               (abi (cffi:foreign-symbol-pointer "leaf_pack_abi" :library lib))
+               (column (cffi:foreign-symbol-pointer "leaf_unpack_column" :library lib))
+               (index (cffi:foreign-symbol-pointer "leaf_unpack_index_delta" :library lib)))
+          (unless (and abi column index (notany #'cffi:null-pointer-p (list abi column index))
+                       (= 1 (cffi:foreign-funcall-pointer abi () :int)))
+            (cffi:close-foreign-library lib) (error "Leaf pack ABI mismatch"))
+          (setf *native-pack-library* lib
+                leaf::*mobile-column-decoder*
+                (lambda (out col n lane mode)
+                  (assert (and (typep out '(simple-array (unsigned-byte 8) (*)))
+                               (typep col '(simple-array (unsigned-byte 8) (*)))
+                               (<= 0 n) (= (length out) (* n 48)) (<= 0 lane 11) (<= 0 mode 3)
+                               (= (length col) (if (= mode 3) 4 (* n 4))) (not (eq out col))))
+                  (when (plusp n)
+                    (cffi:with-pointer-to-vector-data (o out)
+                      (cffi:with-pointer-to-vector-data (c col)
+                        (cffi:foreign-funcall-pointer column () :uint64 n :pointer o :pointer c :uint64 lane :uint32 mode :void))))
+                  out)
+                leaf::*mobile-index-decoder*
+                (lambda (out col n)
+                  (assert (and (typep out '(simple-array (unsigned-byte 32) (*)))
+                               (typep col '(simple-array (unsigned-byte 8) (*))) (= n (length out))))
+                  (if (zerop n) (zerop (length col))
+                      (and (plusp (length col))
+                           (cffi:with-pointer-to-vector-data (o out)
+                             (cffi:with-pointer-to-vector-data (c col)
+                               (zerop (cffi:foreign-funcall-pointer index () :uint64 n :pointer o :pointer c :uint64 (length col) :int))))))))
+          (ignore-errors (startup-log "Native asset decoder active")) t)
+      (error () nil))))
 (defun android-load-game (address loader)
   "Establish the real EGL window and present the loading UI before the full
    Lisp game is loaded. Keep that surface for the title; no CPU producer."
   #+ecl (ext:trap-fpe t nil)
   (checkpoint 5)
   (ensure-native-libraries)
+  (install-native-pack-decoder)
   (let* ((app (cffi:make-pointer address)) (*surface* nil) (*touch* (make-touch-state))
          (*resumed* t) (*booting* t) (*last-activity-state* nil) (leaf-gl::*gles* t))
     ;; No CFFI native callbacks: Android security policies on executable

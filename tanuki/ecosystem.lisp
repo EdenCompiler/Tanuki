@@ -396,7 +396,12 @@
                               (world-motion-cadence distance dt 40f0 60f0 .08f0 .12f0))
                           dt))
              (elapsed (if e (- now (entity-prop e :wild-last (- now 1f0))) 0f0)))
-        (when (and e (or accelerated (and near (or (= cadence dt) (>= elapsed cadence)))
+        (when (and e
+                   (or accelerated
+                       (r35-frontier-due-p (entity-id e) near
+                          (member (entity-prop e :eco-state) '(:hunt :hunt-player :flee :flank))
+                          elapsed 1.8f0))
+                   (or accelerated (and near (or (= cadence dt) (>= elapsed cadence)))
                          (> elapsed (+ .9f0 (* .17f0 (mod (entity-id e) 5))))))
           (setf w (eco-move w e pp now (if (or accelerated (and near (= cadence dt))) dt (min elapsed 1.8f0)) terrain colliders near
                             (when (>= now (entity-prop e :eco-decision-at -1f0))

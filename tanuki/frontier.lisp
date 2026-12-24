@@ -607,6 +607,13 @@ the ink dissipates; complete the encounter to earn supplies. No ring locks."
                          (lambda (e) (entity-with-props e (list :event-state :quiet :next-at (+ now 15.0))))))
           (t w))))
 
+;;; A fixed, deterministic round-robin significance schedule, enabled only
+;;; by the mobile frontier policy. Near and threatened actors never wait.
+(defvar *r35-frontier-bucket* nil)
+(defun r35-frontier-due-p (id near critical elapsed deadline)
+  (or (null *r35-frontier-bucket*) near critical (>= elapsed deadline)
+      (= (mod id 8) *r35-frontier-bucket*)))
+
 (defun frontier-step (g dt &optional phase)
   "Run in live play only. Nearby villagers walk their schedule; wildlife avoids
 the hero. Settlement discovery unlocks travel. Distant events clean up."
@@ -660,9 +667,14 @@ the hero. Settlement discovery unlocks travel. Distant events clean up."
                  (last (entity-prop e :npc-last-update (- now 1.0)))
                  (elapsed (max 0.0 (- now last)))
                  (interval (+ .75 (* .12 (mod (entity-id e) 4)))))
-            (when (and village (civic-resident-present-p w e)
+            (when (and village
+                       (r35-frontier-due-p (entity-id e) near
+                                           (or (eq (entity-prop e :npc-activity) :flee)
+                                               (> (entity-prop e :eco-threat-until 0f0) now))
+                                           elapsed 1.2f0)
                        (or (and near (or (= cadence dt) (>= elapsed cadence)))
-                           (>= elapsed interval)))
+                           (>= elapsed interval))
+                       (civic-resident-present-p w e))
               (let* ((span (if (and near (= cadence dt)) dt (min 1.2 elapsed))) (steps (max 1 (ceiling (/ span .24))))
                      (next e))
                 (dotimes (i steps)

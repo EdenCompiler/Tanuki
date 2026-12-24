@@ -5,6 +5,9 @@
 ;;;; never waits for the worker or substitutes placeholder geometry.
 (defvar *r32-prefetch-enabled* (not (uiop:getenv "LEAF_DISABLE_STREAM_PREFETCH")))
 (defconstant +r32-stream-capacity+ 8)
+(defvar *r33-prefetch-budget* +r32-stream-capacity+)
+(defun r33-set-prefetch-budget (budget)
+  (setf *r33-prefetch-budget* (max 0 (min +r32-stream-capacity+ budget))))
 (defstruct r32-work key thunk cancelled)
 (defstruct r32-stream
   (lock #+sb-thread (sb-thread:make-mutex :name "Leaf chunk jobs")
@@ -94,9 +97,9 @@
                       (find key (r32-stream-queue s) :test #'equal :key #'r32-work-key)
                       (assoc key (r32-stream-ready s) :test #'equal))
             (let ((busy (+ (length (r32-stream-queue s)) (if active 1 0))))
-              (when (< busy +r32-stream-capacity+)
-                (when (>= (+ busy (length (r32-stream-ready s))) +r32-stream-capacity+)
-                  (setf (r32-stream-ready s) (butlast (r32-stream-ready s))))
+              (when (< busy *r33-prefetch-budget*)
+                (loop while (and (r32-stream-ready s) (>= (+ busy (length (r32-stream-ready s))) *r33-prefetch-budget*))
+                      do (setf (r32-stream-ready s) (butlast (r32-stream-ready s))))
                 (setf (r32-stream-queue s)
                       (nconc (r32-stream-queue s) (list (make-r32-work :key key :thunk thunk))))
                 (incf (r32-stream-submitted s))

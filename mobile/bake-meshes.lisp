@@ -28,11 +28,15 @@
           (labels ((word (n) (dotimes (i 4) (write-byte (ldb (byte 8 (* 8 i)) n) out)))
                    (text (v) (let ((s (with-standard-io-syntax (write-to-string v :readably t))))
                                (word (length s)) (loop for c across s do (write-byte (char-code c) out)))))
-            (word #x324D464C) (text meta) (word (length meshes))
+            (word #x334D464C) (text meta) (word (length meshes))
             (loop for m across meshes do
               (text (leaf:mesh-data-key m))
               (word (length (leaf:mesh-data-vertices m))) (word (length (leaf:mesh-data-indices m)))
-              (loop for x across (leaf:mesh-data-vertices m) do (word (sb-kernel:single-float-bits x)))
-              (loop for x across (leaf:mesh-data-indices m) do (word x)))))
+              (let* ((indices (leaf:mesh-data-indices m)) (small (every (lambda (x) (<= x 65535)) indices)))
+                (write-byte (if small 2 4) out)
+                (loop for x across (leaf:mesh-data-vertices m) do (word (sb-kernel:single-float-bits x)))
+                (loop for x across indices do (if small
+                    (progn (write-byte (ldb (byte 8 0) x) out) (write-byte (ldb (byte 8 8) x) out))
+                    (word x)))))))
         (format t "~&Baked ~D Lisp-generated assets in ~D groups.~%" (length meshes) (hash-table-count groups))))))
 (make-mobile-cache (second sb-ext:*posix-argv*) leaf::*mobile-bake-groups*)

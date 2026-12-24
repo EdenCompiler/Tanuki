@@ -1,2 +1,0 @@
-Open world frames 150 step median 0.000 p90 4.000 ms; view median 4.000 p90 8.001 ms; allocation 2.984 MB/frame
-Arena frames 150 step median 0.000 p90 0.000 ms; view median 4.000 p90 12.001 ms; allocation 0.653 MB/frame

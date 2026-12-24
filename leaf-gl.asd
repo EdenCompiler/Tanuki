@@ -10,7 +10,8 @@
   :serial t
   :pathname "leaf-gl/"
   :components ((:file "package")
-               (:file "ffi")        ; raw bindings: GL, GLFW, EGL
+               (:file "ffi")
+               (:file "native-kernels")        ; raw bindings: GL, GLFW, EGL
                (:file "context")    ; windows (GLFW) and headless contexts (EGL)
                (:file "png")        ; PNG writer + framebuffer readback
                (:file "font-data") (:file "font")       ; native antialiased generated atlas

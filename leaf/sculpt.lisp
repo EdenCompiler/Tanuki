@@ -118,6 +118,10 @@ own uv) into counter-clockwise triangles, as a lathe or a tube needs: rows run a
   "MESH with every position moved by MATRIX and every normal by its inverse transpose (so scaling a sphere into an
 egg keeps the shading right). A matrix that mirrors reverses the triangles' winding so they still face outward."
   (let* ((inv (mat4-inverse matrix)) (src (mesh-data-vertices mesh)) (dst (copy-seq src)))
+    (if (and *native-affine-mesh* (>= (length src) (* 64 +vertex-floats+))
+             (zerop (aref matrix 3)) (zerop (aref matrix 7)) (zerop (aref matrix 11))
+             (= 1f0 (aref matrix 15)))
+        (funcall *native-affine-mesh* (/ (length src) +vertex-floats+) dst src matrix inv)
     (loop for o from 0 below (length src) by +vertex-floats+
           do (let ((p (mat4-transform-point matrix (v3 (aref src o) (aref src (+ o 1)) (aref src (+ o 2)))))
                    (nx (aref src (+ o 3))) (ny (aref src (+ o 4))) (nz (aref src (+ o 5))))
@@ -127,6 +131,7 @@ egg keeps the shading right). A matrix that mirrors reverses the triangles' wind
                                (+ (* (aref inv 4) nx) (* (aref inv 5) ny) (* (aref inv 6) nz))
                                (+ (* (aref inv 8) nx) (* (aref inv 9) ny) (* (aref inv 10) nz)))
                  (setf (aref dst (+ o 3)) x (aref dst (+ o 4)) y (aref dst (+ o 5)) z))))
+    )
     (make-mesh-data :key key :vertices dst
                     :indices (if (minusp (mat4-handedness matrix)) (flip-winding (mesh-data-indices mesh)) (mesh-data-indices mesh)))))
 

@@ -113,7 +113,7 @@ highlight the form being evaluated."
                     (return-from parse-tokens
                       (values nil (make-blot :kind :stray-close :message "A ring is closed that was never opened."
                                              :restarts '(:drop-stray))))
-                    (let ((form (reverse (pop stack))))
+                    (let ((form (nreverse (pop stack))))
                       (if stack (push form (first stack)) (push form top)))))
         (t (if stack (push token (first stack)) (push token top)))))
     (cond (stack (values nil (make-blot :kind :unclosed-ring :restarts '(:close-rings)
@@ -121,7 +121,7 @@ highlight the form being evaluated."
                                                          (length stack))
                                         :substitute-value (length stack))))
           ((null top) (values nil (make-blot :kind :empty :message "The mandala is empty." :restarts '())))
-          ((cdr top) (values (cons :seq (reverse top)) nil))      ; several rings on the page are cast one after another
+          ((cdr top) (values (cons :seq (nreverse top)) nil))      ; several rings on the page are cast one after another
           (t (values (first top) nil)))))
 
 (defun repair-tokens (tokens blot restart)

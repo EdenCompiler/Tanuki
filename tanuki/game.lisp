@@ -243,7 +243,7 @@ earning words), otherwise the ones that have been restored."
         (cond ((and (loom-source-p tokens) blot)
                (list (make-diag :start 0 :end (length tokens) :message (blot-message blot))))
               (problem (list (make-diag :start 0 :end (length tokens) :message problem)))
-              (t (let ((source (compiled-source-tokens tokens)))
+              (t (let ((source (if (loom-source-p tokens) (form-tokens form) tokens)))
                    (append (analyze-spell source (game-registry game)
                             (game-glyph-permit game) (library-arities (library (game-world game))))
                            (script-literal-errors source (game-glyph-permit game))))))))))

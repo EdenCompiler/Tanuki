@@ -17,8 +17,9 @@
                     dest))))
 (ext:install-bytecodes-compiler)
 (dolist (f (getf (with-open-file (in (merge-pathnames "manifest.sexp" *module-dir*)) (read in)) :modules))
-  (when (and *host-asset-copy* (string= f "module-124.fasc"))
-    (setf (symbol-value (find-symbol "*MOBILE-BULK-COPY*" :leaf)) *host-asset-copy*))
+  (when (and *host-asset-copy* (find-package :leaf))
+    (let ((symbol (find-symbol "*MOBILE-BULK-COPY*" :leaf)))
+      (when (and symbol (boundp symbol)) (setf (symbol-value symbol) *host-asset-copy*))))
   (load (merge-pathnames f *module-dir*) :verbose nil :print nil))
 (dolist (f '("low-memory" "performance-r14" "performance-r15" "performance-r16" "streaming" "fast-shaders" "geometry-budget" "simulation-budget" "frame-meter"
              "parallel-runtime" "responsive-loop" "ui-cache" "packed-submit" "passive-render" "renderer-budget" "performance-r13"))
@@ -37,12 +38,12 @@
     (tv 'c::*ecl-include-directory* (concatenate 'string root "/include/"))
     (tv 'c::*ecl-library-directory* (concatenate 'string libs "/"))
     (tv 'c::*ecl-data-directory* (concatenate 'string root "/lib/ecl-26.5.5/"))
-    (tv 'c::*cc-flags* (format nil "-I~A/include -D_GNU_SOURCE -DPLATFORM_ANDROID -D_THREAD_SAFE -DANDROID -fPIC" root))
-    (tv 'c:*cc-optimize* "-O2")
-    (tv 'c::*ld-flags* (format nil "-L~A -Wl,-z,max-page-size=16384" libs))
-    (tv 'c::*ld-bundle-flags* (format nil "-shared -L~A -Wl,-z,max-page-size=16384" libs))
-    (tv 'c::*ld-shared-flags* (format nil "-shared -L~A -Wl,-z,max-page-size=16384" libs))
-    (tv 'c::*ld-libs* "-lecl -lgmp -lgc -lffi -landroid-support -lGLESv3 -lEGL -landroid -llog -ldl -lm")
+    (tv 'c::*cc-flags* (format nil "-I~A/include -D_GNU_SOURCE -DPLATFORM_ANDROID -D_THREAD_SAFE -DANDROID -fPIC -ffunction-sections -fdata-sections" root))
+    (tv 'c:*cc-optimize* (if (equal (uiop:getenv "LEAF_AOT_PROFILE") "compact") "-Os" "-O2"))
+    (tv 'c::*ld-flags* (format nil "-L~A -Wl,-z,max-page-size=16384 -Wl,--gc-sections" libs))
+    (tv 'c::*ld-bundle-flags* (format nil "-shared -L~A -Wl,-z,max-page-size=16384 -Wl,--gc-sections" libs))
+    (tv 'c::*ld-shared-flags* (format nil "-shared -L~A -Wl,-z,max-page-size=16384 -Wl,--gc-sections" libs))
+    (tv 'c::*ld-libs* (concatenate 'string (or (uiop:getenv "LEAF_TARGET_LINK_LIBS") "-lecl -lgmp -lgc -lffi -landroid-support -ldl -lm") " -lGLESv3 -lEGL -landroid -llog"))
     (tv 'c::*ld-rpath* "")
     (pushnew :leaf-mobile-build (cdr (assoc '*features* *cross-target*)))
     (pushnew :dffi (cdr (assoc '*features* *cross-target*)))))
@@ -174,7 +175,7 @@
      "tanuki/world-physics.lisp" "tanuki/civilization.lisp" "tanuki/building-interiors.lisp"
      "tanuki/ruins.lisp" "tanuki/village-roads.lisp" "tanuki/terrain.lisp" "tanuki/chart.lisp"
      "tanuki/life-simulation.lisp" "tanuki/creature-intelligence.lisp" "tanuki/physics-laws.lisp"
-     "tanuki/registry.lisp" "tanuki/world.lisp" "tanuki/game.lisp" "tanuki/step.lisp" "tanuki/frontier.lisp" "tanuki/ecosystem.lisp" "tanuki/combat.lisp" "leaf/fp.lisp" "mobile/performance-r13.lisp" "mobile/performance-r14.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp" "mobile/passive-render.lisp")))
+     "tanuki/registry.lisp" "tanuki/world.lisp" "leaf-gl/native-kernels.lisp" "tanuki/glyph.lisp" "tanuki/school-dsl.lisp" "tanuki/game.lisp" "tanuki/step.lisp" "tanuki/frontier.lisp" "tanuki/ecosystem.lisp" "tanuki/combat.lisp" "leaf/fp.lisp" "mobile/performance-r13.lisp" "mobile/performance-r14.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp" "mobile/passive-render.lisp")))
 (defparameter *prop-names*
   '("IMP-MODEL" "SHELL-MODEL" "SPITTER-MODEL" "DASH-MODEL" "AMPERSAND-MODEL" "HEAD-MODEL" "KAKKO-MODEL" "BLOB-MODEL" "MOON-SHOT-MODEL" "COIN-MODEL" "INK-DROP-MODEL" "HEART-MODEL" "FRAGMENT-MODEL" "WITHERED-MODEL" "BUNBUKU-MODEL" "UME-MODEL" "CHO-MODEL" "WITNESS-MARKER" "BELL-COURT-MODEL" "FRONTIER-HOUSE" "FRONTIER-STALL" "FRONTIER-LANTERN" "FRONTIER-FOLK" "FRONTIER-HARE" "FRONTIER-BIRD" "FRONTIER-BEACON" "HUMAN-SEAL-WORKBENCH" "VILLAGE-WELL" "VILLAGE-GATE" "FOUNDRY-HALL-DETAIL" "VILLAGE-GARDEN" "VILLAGE-HOUSE-DETAIL"))
 (defparameter *input-names*
@@ -188,7 +189,7 @@
     "UPLOAD-MESH" "STREAM-BUFFER" "UPLOAD-INSTANCES" "CHANGED-INSTANCE-SPAN" "UPDATE-INSTANCE-STREAM" "SAME-MESH-SOURCE-P" "UPLOAD-BATCH" "WATER-BATCH" "FRAME-BATCHES*"
     "SYNC-TEXTURES" "SYNC-RESOURCES" "FREE-GPU-BATCH" "FREE-GPU-MESH" "TRIM-RESOURCES" "TILE-KEY-P" "MERGE-VISIBLE-TILES"
     "BUILD-PASS-CONTEXT" "NEAREST-LIGHTS" "COMPUTE-LIGHT-MATRIX" "DRAW-BATCH" "BIND-SURFACE" "FULLSCREEN-TRIANGLE"
-    "SHADOW-CONTENT-SAME-P" "DRAW-SHADOW-PASS" "DRAW-SCENE-PASS" "DRAW-PARTICLES" "DRAW-PARTICLES-CPU" "PARTICLE-SUBMISSION-GROUPS" "PACK-PARTICLE-DESCRIPTORS" "DRAW-COMPOSITE" "DRAW-UI" "DRAW-BLOOM" "DRAW-FRAME"
+    "SHADOW-CONTENT-SAME-P" "DRAW-SHADOW-PASS" "DRAW-SCENE-PASS" "DRAW-PARTICLES" "DRAW-PARTICLES-CPU" "PARTICLE-SUBMISSION-GROUPS" "PACK-PARTICLE-DESCRIPTORS" "DRAW-COMPOSITE" "R38-UI-TIME-MS" "R38-UPLOAD-UI" "DRAW-UI" "DRAW-BLOOM" "DRAW-FRAME"
     "RESOLVE-SCENE" "RESOLVE-INTERFACE" "GROUP-OPAQUE-MATERIALS" "LOCAL-MESH-BOUNDS" "PACKED-BATCH-BOUNDS" "FRUSTUM-PLANES"
     "BOUNDS-VISIBLE-P" "VISIBLE-OPAQUE-P" "VISIBILITY-TILE-COORDINATE"
     "VISIBILITY-PARENT-BOUNDS" "VISIBILITY-PARENT-RELATION" "VISIBLE-PASS-BATCHES"))
@@ -197,7 +198,7 @@
     "R23-STATIC-SCENERY" "STREAM-WITH-READER" "STREAM-TERRAIN-TILE" "STREAM-PRUNE" "STREAM-BATCH" "STREAM-READ-MESH" "STREAM-READ-INSTANCES"
     "LITE-BATCH" "LITE-MESH" "LITE-TILE-BATCH-P" "LITE-STOCK-MESHES" "TERRAIN-TILE-DIST" "COARSE-TERRAIN-TILE" "GAMEPLAY-DRAW-DISTANCE" "STREAM-TERRAIN-P" "PHONE-LOD-BATCH" "PHONE-LOW-MESH" "LIGHTER-WORLD-FRAME" "WORLDSIM-STEP"))
 (defparameter *simulation-names*
-  '("R19-PASSIVE-CACHE" "R19-ROTATE-Y-PACKED" "GEAR-RESOURCE-BATCHES" "WITNESS-BATCHES" "R16-ENTITIES-OF-KINDS" "BUILDING-CAMERA-CLEAR" "ROOM-SUPPORT-TERRAIN" "ROOM-PLAYER-COLLIDERS" "ROOM-PLAYER-STEP" "R16-COMBAT-ENTITIES" "LIVING-FOES" "NEARBY-WITH" "R16-KIND-TABLE" "R16-KIND-QUERY" "R16-DELTA-TABLE" "R16-REGISTER-DELTA" "R16-RESOLVE-WORLD-INDEX" "WORLD-ENTITY-LIST" "WORLD-REMOVE" "WORLD-ADD" "WORLD-UPDATE" "ENTITY-WITH-PROP" "APPLY-EFFECTS" "APPLY-EFFECT" "RUN-FOES" "FRONTIER-STEP" "ECO-ANIMALS" "ECO-CANDIDATE-GRID" "ECO-NEAR-CANDIDATES" "ECO-MOTION" "COMBAT-STEP" "R16-LOCAL-SERPENT-KEY" "R27-Y-ROOT-P" "R27-Y-ROOT-MUL" "R16-ROOT-PARTS" "R16-SERPENT-PLAYER-PARTS" "R15-TERRAIN-CELL" "R15-CONTACT-BASE" "R23-CELL-PLANE" "R15-CONTACT-PLANE" "R15-PLANE-DEPTH" "R15-FAST-SUPPORT-DEPTH" "R15-VIEW-ENTITIES" "R15-BUDGETED-FRONTIER" "R15-SIM-MS" "R22-MARK-STAGE" "STEP-EXPLORE" "GAME-STEP" "SEQUENCE-GROUP-BY" "MESH-BOUNDS" "R24-PROP-SETTLED-P" "R24-PROP-GLOW" "R24-RETAINED-PROP" "R24-PACKED-PROP-KIND" "R14-VISUAL-ENTITY-PARTS" "R14-PACKED-KIND" "R14-IDLE-HERO-BATCHES" "R14-PREPARE-ROAD" "R14-ROAD-RISE" "R14-CONTACT-ROADS" "R14-RUIN-OVERLAP-P" "R14-CONTACT-HEIGHT" "R14-SUPPORT-VERTEX-DEPTH" "R14-VIEW-MS" "WORLD-OF-KIND" "R16-MAP-STATIC-OVERLAY" "R13-MINIMAP-ILLUSTRATION" "WORLD-PUT" "WORLD-SET-FLAG" "MESH-HEIGHT-SAMPLER"
+  '("R19-PASSIVE-CACHE" "R19-ROTATE-Y-PACKED" "GEAR-RESOURCE-BATCHES" "WITNESS-BATCHES" "R16-ENTITIES-OF-KINDS" "BUILDING-CAMERA-CLEAR" "ROOM-SUPPORT-TERRAIN" "ROOM-PLAYER-COLLIDERS" "ROOM-PLAYER-STEP" "R16-COMBAT-ENTITIES" "LIVING-FOES" "NEARBY-WITH" "R16-KIND-TABLE" "R16-KIND-QUERY" "R16-DELTA-TABLE" "R16-REGISTER-DELTA" "R16-RESOLVE-WORLD-INDEX" "NATIVE-NEAR-QUERY" "ECS-MAP-NEAR-F32" "WORLD-ENTITY-LIST" "WORLD-REMOVE" "WORLD-ADD" "WORLD-UPDATE" "ENTITY-WITH-PROP" "APPLY-EFFECTS" "APPLY-EFFECT" "RUN-FOES" "FRONTIER-STEP" "ECO-ANIMALS" "ECO-CANDIDATE-GRID" "ECO-NEAR-CANDIDATES" "ECO-MOTION" "COMBAT-STEP" "R16-LOCAL-SERPENT-KEY" "R27-Y-ROOT-P" "R27-Y-ROOT-MUL" "R16-ROOT-PARTS" "R16-SERPENT-PLAYER-PARTS" "R15-TERRAIN-CELL" "R15-CONTACT-BASE" "R23-CELL-PLANE" "R15-CONTACT-PLANE" "R15-PLANE-DEPTH" "R15-FAST-SUPPORT-DEPTH" "R15-VIEW-ENTITIES" "R15-BUDGETED-FRONTIER" "R35-FRONTIER-DUE-P" "R15-SIM-MS" "R22-MARK-STAGE" "STEP-EXPLORE" "GAME-STEP" "SEQUENCE-GROUP-BY" "MESH-BOUNDS" "R24-PROP-SETTLED-P" "R24-PROP-GLOW" "R24-RETAINED-PROP" "R24-PACKED-PROP-KIND" "R14-VISUAL-ENTITY-PARTS" "R14-PACKED-KIND" "R14-IDLE-HERO-BATCHES" "R14-PREPARE-ROAD" "R14-ROAD-RISE" "R14-CONTACT-ROADS" "R14-RUIN-OVERLAP-P" "R14-CONTACT-HEIGHT" "R14-SUPPORT-VERTEX-DEPTH" "R14-VIEW-MS" "WORLD-OF-KIND" "R16-MAP-STATIC-OVERLAY" "R36-BUILD-ATLAS-LAYER" "R13-MINIMAP-ILLUSTRATION" "PARSE-TOKENS" "COMPILE-LOOM-SOURCE" "COMPILE-SPELL-SOURCE" "GAME-DIAGNOSTICS" "WORLD-PUT" "WORLD-SET-FLAG" "MESH-HEIGHT-SAMPLER"
     "ROAD-GAME-SYNC" "PACKED-ROAD-HEIGHT" "ROAD-CELL-KERNEL" "ROADBED-HEIGHT-OFFSET" "ROAD-SEGMENT-RISE" "TERRAIN-WITH-ROAD-PLAN"
     "TERRAIN-HEIGHT" "TERRAIN-VISUAL-HEIGHT" "RUIN-FLOOR-CONTAINING" "RUIN-FLOOR-LEVEL-AT" "RUIN-FLOOR-LEVEL"
     "RUIN-COLLIDERS" "RUIN-NEAR" "DESTRUCTIBLE-COLLIDERS" "ROOM-CURRENT" "ROOM-BUILT-P"
@@ -241,5 +242,7 @@
         (with-compilation-unit (:target *cross-target*)
           (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))
         (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))))
+(when (and *cross-target* (not (uiop:getenv "LEAF_R12_OUTPUT")))
+  (with-open-file (out "dist/android/leaf_r12-r38.ok" :direction :output :if-exists :supersede) (write-line "R38" out)))
 (format t "~&R12 native runtime ready.~%")
 (ext:quit)

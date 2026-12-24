@@ -64,6 +64,9 @@ it is running in. Run it with SBCL on ~(~A~) (this machine is ~(~A~))." platform
         (uiop:run-program (list "chmod" "+x" (namestring script)))))
     (when (probe-file (merge-pathnames "assets/tanuki-icon.svg" root))
       (copy-folder (merge-pathnames "assets/" root) (merge-pathnames "assets/" output)))
+    (let ((native (merge-pathnames "dist/native/libleaf_kernels.so" root)))
+      (when (and (eq platform :linux) (probe-file native))
+        (uiop:copy-file native (merge-pathnames "libleaf_kernels.so" output))))
     (dolist (library libraries)
       (let ((found (find-library library root platform)))
         (if found
@@ -72,7 +75,7 @@ it is running in. Run it with SBCL on ~(~A~) (this machine is ~(~A~))." platform
 
     (let* ((executable (merge-pathnames executable-name output))
            (entry (fdefinition (uiop:find-symbol* :executable-main :tanuki)))
-           (compression (and compress (find :sb-core-compression *features*))))
+           (compression (and (find :sb-core-compression *features*) compress)))
       (when (and compress (not compression))
         (format t "   NOTE: this SBCL has no core compression; writing an uncompressed executable.~%"))
       (format t "~&== Writing ~A ==~%" executable)
@@ -81,4 +84,4 @@ it is running in. Run it with SBCL on ~(~A~) (this machine is ~(~A~))." platform
       ;; The saved image is the Lisp that is running right now, so nothing after this call runs.
       (apply #'sb-ext:save-lisp-and-die (sb-ext:native-namestring executable)
              :executable t :toplevel entry :save-runtime-options t
-             (when compression (list :compression t))))))
+             (when compression (list :compression compression))))))

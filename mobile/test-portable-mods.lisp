@@ -7,8 +7,8 @@
 (load "tanuki/modding/portable.lisp")
 (let ((file #P"/tmp/lantern-moth.tanukimod")) (when (probe-file file) (delete-file file)))
 (let ((file #P"/tmp/moon-garden.tanukimod")) (when (probe-file file) (delete-file file)))
-(uiop:run-program '("python" "tools/pack-mod.py" "mods/lantern-moth" "-o" "/tmp/lantern-moth.tanukimod") :output t)
-(uiop:run-program '("python" "tools/pack-mod.py" "tests/fixtures/portable-mods/moon-garden" "-o" "/tmp/moon-garden.tanukimod") :output t)
+(uiop:run-program '("sbcl" "--script" "tools/pack-mod.lisp" "mods/lantern-moth" "-o" "/tmp/lantern-moth.tanukimod") :output t)
+(uiop:run-program '("sbcl" "--script" "tools/pack-mod.lisp" "tests/fixtures/portable-mods/moon-garden" "-o" "/tmp/moon-garden.tanukimod") :output t)
 (let* ((package #P"/tmp/lantern-moth.tanukimod")
        (root (merge-pathnames (format nil "tanuki-import-~D/" (get-universal-time)) #P"/tmp/")))
   (unwind-protect

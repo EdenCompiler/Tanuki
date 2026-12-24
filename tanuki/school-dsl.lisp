@@ -34,7 +34,7 @@
   "Track a declarative thread volume. BIND commits one volume; follow it with
 other operations on the nearest field. PARTIAL returns a preview specification
 even while the draft is incomplete. The VM enforces all costs and ranks."
-  (let ((stream (copy-list tokens)) (form nil) (spec nil) (last-spec nil))
+  (let ((stream tokens) (remaining (length tokens)) (form nil) (spec nil) (last-spec nil))
     (labels ((fail (message) (return-from compile-loom-source (if partial (values nil nil (or spec last-spec)) (loom-surface-error message))))
              (enum (value choices)
                (unless (member value choices) (fail (format nil "Choose ~{~(~A~)~^, ~}." choices))) value)
@@ -43,14 +43,15 @@ even while the draft is incomplete. The VM enforces all costs and ranks."
                  (fail (format nil "Expected a whole number from ~D to ~D." lo hi))) value)
              (need-warp () (unless spec (fail "Begin a volume with WARP.")))
              (emit (f) (push f form)))
-      (when (> (length tokens) 128) (fail "A loom page admits at most 128 words."))
+      (when (> remaining 128) (fail "A loom page admits at most 128 words."))
       (loop while stream
             for op = (pop stream) for entry = (assoc op +loom-dsl-ops+)
-            do (unless entry (fail "Unknown loom instruction. Use the loom palette."))
+            do (decf remaining)
+               (unless entry (fail "Unknown loom instruction. Use the loom palette."))
                (let ((arity (second entry)))
-                 (when (< (length stream) arity) (fail (format nil "~(~A~) needs ~D operand~:P." op arity)))
+                 (when (< remaining arity) (fail (format nil "~(~A~) needs ~D operand~:P." op arity)))
                  (let ((args (subseq stream 0 arity)))
-                   (setf stream (nthcdr arity stream))
+                   (setf stream (nthcdr arity stream)) (decf remaining arity)
                    (case op
                      (:warp (when spec (fail "Bind the current warp before opening another."))
                       (destructuring-bind (distance radius height) args

@@ -2,29 +2,25 @@
 ;;;; submission. Normal world physics/combat and native resolution are retained.
 (in-package :tanuki)
 (defun r15-budgeted-frontier (g dt)
-  "Alternate wildlife/events and resident steering. Both retain their
-   original 15 Hz budget and elapsed time, but no longer spike together."
-  ;; The old portable bytecode has the two-argument frontier function.
-  ;; Only the new native runtime owns the optional phased entry point.
-  (unless (and (fboundp 'leaf-gl::r19-native-submit)
-               (or (and (boundp 'leaf-mobile::*r12-native-active*) leaf-mobile::*r12-native-active*)
-                   (uiop:getenv "R12_NATIVE")))
-    (let* ((w (game-world g)) (now (world-clock w))
-           (previous (world-flag w :mobile-frontier-at))
-           (elapsed (if (and previous (<= previous now)) (- now previous) dt)))
-      (return-from r15-budgeted-frontier
-        (if (and previous (< (+ elapsed .0001f0) (/ 1f0 15f0))) g
-            (frontier-step (game-with g :world (world-set-flag w :mobile-frontier-at now))
-                           (min .20f0 elapsed))))))
+  "Separate wildlife and residents, and stagger distant noncritical motion.
+A persisted phase counter keeps deterministic scheduling across saves.
+No per-frame clock-time cutoff is used for authoritative state."
   (let* ((w (game-world g)) (now (world-clock w))
          (phase (world-flag w :mobile-frontier-phase :wildlife))
          (key (if (eq phase :wildlife) :mobile-frontier-wildlife-at :mobile-frontier-residents-at))
+         (bucket-key (if (eq phase :wildlife) :r35-wild-bucket :r35-resident-bucket))
          (last (world-flag w key))
          (elapsed (if (and last (<= last now)) (- now last) dt))
+         (bucket (mod (world-flag w bucket-key 0) 8))
+         (mobile (eq (settings-graphics (game-settings g)) :low-end))
          (next (if (eq phase :wildlife) :residents :wildlife)))
-    (setf w (world-set-flag (world-set-flag w key now) :mobile-frontier-phase next))
+    (setf w (world-set-flag (world-set-flag (world-set-flag w key now)
+                            bucket-key (mod (1+ bucket) 8)) :mobile-frontier-phase next))
     (r22-mark-stage phase)
-    (frontier-step (game-with g :world w) (min .20f0 elapsed) phase)))
+    ;; All current portable modules have the phased entry point. Older
+    ;; native libraries are never reused across R35 builds.
+    (let ((*r35-frontier-bucket* (and mobile bucket)))
+      (frontier-step (game-with g :world w) (min .20f0 elapsed) phase))))
 (defvar *r15-sim-costs* (make-hash-table :test #'eq))
 (defvar *r22-progress-hook* nil)
 (defun r22-mark-stage (phase)

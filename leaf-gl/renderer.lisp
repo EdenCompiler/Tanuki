@@ -14,8 +14,8 @@
 
 (defconstant +shadow-size+ 2048)
 
-(define-record gpu-mesh (vbo 0) (ebo 0) (index-count 0) (source nil) (skin-buffer 0))
-(define-record gpu-batch (vao 0) (instance-buffer 0) (data nil) (index-count 0) (mesh-key nil) (mesh-vbo 0) (mesh-generation nil) (capacity 0))
+(define-record gpu-mesh (vbo 0) (ebo 0) (index-count 0) (source nil) (skin-buffer 0) (index-type +unsigned-int+))
+(define-record gpu-batch (vao 0) (instance-buffer 0) (data nil) (index-count 0) (mesh-key nil) (mesh-vbo 0) (mesh-generation nil) (capacity 0) (index-type +unsigned-int+))
 
 (define-record renderer (:export t)
   (programs (pmap-empty)) (meshes (pmap-empty)) (batches (pmap-empty)) (textures (pmap-empty))
@@ -187,6 +187,16 @@ scene work at larger windows, never stretches the scene's aspect ratio."
 
 ;;; --- Uploading meshes and batches (cached by key; re-uploaded only when the data object changes) ---------
 
+(defvar *compact-gpu-indices* t)
+(defun compact-index-array (indices)
+  "Unsigned 16-bit indices are exact, with no topology or vertex remapping."
+  (if (and *compact-gpu-indices* (plusp (length indices))
+           (every (lambda (i) (<= i 65535)) indices))
+      (let ((small (make-array (length indices) :element-type '(unsigned-byte 16))))
+        (replace small indices)
+        (values small #x1403 2))
+      (values indices +unsigned-int+ 4)))
+
 (defun upload-mesh (mesh &optional skin-source)
   (let ((vbo (gen-id #'gl-gen-buffers)) (ebo (gen-id #'gl-gen-buffers))
         (vertices (mesh-data-vertices mesh)) (indices (mesh-data-indices mesh)))
@@ -194,7 +204,8 @@ scene work at larger windows, never stretches the scene's aspect ratio."
     (gl-bind-buffer +array-buffer+ vbo)
     (cffi:with-pointer-to-vector-data (p vertices) (gl-buffer-data +array-buffer+ (* 4 (length vertices)) p +static-draw+))
     (gl-bind-buffer +element-array-buffer+ ebo)
-    (cffi:with-pointer-to-vector-data (p indices) (gl-buffer-data +element-array-buffer+ (* 4 (length indices)) p +static-draw+))
+    (multiple-value-bind (packed index-type bytes) (compact-index-array indices)
+      (cffi:with-pointer-to-vector-data (p packed) (gl-buffer-data +element-array-buffer+ (* bytes (length packed)) p +static-draw+))
     (let ((skin-buffer 0))
       (when skin-source
         (let ((attributes (render-skin-source-attributes skin-source)))
@@ -202,7 +213,7 @@ scene work at larger windows, never stretches the scene's aspect ratio."
           (gl-bind-buffer +array-buffer+ skin-buffer)
           (cffi:with-pointer-to-vector-data (p attributes)
             (gl-buffer-data +array-buffer+ (* 4 (length attributes)) p +static-draw+))))
-      (make-gpu-mesh :vbo vbo :ebo ebo :index-count (length indices) :source mesh :skin-buffer skin-buffer))))
+      (make-gpu-mesh :vbo vbo :ebo ebo :index-count (length indices) :source mesh :skin-buffer skin-buffer :index-type index-type)))))
 
 (defun stream-buffer (buffer data capacity)
   "Reuse allocation for shrinking/changing streams and grow geometrically.
@@ -294,7 +305,7 @@ Zero-length draws are valid; do not hand GL an empty-array pointer."
           do (gl-enable-vertex-attrib-array index)
              (gl-vertex-attrib-pointer index size +gl-float+ 0 96 (cffi:make-pointer offset))
              (gl-vertex-attrib-divisor index 1))
-    (make-gpu-batch :vao vao :instance-buffer instances :data data :index-count (gpu-mesh-index-count gpu-mesh) :mesh-key mesh-key :mesh-vbo (gpu-mesh-vbo gpu-mesh) :mesh-generation gpu-mesh :capacity capacity))))
+    (make-gpu-batch :vao vao :instance-buffer instances :data data :index-count (gpu-mesh-index-count gpu-mesh) :mesh-key mesh-key :mesh-vbo (gpu-mesh-vbo gpu-mesh) :mesh-generation gpu-mesh :capacity capacity :index-type (gpu-mesh-index-type gpu-mesh)))))
 
 (defun water-batch (frame &optional mesh)
   (let ((level (atmosphere-water-level (frame-atmosphere frame))))
@@ -539,7 +550,7 @@ mesh changes (including LOD and live mod reload), never draw old indices."
         (when pose
           (set-uniforms *bound-leaf-program* :skin-active 1 :skin-blend (render-skin-pose-blend pose)
                         :skin-palette (render-skin-pose-palette pose)))
-        (gl-draw-elements-instanced +triangles+ (gpu-batch-index-count gpu) +unsigned-int+ (cffi:null-pointer) (batch-count batch))
+        (gl-draw-elements-instanced +triangles+ (gpu-batch-index-count gpu) (gpu-batch-index-type gpu) (cffi:null-pointer) (batch-count batch))
         (when pose (set-uniforms *bound-leaf-program* :skin-active 0))))))
 
 (defun bind-surface (renderer program surface)
@@ -821,30 +832,53 @@ mesh changes (including LOD and live mod reload), never draw old indices."
     (v4 (/ (* 2f0 s) width) (/ (* -2f0 s) height)
         (+ -1f0 (/ (- width (* 1280f0 s)) width)) (- 1f0 (/ (- height (* 720f0 s)) height)))))
 
+(defvar *r38-ui-orphan* t)
+(defvar *r38-ui-build-ms* 0f0)
+(defvar *r38-ui-upload-ms* 0f0)
+(defvar *r38-ui-draw-ms* 0f0)
+(defun r38-ui-time-ms (start)
+  (/ (* 1000f0 (- (get-internal-real-time) start)) internal-time-units-per-second))
+(defun r38-upload-ui (buffer data capacity)
+  "For mobile dynamic UI, replace complete storage instead of modifying a
+   VBO which may still be in use by the GPU. Desktop retains normal streaming."
+  (if (and *gles* *r38-ui-orphan*)
+      (let ((bytes (* 4 (length data))))
+        (gl-bind-buffer +array-buffer+ buffer)
+        (cffi:with-pointer-to-vector-data (p data)
+          (gl-buffer-data +array-buffer+ bytes p #x88E0)) ; GL_STREAM_DRAW
+        bytes)
+      (stream-buffer buffer data capacity)))
 (defun draw-ui (renderer frame)
-  "Native-resolution UI stream. Unchanged immutable interface pages skip
-tessellation and buffer uploads; changing pages reuse reserved storage."
-  (let* ((items (frame-ui frame))
-         (changed (not (or (eq items (renderer-ui-items renderer)) (equalp items (renderer-ui-items renderer)))))
+  "One ordered native-resolution draw; dynamic uploads orphan old storage."
+  (let* ((start (get-internal-real-time))
+         (items (frame-ui frame))
+         (packed (and *gles* (find :packed-ui items :key #'first)))
+         (changed (not (or (eq items (renderer-ui-items renderer))
+                          (and (not packed) (equalp items (renderer-ui-items renderer))))))
          (vertices (when changed (ui-vertices items)))
          (count (if changed (floor (length vertices) 8) (renderer-ui-count renderer)))
          (r renderer))
+    (setf *r38-ui-build-ms* (r38-ui-time-ms start) *r38-ui-upload-ms* 0f0)
     (when changed
-      (setf r (renderer-with r :ui-items items :ui-count count
-                              :ui-capacity (if (plusp count)
-                                               (stream-buffer (renderer-ui-buffer r) vertices (renderer-ui-capacity r))
-                                               (renderer-ui-capacity r)))))
-    (when (plusp count)
-      (gl-bind-framebuffer +framebuffer+ (target-fbo (renderer-interface r)))
-      (gl-viewport 0 0 (renderer-width r) (renderer-height r))
-      (gl-disable +depth-test+) (gl-disable +cull-face+) (unless *gles* (gl-enable +multisample+))
-      (gl-enable +blend+) (gl-blend-func +src-alpha+ +one-minus-src-alpha+)
-      (let ((program (use-program (renderer-programs r) :ui)))
-        (bind-texture-unit 0 (renderer-font-texture r))
-        (set-uniforms program :font-atlas 0 :xform (ui-transform (renderer-width r) (renderer-height r)))
-        (gl-bind-vertex-array (renderer-ui-vao r))
-        (gl-draw-arrays +triangles+ 0 count))
-      (gl-disable +blend+))
+      (let ((upload-start (get-internal-real-time)))
+        (setf r (renderer-with r :ui-items items :ui-count count
+                                :ui-capacity (if (plusp count)
+                                                 (r38-upload-ui (renderer-ui-buffer r) vertices (renderer-ui-capacity r))
+                                                 (renderer-ui-capacity r))))
+        (setf *r38-ui-upload-ms* (r38-ui-time-ms upload-start))))
+    (let ((draw-start (get-internal-real-time)))
+      (when (plusp count)
+        (gl-bind-framebuffer +framebuffer+ (target-fbo (renderer-interface r)))
+        (gl-viewport 0 0 (renderer-width r) (renderer-height r))
+        (gl-disable +depth-test+) (gl-disable +cull-face+) (unless *gles* (gl-enable +multisample+))
+        (gl-enable +blend+) (gl-blend-func +src-alpha+ +one-minus-src-alpha+)
+        (let ((program (use-program (renderer-programs r) :ui)))
+          (bind-texture-unit 0 (renderer-font-texture r))
+          (set-uniforms program :font-atlas 0 :xform (ui-transform (renderer-width r) (renderer-height r)))
+          (gl-bind-vertex-array (renderer-ui-vao r))
+          (gl-draw-arrays +triangles+ 0 count))
+        (gl-disable +blend+))
+      (setf *r38-ui-draw-ms* (r38-ui-time-ms draw-start)))
     r))
 
 (defun resolve-interface (renderer)

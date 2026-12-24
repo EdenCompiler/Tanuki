@@ -85,6 +85,8 @@ Saves and settings are kept in your user data folder unless --saves says otherwi
   "The entry point of a standalone build (see build-linux.lisp and build-windows.lisp): read the
 command line, play, and turn any error into a message and a failing exit code."
   (sb-ext:disable-debugger)
+  (let ((native (merge-pathnames "libleaf_kernels.so" (executable-directory))))
+    (when (probe-file native) (leaf-gl::enable-native-kernels native)))
   (handler-case
       (multiple-value-bind (mods help saves graphics) (parse-executable-arguments (rest sb-ext:*posix-argv*))
         (if help

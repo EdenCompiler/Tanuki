@@ -1,6 +1,0 @@
-Brazilian Portuguese QA
-LEAF-TESTS: 136/136 tests passed
-TANUKI-TESTS: 771/771 tests passed
-LEAF-AUDIO-TESTS: 6/6 tests passed
-TANUKI-TESTS: 8/8 tests passed
-PASS: actual Settings language switch, localized public story, dialogue, HUD and untouched spell editor; 343 frames.

@@ -1,8 +1,0 @@
-Covenant Threads — verification
-Normal full campaign: PASS, 26.93 minutes / 48,469 ticks,
-29 pigments returned, all 3 boss phases, no teleport/time skip/state edit.
-Real-input optional detour: PASS, Split Spring recorded before restoration,
-Petalbrook restored, Potter arrives at actual bench, paired site recorded.
-All eight sites: PASS, unique, visible procedural model, safe path/terrain.
-Focused tests: 9/9 passed.
-Final full suite: 857/857 passed (136 Leaf, 715 Tanuki, 6 Leaf Audio).
