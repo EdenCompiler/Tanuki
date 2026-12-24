@@ -8,6 +8,7 @@
 #include "bestiary.h"
 #include "rivals.h"
 #include "sculpts.h"
+#include "../Leaf/mesh_bank.h"
 #include "../Leaf/surface.h"
 #include "../Leaf/geometry.h"
 #include "../Leaf/shapes.h"
@@ -991,6 +992,32 @@ int beast_source_phase(const Game *g,const Creature *c){
     if(b->seed==c->seed&&b->phase)return b->phase;
     return source_foe_emerge_age(g,c)<=source_foe_emerge_duration(c)?BOSS_EMERGE:BOSS_CHASE;
 }
+FoePose beast_redactor_pose(const Game*g,const Creature*c,FoePose fallback){
+    if(!g||!c||c->species!=REDACTOR||!g->terrain->reference_grid||g->mode!=STORY)return fallback;
+    const SourceBossRuntime*b=&g->source_boss[c-g->creatures];
+    const SourceFoeLife*l=&g->source_foe_life[c-g->creatures];
+    int phase=beast_source_phase(g,c);
+    bool valid=b->seed==c->seed&&b->id!=0;
+    float birth=l->seed==c->seed&&l->born_valid?l->born:0;
+    float phase_at=valid&&b->phase?b->at:birth;
+    if(phase==BOSS_DYING&&l->dying)phase_at=l->dead_at;
+    float now=g->time,age=fmaxf(0,now-phase_at);
+    float duration=valid&&b->duration>0?b->duration:
+        phase==BOSS_WINDUP?.5f:phase==BOSS_STRIKE?.3f:.9f;
+    bool stepped=valid&&b->called_at>=0;
+    float step_age=stepped?fmaxf(0,now-b->called_at):0;
+    FoePose p=FoePose_rest();p.clock=now;p.distance=stepped||c->phase>0?c->phase*.25f:now*1.4f;
+    p.walk=phase==BOSS_CHASE?smoothstep(0,.18f,age)*(stepped?1.f-smoothstep(.05f,.21f,step_age):1.f):stepped?1.f-smoothstep(.03f,.22f,step_age):0;
+    float progress=clampf(age/fmaxf(.05f,duration),0,1);
+    p.crouch=phase==BOSS_WINDUP?smoothstep(0,1,progress):phase==BOSS_STRIKE?1-smoothstep(0,.50f,progress):0;
+    p.lunge=phase==BOSS_STRIKE?smoothstep(.02f,.55f,progress):phase==BOSS_RECOVER?1-smoothstep(0,1,clampf(age/fmaxf(.05f,fminf(.6f,duration)),0,1)):0;
+    p.recover=phase==BOSS_RECOVER?progress:0;p.stun=phase==BOSS_STUNNED?1:0;
+    p.flash=l->seed==c->seed&&l->gape_until>0?clampf(1-(now-(l->gape_until-1.f))/.25f,0,1):fallback.flash;p.dying=phase==BOSS_DYING?clampf(age/.8f,0,1):0;
+    p.emerge=smoothstep(0,.9f,now-birth);
+    p.gape=phase==BOSS_GAPING?smoothstep(0,.6f,age):0;
+    p.guard=phase==BOSS_STRIKE?1-clampf(age/.15f,0,1):(phase==BOSS_RECOVER||phase==BOSS_STUNNED||phase==BOSS_DYING)?0:phase==BOSS_CHASE?clampf(age/.25f,0,1):1;
+    return p;
+}
 void beast_source_stun(Game *g,Creature *c,float duration){
     if(!beast_source_encounter(g,c)||!c->alive||c->gape>0)return;
     int phase=beast_source_phase(g,c);
@@ -1016,7 +1043,11 @@ static bool boss_outside(const Creature *c,Vec3 q){
 static void boss_walk(Game *g,Creature *c,Vec3 direction,float speed,float dt){
     Vec3 p=c->body.pos,q=boss_resolve(g,c,vadd(p,vmul(vmul(direction,speed),dt)),true);
     if(q.y>=-1.2f||q.y>terrain_height(g->terrain,p.x,p.z)){
-        c->body.pos=q;c->body.velocity=dt>0?vmul(vsub(q,p),1/dt):V3(0,0,0);c->body.grounded=true;c->phase+=xzdist(p,q)*4;
+        c->body.pos=q;c->body.velocity=dt>0?vmul(vsub(q,p),1/dt):V3(0,0,0);c->body.grounded=true;
+        float distance=xzdist(p,q);c->phase+=distance*4;
+        /* called_at belongs to summon cooldown for summons only; Redactor
+           uses this otherwise unused stable saved clock for source step-at. */
+        if(c->species==REDACTOR&&distance>.0001f)g->source_boss[c-g->creatures].called_at=g->time;
     }
 }
 static float boss_score(Game *g,Creature *c,SourceBossRuntime*b,const SourceBeastAttack*a,unsigned pos,float dist){
@@ -1116,7 +1147,9 @@ static bool source_boss_replay(Game*g,Creature*c,float dt,Vec3*desired,float*spe
                 if(!b->resolved)foe_ai_feedback(g,c,a->attack,FOE_MISS);
                 b->last_contact=r->attempted?2:1;boss_phase(g,c,b,BOSS_STUNNED,1.85f);r->active=false;c->rooting=1;c->status_time=1.85f;
                 game_burst(g,c->body.pos,RGB(.90f,.75f,.42f),18);return true;}
-            c->body.pos=q;c->body.grounded=true;c->phase+=xzdist(p,q)*4;Vec3 at=nearest_on_path(p,q,g->hero.body.pos);
+            c->body.pos=q;c->body.grounded=true;float distance=xzdist(p,q);c->phase+=distance*4;
+            if(c->species==REDACTOR&&distance>.0001f)b->called_at=g->time;
+            Vec3 at=nearest_on_path(p,q,g->hero.body.pos);
             if(!r->attempted&&xzdist(at,g->hero.body.pos)<=a->radius+.5f){r->attempted=true;r->hit=combat_receive(g,c,at,10*(source_foe_hit_hearts(g,c->species)+(a->stage==2)));
                 b->last_contact=2;b->resolved=true;foe_ai_feedback(g,c,a->attack,boss_feedback_outcome(g,r->hit,true));}
             if(!r->attempted)b->last_contact=1;
@@ -1510,11 +1543,20 @@ void beast_warning(Mesh *m,const Game *g,const Creature *c,bool low){
 static void beast_model_pose_impl(Mesh *mesh,const Creature *c,ModelRoot root,FoePose pose,bool lite,bool split) {
     if(rival_species(c->species)){rival_model_pose(mesh,c,root,pose,lite);return;}
     size_t start=mesh->count;
-    if(!source_ink_foe(mesh,c,root,pose,lite,split)&&
-       !beast_source_art(mesh,c->species,root,pose,c->combat_stage+1,lite)&&
-       !authored_beast(mesh,c,root,pose.clock,pose.walk,lite,pose))
-        source_punctuation_foe(mesh,c,root,pose,lite);
-    if(c->species!=OPEN_PARENTHESIS&&c->species!=KAKKO_BODY)foe_root_deform(mesh,start,root,pose);
+    bool source_art=false;
+    if(!source_ink_foe(mesh,c,root,pose,lite,split)){
+        source_art=beast_source_art_attack(mesh,c->species,root,pose,c->combat_stage+1,(AttackKind)c->attack_kind,lite,split);
+        if(!source_art&&!authored_beast(mesh,c,root,pose.clock,pose.walk,lite,pose))
+            source_punctuation_foe(mesh,c,root,pose,lite);
+    }
+    if(c->species!=OPEN_PARENTHESIS&&c->species!=KAKKO_BODY){
+        foe_root_deform(mesh,start,root,pose);
+        /* R39 source foe-root shrinks death but only emergence sinks the
+           rig. The legacy C model adds extra death sinking; remove that
+           on the exact, source-bank Redactor model. */
+        if(source_art&&c->species==REDACTOR&&pose.dying>0)
+            for(size_t i=start;i<mesh->count;i++)mesh->v[i].position.y+=.3f*pose.dying*root.scale;
+    }
 }
 void beast_model_pose(Mesh *mesh,const Creature *c,ModelRoot root,FoePose pose,bool lite){
     beast_model_pose_impl(mesh,c,root,pose,lite,false);
@@ -1549,7 +1591,7 @@ void beast_model_quality(Mesh *mesh,const Creature *c,ModelRoot root,float time,
 void beast_model(Mesh *mesh,const Creature *c,ModelRoot root,float time,float speed){beast_model_quality(mesh,c,root,time,speed,true);}
 
 void beast_models_destroy(void){
-    leaf_unit_mesh_cache_destroy();
+    leaf_unit_mesh_cache_destroy();redactor_source_cache_destroy();
     for(int i=0;i<2;i++)mesh_free(&source_beast_filigree[i]);
     for(int i=0;i<2;i++)mesh_free(&parenthesis_cache[i]);
     for(int i=0;i<SC_COUNT;i++)for(int q=0;q<2;q++){

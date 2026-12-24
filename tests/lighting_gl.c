@@ -107,6 +107,25 @@ int main(void){
     for(int j=0;j<80*80;j++){lit+=after[4*j]>before[4*j]+20;blank+=abs((int)after[4*j]-before[4*j])<3;}
     printf("Source font particle: %u luminous pixels and %u transparent pixels.\n",lit,blank);
     assert(lit>80&&blank>2000);
+    /* Full desktop source composite: test the actual near/far render
+       targets and spatial shock, not merely a scalar CPU color. */
+    r.low_end=false;r.bloom_strength=.3f;r.aa_strength=0;r.saturation=1;
+    r.grade=(LeafColorGrade){.exposure=1,.contrast=1,.saturation=1};
+    mesh_clear(&plane);
+    for(int i=0;i<4;i++){v[i].color=i==0||i==3?RGB(.15f,.2f,.7f):RGB(.8f,.23f,.09f);v[i].surface[0]=0;v[i].surface[1]=0;}
+    mesh_triangle(&plane,v[0],v[1],v[2]);mesh_triangle(&plane,v[0],v[2],v[3]);mesh_storybook_pigment(&plane,0,1);
+    unsigned char reference[80*80*4],warped[80*80*4];
+    for(int k=0;k<2;k++){
+        r.photo_focus[0]=r.photo_focus[1]=.5f;r.photo_shock[0]=.4f;r.photo_shock[1]=.5f;r.photo_shock[2]=.15f;r.photo_shock[3]=k?.045f:0;
+        r.photo_radial=k?.03f:0;r.photo_aberration=k?.02f:0;
+        renderer_begin(&r,319,240,V3(0,0,5),V3(0,0,0),a.fog,2,1);
+        renderer_dynamic(&r,&plane,false);renderer_ui_begin(&r);renderer_ui_end(&r);
+        assert(r.bloom_source_exact&&r.bloom_fbo[0]&&r.bloom_fbo[1]&&r.bloom_fbo[2]&&r.bloom_fbo[3]);
+        read(120,80,80,80,0x1908,0x1401,k?warped:reference);
+    }
+    unsigned changed=0;for(int i=0;i<80*80;i++)if(abs((int)warped[i*4]-(int)reference[i*4])>3)changed++;
+    printf("Source composite: four original bloom targets, HDR=%d, %u pixels displaced/aberrated.\n",r.post_hdr,changed);
+    assert(changed>20);
     mesh_free(&floor);
     renderer_set_atmosphere(&r,NULL);assert(!r.source_atmosphere);
     renderer_destroy(&r);mesh_free(&plane);SDL_GL_DeleteContext(gl);SDL_DestroyWindow(window);SDL_Quit();

@@ -44,12 +44,15 @@ void beast_release_brood(Game *g, const Creature *summoner);
 bool beast_source_encounter(const Game *g,const Creature *c);
 void beast_source_emerged(Game *g,Creature *c);
 int beast_source_phase(const Game *g,const Creature *c);
+FoePose beast_redactor_pose(const Game*,const Creature*,FoePose fallback);
 void beast_source_stun(Game *g,Creature *c,float duration);
 bool beast_step(Game *g, Creature *c, float dt, Vec3 *desired, float *speed);
 void beast_model(Mesh *m, const Creature *c, ModelRoot r, float time, float speed);
 typedef bool (*BeastSourcePartSink)(void*,const char*,Mat4,Color,float);
 void beast_source_part_sink(BeastSourcePartSink,void*);
 bool beast_source_art(Mesh*,Species,ModelRoot,FoePose,unsigned stage,bool lite);
+bool beast_source_art_attack(Mesh*,Species,ModelRoot,FoePose,unsigned stage,AttackKind,bool lite,bool split);
+const Mesh *beast_redactor_source_mesh(const char*,bool lite);
 void beast_model_pose(Mesh *m,const Creature *c,ModelRoot root,FoePose pose,bool lite);
 /* Render-only glow tags must be extracted after whole-model grounding. */
 void beast_model_render_pose(Mesh *m,const Creature *c,ModelRoot root,FoePose pose,bool lite);

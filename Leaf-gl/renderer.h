@@ -57,7 +57,9 @@ typedef struct {
     bool source_atmosphere,linear_scene_active;
     int scene_authored,scene_linear,scene_sun_color,scene_ambient_color,scene_fog_layer,scene_source_density,scene_source_exposure;
     int sky_authored,sky_linear,sky_sun_color,sky_horizon,sky_zenith,sky_clouds,sky_celestial,sky_source_exposure;
-    int post_linear,bloom_linear,post_source_art,post_source_viewport;
+    int post_linear,bloom_linear,post_source_art,post_source_viewport,post_focus,post_shock,post_bloom_far,post_bloom_far_weight;
+    float photo_focus[2],photo_shock[4];
+    bool post_hdr,bloom_source_exact;
     float moon_time,source_flash;
     Vec3 sun_direction; /* zero selects the engine default; game may set an authored sun */
     float season_weights[4]; /* spring/summer/autumn/winter */
@@ -83,7 +85,7 @@ typedef struct {
     uint32_t shadow_program, shadow_fbo, shadow_texture, shadow_depth, screen_vbo;
     uint32_t post_program, post_fbo, post_texture, post_depth;
     int post_color, post_light, post_width, post_height;
-    uint32_t bloom_program, bloom_fbo[2], bloom_texture[2];
+    uint32_t bloom_program, bloom_fbo[4], bloom_texture[4];
     int bloom_source, bloom_axis, bloom_extract, post_bloom, post_bloom_strength, post_scene_texel,
         post_aa_strength,post_aa_only;
     /* 0 disables bloom (e.g. reduced flashes), otherwise scale 0..1. */

@@ -27,3 +27,28 @@ furnishings and ruin masonry, some spell-volume geometry, baked-batch local
 material coordinates, and CPU/GPU particle rasterization and postprocessing
 pixels. These need further source and image comparisons before claiming exact
 visual parity.
+
+## 0.159 — Redactor, furniture, ruins and compositor
+
+- Redactor: six authored mesh streams bit-identical; 7,700 matched parts
+  in 105 source poses, plus 864 animation channels in 72 runtime samples.
+- Interior: 45 floors with 2,070 source furniture components.
+- Ruins: 2,144 static masonry/portal/paving components and 420 dynamic
+  gate, altar and secret components in 42 source state combinations.
+- Spell volumes: 195 matching transforms, phase, color and opacity across
+  36 source painter evaluations; includes fire, water, freeze, fracture,
+  steam, healing, wards, rune and ribbon layers.
+- Reference compositor: extended the source post effects with exact
+  picture-space shock/radial/aberration rules, six-sample chromatic blur,
+  flash exposure/tint, original bright threshold and separable near/far
+  bloom. On compatible desktop contexts, half-float render targets retain
+  source scene-linear emissive values. Mobile keeps its fused fast path.
+- Source post effect math compared across 101 time samples. Actual GLES
+  validation verifies the four near/far targets, HDR and screen-space
+  distortion, independent UI, source colors, particles and mobile fallback.
+
+Residual differences: mobile uses the intentionally economical fused grade
+and noise lattice rather than desktop sampling; ribbons and selected spell
+shells remain approximations, and static baked batches use world-projected
+paint coordinates. The full-frame images are not bit-identical across
+renderers and the physical Moto G24 was not tested.

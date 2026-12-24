@@ -1,7 +1,10 @@
 #include "volume_fx.h"
+#include "forge.h"
 /* Source: leaf/fxgeo.lisp volume-loft, volume-sweep and catalogue. */
 static Mesh cache[FX_VOLUME_COUNT][2];
 static const float golden=2.399963f;
+static uint8_t volume_byte(float v);
+static void chart_uv(Mesh*m,size_t start,int nu,int nv){for(int j=0;j<nv;j++)for(int i=0;i<nu;i++){int x[]={i,i,i+1,i,i+1,i+1},y[]={j,j+1,j+1,j,j+1,j};for(int n=0;n<6;n++){Vertex*v=m->v+start++;v->optics[0]=volume_byte((float)x[n]/nu);v->optics[1]=volume_byte((float)y[n]/nv);}}}
 typedef struct {LeafVolumeKind kind;float phase;unsigned seed;int branch;} Profile;
 static float crest(float a){
     return .42f+.37f*powf(.5f+.5f*sinf(4*a+.7f),1.18f)+.09f*sinf(7*a+1.3f);
@@ -83,7 +86,7 @@ static void flat_face(Mesh *m,Vec3 a,Vec3 b,Vec3 c,Vec3 center){
     if(vdot(normal,vsub(a,center))<0){Vec3 t=b;b=c;c=t;normal=vmul(normal,-1);}
     normal=vunit(normal);
     Vec3 v[]={a,b,c};Vertex out[3];
-    for(int i=0;i<3;i++){float light=lerpf(.55f,1,clampf(v[i].y,0,1));out[i]=(Vertex){v[i],normal,RGB(light,light,lerpf(.65f,1,v[i].y))};}
+    for(int i=0;i<3;i++){float light=lerpf(.55f,1,clampf(v[i].y,0,1));out[i]=(Vertex){v[i],normal,RGB(light,light,lerpf(.60f,1,v[i].y))};}
     mesh_triangle(m,out[0],out[1],out[2]);
 }
 static Vec3 crystal_point(Vec3 p,float angle,float length,Vec3 offset,float tilt){
@@ -114,7 +117,7 @@ const Mesh *leaf_volume_mesh(LeafVolumeKind kind,bool low){
     Mesh *m=&cache[kind][low];
     if(m->count&&!m->failed)return m;
     if(m->failed)mesh_free(m);
-    Profile s={.kind=kind,.phase=kind==FX_FLAME_B?2.1f:0,.seed=(unsigned)(kind-FX_BOLT_0+19),.branch=-1};
+    Profile s={.kind=kind,.phase=kind==FX_FLAME_B?2.1f:0,.seed=(unsigned)(31+(kind-FX_BOLT_0)*23),.branch=-1};
     int u=20,v=18;
     switch(kind){
     case FX_FLAME_A:case FX_FLAME_B:u=v=24;break;
@@ -123,6 +126,7 @@ const Mesh *leaf_volume_mesh(LeafVolumeKind kind,bool low){
     case FX_POOL:u=40;v=14;break;
     case FX_WIND:u=12;v=34;break;
     case FX_LEAF:u=12;v=16;break;
+    case FX_WARD: return forge_primitive(m,(ForgePrimitive){.kind=FORGE_ICOSAHEDRON,.size=V3(1,1,1),.color=RGB(1,1,1),.flat=true})?m:NULL;
     case FX_ICE:
         for(int i=0;i<(low?4:7);i++)crystal(m,i);
         return m->failed?NULL:m;
@@ -130,10 +134,10 @@ const Mesh *leaf_volume_mesh(LeafVolumeKind kind,bool low){
     default:break;
     }
     if(low){u=u/2<5?5:u/2;v=v/2<4?4:v/2;}
-    if(!mesh_parametric(m,profile,pigment,&s,u,v))return NULL;
-    if(kind>=FX_BOLT_0)for(int i=0;i<3;i++){
+    if(!mesh_parametric(m,profile,pigment,&s,u,v))return NULL;chart_uv(m,0,u,v);
+    if(kind>=FX_BOLT_0&&kind<=FX_BOLT_2)for(int i=0;i<3;i++){
         s.branch=i;
-        if(!mesh_parametric(m,profile,NULL,&s,low?4:6,low?6:12))return NULL;
+        size_t start=m->count;if(!mesh_parametric(m,profile,NULL,&s,low?4:6,low?6:12))return NULL;chart_uv(m,start,low?4:6,low?6:12);
     }
     /* The pool's source parametric chart is explicitly flipped. Drop
        pole degeneracies once, and align all winding with its normals. */
@@ -192,22 +196,19 @@ static bool volume_emit(Mesh *out,const LeafVolumeInstance *i,bool shader,unsign
             v[j]=src->v[k+j];Vec3 p=v[j].position,n=v[j].normal;
             if(shader){
                 /* UV on the canonical object, not the deformed world. */
-                float u=atan2f(p.z,p.x)/LEAF_TAU;if(u<0)u+=1;
-                float h=clampf(p.y,0,1);Color tint=i->tint;
-                tint.a*=v[j].color.a;v[j].color=tint;
+                float u=(float)v[j].optics[0]/255,h=(float)v[j].optics[1]/255;Color tint=i->tint;
+                tint.r*=v[j].color.r;tint.g*=v[j].color.g;tint.b*=v[j].color.b;tint.a*=v[j].color.a;v[j].color=tint;
                 v[j].surface[0]=volume_byte(family*.25f);
                 v[j].surface[1]=volume_byte(fmodf(fmaxf(0,i->time),8)/8);
                 v[j].surface[2]=volume_byte(fmodf(fmaxf(0,i->phase),16)/16);
                 v[j].surface[3]=255;
                 v[j].optics[0]=volume_byte(u);v[j].optics[1]=volume_byte(h);
             }else v[j].color=shade_volume(i,v[j]);
-            if(i->kind==FX_FLAME_A||i->kind==FX_FLAME_B||i->kind==FX_VAPOR){
-                float h=clampf(p.y,0,1),t=i->time*8+i->phase;
-                float ax=.13f*sinf(t+6*h),az=.09f*cosf(.73f*t+5*h);
-                /* Twist only the tip; analytical Jacobian of x += h² ax.
-                   World normals also include inverse nonuniform scale. */
-                p.x+=h*h*ax;p.z+=h*h*az;
-                n.y-=n.x*(2*h*ax+.78f*h*h*cosf(t+6*h))+n.z*(2*h*az-.45f*h*h*sinf(.73f*t+5*h));
+            if(i->kind==FX_FLAME_A||i->kind==FX_FLAME_B){
+                float h=clampf(p.y,0,1),phase=i->time,seed=i->phase;
+                p.x+=h*h*.19f*sinf(phase*8.4f+seed+h*6);
+                p.z+=h*h*.13f*cosf(phase*6.2f+seed*1.7f+h*5);
+                p.y*=.91f+.13f*sinf(phase*6.3f+seed);
             }
             p=V3(p.x*i->scale.x,p.y*i->scale.y,p.z*i->scale.z);
             n=V3(n.x/i->scale.x,n.y/i->scale.y,n.z/i->scale.z);

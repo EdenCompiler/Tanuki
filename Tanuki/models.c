@@ -1547,6 +1547,7 @@ void model_building_view(Mesh *m, const Building *b, int floor) {
     }
     /* Source architecture uses the same immutable mesh bank and grammar
        as the original painted-house-local, including its irregular faces. */
+    if(inside&&plan.source&&model_source_building_cutaway(m,b,floor))return;
     if(!inside&&plan.source&&model_source_building_exterior(m,b)){
         if(!model_source_room_mark(m,b))room_entrance_mark(m,(ModelRoot){model_point(r,V3(0,plan.deck-.245f,0)),r.yaw,1},
                            b,w,room_front(plan,false));

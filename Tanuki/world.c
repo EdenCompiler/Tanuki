@@ -923,6 +923,7 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
         c->hp=fminf(before_hp,fmaxf(c->hp,floor));
     }
     float dealt=before_hp-c->hp;
+    if(source&&dealt>0&&c->species==REDACTOR)g->source_foe_life[c-g->creatures].gape_until=g->time+1.f;
     if(source&&(flags&DAMAGE_BREAK))c->shield=false;
     if(source&&dealt>0&&!dot&&!source->poise&&c->attack>=0&&xzdist(c->body.pos,g->hero.body.pos)<16){
         c->attack=0;c->recover=fmaxf(c->recover,.3f);c->shield=false;

@@ -1,5 +1,7 @@
 #include "model_architecture.h"
 #include "room_plan.h"
+#include "room_contents.h"
+#include "dungeons.h"
 #include "../Leaf/grammar.h"
 #include "../Leaf/geometry.h"
 #include "../Leaf/shapes.h"
@@ -100,7 +102,7 @@ static void chimney(Architect *a,Mat4 root,float x,float z,float top,float h){
     BOX(x,top+.5f*h,z,.48f,h,.55f,a->stone,"painted-brick");
     BOX(x,top+h+.07f,z,.66f,.14f,.69f,a->trim,"painted-cutstone");
 }
-bool model_source_building_parts(const Building *b,ArchitecturePartSink sink,void *context){
+static bool building_parts(const Building *b,ArchitecturePartSink sink,void *context,int cutaway){
     if(!b||!sink||!room_is_source(b)||b->town>=TOWN_COUNT||!b->built||b->hp<=0)return false;
     RoomPlan p=room_plan(b);Vec3 raw=room_blueprint(b);float w=raw.x,d=raw.z;
     uint32_t seed=room_arch_seed(b);unsigned v=room_variant(b),town=b->town;
@@ -126,6 +128,17 @@ bool model_source_building_parts(const Building *b,ArchitecturePartSink sink,voi
     float top=deck+level+(p.upper&&!p.round?upper:0);
     static const float rises[]={1.62f,1.90f,2.10f,1.82f,.77f,1.65f,1.64f,1.64f,1.64f,1.64f,1.64f};
     float roofh=1.23f*(p.roof==ROOF_GABLE&&town==2?2.56f:rises[p.roof]);
+    if(cutaway>=0){
+        /* Keep the selected storey roofless for the native indoor camera.
+           Wall scopes, openings, tint and geometry are otherwise the same
+           source shell, never substituted by approximate window rectangles. */
+        if(cutaway==1){
+            if(!p.upper)return false;
+            float s=p.round?.61f:1;
+            shell(a,at(root,0,deck+level+(p.round?.10f:0),0),w*s,d*s,upper,p.round,p.sides,gap,door,seed+17,true);
+        }else shell(a,at(root,0,deck,0),w,d,level,p.round,p.sides,gap,door,seed,false);
+        return true;
+    }
     if(town==3){
         BOX(0,deck-.13f,0,w+.28f,.26f,d+.28f,a->wood,"timber");
         for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2){
@@ -189,6 +202,9 @@ bool model_source_building_parts(const Building *b,ArchitecturePartSink sink,voi
 }
 #undef BOX
 #undef P
+bool model_source_building_parts(const Building *b,ArchitecturePartSink sink,void *context){
+    return building_parts(b,sink,context,-1);
+}
 typedef struct {char key[48];Mesh full,compact;bool loaded,tried_low;} CachedKit;
 static CachedKit kit[64];static unsigned kit_count;
 static const Mesh *kit_mesh(const char *key){
@@ -242,6 +258,7 @@ static void emit_mesh(void *context,const char *key,Mat4 mat,Color tint,const ch
     else if(!strcmp(surface,"painted-shingles")){material="timber";pigment=LEAF_PAINT_SHINGLE;}
     else if(!strcmp(surface,"wood")||!strcmp(surface,"timber"))pigment=LEAF_PAINT_TIMBER;
     else if(!strcmp(surface,"stone"))pigment=LEAF_PAINT_STONE;
+    else if(!strcmp(surface,"tile")){material="stone";pigment=LEAF_PAINT_STONE;}
     else if(!strcmp(surface,"straw"))pigment=LEAF_PAINT_STRAW;
     else if(!strcmp(surface,"cloth"))pigment=LEAF_PAINT_CLOTH;
     const LeafSurface *preset=leaf_surface_preset(material);
@@ -430,4 +447,223 @@ bool model_source_structure(Mesh *m,ModelRoot r,SourceStructure kind,int town,fl
     }
     if(!state.complete||m->failed){m->count=first;m->failed=false;return false;}return true;
 }
+#undef P
+
+/* Room furniture uses the same scaled room-layout as collision, but the
+ * source model recipes operate in local metres before the entity transform. */
+#define P(K,X,Y,Z,SX,SY,SZ,C,M) part(a,root,K,X,Y,Z,SX,SY,SZ,C,M,0,0,0,0)
+#define BOX(X,Y,Z,W,H,D,C,M) P("box",X,Y,Z,(W)*.5f,(H)*.5f,(D)*.5f,C,M)
+static void furniture_table(Architect *a,Mat4 root,float x,float z,float w,float d,float h,Color wood,Color plank){
+    BOX(x,h,z,w,.08f,d,plank,"timber");
+    for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
+        BOX(x+i*.41f*w,.5f*h,z+j*.39f*d,.09f,h,.09f,wood,"timber");
+}
+bool model_source_furniture_parts(const Building *b,int floor,ArchitecturePartSink sink,void *context){
+    if(!b||!sink||!room_is_source(b)||!b->built||b->hp<=0||floor<0||floor>1)return false;
+    RoomPlan p=room_plan(b);if(floor==1&&!p.upper)return false;
+    Vec3 raw=room_blueprint(b);
+    float scale=room_scale(p,floor==1), w=raw.x*scale,d=raw.z*scale;
+    float f=floor==1?p.upper_floor/p.sy:p.deck/p.sy+.035f;
+    Mat4 root=at(building_source_root(b,p),0,f,0);
+    Architect ctx={.sink=sink,.context=context};Architect *a=&ctx;
+    Color wood=RGB(.43f,.26f,.16f),plank=RGB(.67f,.44f,.25f),
+          linen=b->town==3?RGB(.43f,.69f,.65f):b->town==5?RGB(.62f,.54f,.70f):RGB(.76f,.45f,.39f),
+          stone=RGB(.52f,.54f,.56f),gold=RGB(.91f,.72f,.37f);
+    if(p.round){
+        float c=cosf(LEAF_PI/p.sides);P("cylinder",0,-.065f,0,.5f*w*c,.065f,.5f*d*c,plank,"timber");
+    }else BOX(0,-.045f,0,w-.18f,.09f,d-.18f,plank,"timber");
+    BOX(0,.008f,.20f*d,fminf(2.55f,.37f*w),.025f,fminf(2.65f,.36f*d),linen,"cloth");
+    RoomContents contents=room_contents(b,floor);
+    for(size_t k=0;k<contents.count;k++){
+        RoomSlot s=contents.slots[k];
+        float x=s.x/p.sx,z=s.z/p.sz,width=s.width/p.sx,depth=s.depth/p.sz;
+        switch(s.kind){
+        case ROOM_BED:
+            BOX(x,.21f,z,width,.23f,depth,wood,"timber");
+            BOX(x,.40f,z,width-.07f,.15f,depth-.08f,RGB(.86f,.83f,.70f),"cloth");
+            BOX(x,.50f,z+.14f,width-.08f,.10f,depth*.65f,linen,"cloth");
+            P("egg",x,.54f,z-.34f*depth,.39f*width,.09f,.23f,RGB(.95f,.91f,.80f),"cloth");
+            BOX(x,.53f,z-.5f*depth,width,.63f,.09f,wood,"timber");break;
+        case ROOM_TABLE:
+            furniture_table(a,root,x,z,width,depth,.57f,wood,plank);
+            P("frustum",x-.12f,.64f,z,.12f,.17f,.12f,stone,"glaze");
+            P("egg",x+.19f,.67f,z,.10f,.08f,.10f,gold,"glaze");break;
+        case ROOM_PARTITION:
+            BOX(x,.80f,z,width,1.60f,depth,RGB(.87f,.77f,.59f),"painted-plaster");
+            BOX(x,1.62f,z,width+.08f,.11f,depth+.04f,wood,"timber");
+            for(int i=-1;i<=1;i+=2)BOX(x+i*.49f*width,.80f,z,.13f,1.62f,depth+.03f,wood,"timber");break;
+        case ROOM_HEARTH:
+            BOX(x,.22f,z,width,.44f,depth,stone,"painted-brick");
+            BOX(x,.72f,z-.18f,width,1,.18f,stone,"painted-brick");
+            BOX(x,1.18f,z,width+.12f,.15f,depth+.15f,plank,"timber");
+            BOX(x,.49f,z+.1f,.67f*width,.48f,.12f,RGB(.20f,.13f,.12f),"iron");
+            part(a,root,"sphere",x,.48f,z+.20f,.25f,.15f,.12f,RGB(1,.50f,.18f),"glaze",0,0,0,.60f);break;
+        case ROOM_DISPLAY:
+            furniture_table(a,root,x,z,width,depth,.74f,wood,plank);
+            BOX(x,.80f,z,.65f*width,.10f,.72f*depth,linen,"cloth");
+            for(int i=0;i<3;i++)P("frustum",x+(i-1)*.27f,.88f,z,.12f,.23f,.12f,i%2?linen:gold,"glaze");break;
+        case ROOM_STOOL:furniture_table(a,root,x,z,width,depth,.39f,wood,plank);break;
+        case ROOM_BENCH:furniture_table(a,root,x,z,width,depth,.37f,wood,plank);break;
+        case ROOM_COUNTER:
+            BOX(x,.43f,z,width,.86f,depth,wood,"timber");
+            BOX(x,.90f,z,width+.08f,.11f,depth+.12f,plank,"timber");
+            for(int i=0;i<4;i++)P("egg",x+(i-1.5f)*.37f,1.04f,z,.13f,.13f,.13f,i%2?linen:gold,"glaze");break;
+        case ROOM_GOODS:case ROOM_SHELF:
+            BOX(x,.87f,z-.45f*depth,width,1.74f,.08f,wood,"timber");
+            for(int i=-1;i<=1;i+=2)BOX(x+i*(.5f*width-.045f),.87f,z,.09f,1.74f,depth,wood,"timber");
+            for(int i=0;i<3;i++){float y=.24f+i*.51f;
+                BOX(x,y,z+.04f,width-.08f,.06f,depth+.14f,plank,"timber");
+                for(int j=0;j<2;j++)P((i+j)%2?"cylinder":"frustum",x+(j?1:-1)*.22f*width,y+.035f,z,.12f,.23f,.12f,(i+j)%2?linen:gold,"glaze");
+            }break;
+        case ROOM_CHEST:
+            BOX(x,.23f,z,width,.46f,depth,wood,"timber");
+            BOX(x,.48f,z,width,.09f,depth,plank,"timber");
+            BOX(x,.31f,z+.51f*depth,.14f,.14f,.04f,gold,"gold");break;
+        case ROOM_WORKBENCH:
+            furniture_table(a,root,x,z,width,depth,.71f,wood,plank);
+            BOX(x+.20f,.81f,z,.34f,.13f,.12f,stone,"iron");
+            BOX(x-.19f,.78f,z,.28f,.065f,.07f,wood,"timber");break;
+        case ROOM_ANVIL:
+            BOX(x,.21f,z,.48f,.42f,.50f,wood,"timber");
+            BOX(x,.45f,z,.50f,.18f,.41f,stone,"iron");
+            BOX(x,.61f,z,width,.17f,.33f,RGB(.33f,.35f,.40f),"iron");
+            part(a,root,"cone",x+.34f,.60f,z,.18f,.39f,.14f,stone,"iron",0,0,-1.5708f,0);break;
+        case ROOM_CRATE:
+            BOX(x,.30f,z,width,.60f,depth,plank,"timber");
+            BOX(x,.32f,z+.51f*depth,width,.09f,.045f,wood,"timber");break;
+        case ROOM_SACK:
+            P("egg",x,.32f,z,.50f*width,.34f,.50f*depth,RGB(.84f,.71f,.47f),"straw");break;
+        case ROOM_COUNCIL:
+            furniture_table(a,root,x,z,width,depth,.72f,wood,plank);
+            for(int i=-1;i<=1;i++)P("egg",x+i*.48f,.82f,z,.12f,.04f,.09f,gold,"gold");break;
+        case ROOM_STAIRS:
+            if(floor==0)part(a,root,"ARCHITECT-STAIRS",x,0,z,width,p.level/p.sy,depth,wood,"timber",LEAF_PI,0,0,0);
+            else BOX(x,.038f,z,width,.075f,depth,wood,"timber");break;
+        }
+    }
+    float y=(floor?p.upper_height:p.level)/p.sy-.32f;
+    P("FOUNDRY-LANTERN-CAGE",0,y,0,.25f,.30f,.25f,wood,"timber");
+    part(a,root,"egg",0,y,0,.11f,.12f,.11f,RGB(1,.80f,.45f),"paper",0,0,0,.22f);
+    return true;
+}
+bool model_source_room_furniture(Mesh *m,const Building *b,int floor){
+    size_t first=m->count;BuildParts state={m,true};
+    if(!model_source_furniture_parts(b,floor,emit_mesh,&state)||!state.complete||m->failed){
+        m->count=first;m->failed=false;return false;
+    }return true;
+}
+bool model_source_building_cutaway(Mesh *m,const Building *b,int floor){
+    size_t first=m->count;BuildParts state={m,true};
+    if(!building_parts(b,emit_mesh,&state,floor)||!state.complete||m->failed||
+        !model_source_room_furniture(m,b,floor)){
+        m->count=first;m->failed=false;return false;
+    }return true;
+}
+#undef BOX
+#undef P
+
+/* R39 ruin-architecture: use authoritative collision wall segments, with
+ * source tint noise, individual brick rows, exact arch frames and emblems. */
+typedef struct {Color dark,stone,gold,accent;} RuinPalette;
+static RuinPalette ruin_palette(int id){
+    const RuinPalette p[]={
+        {RGB(.39f,.49f,.37f),RGB(.62f,.66f,.49f),RGB(.91f,.71f,.36f),RGB(.31f,.67f,.51f)},
+        {RGB(.55f,.30f,.19f),RGB(.84f,.59f,.36f),RGB(1,.74f,.31f),RGB(.85f,.33f,.20f)},
+        {RGB(.32f,.44f,.52f),RGB(.66f,.75f,.80f),RGB(.67f,.94f,1),RGB(.41f,.65f,.84f)}};
+    return p[id];
+}
+#define P(K,X,Y,Z,SX,SY,SZ,C,M) part(a,root,K,X,Y,Z,SX,SY,SZ,C,M,0,0,0,0)
+#define BOX(X,Y,Z,W,H,D,C,M) P("box",X,Y,Z,(W)*.5f,(H)*.5f,(D)*.5f,C,M)
+static void ruin_post(Architect *a,Mat4 root,RuinPalette p,float x,float z,float h){
+    BOX(x,.24f,z,1.85f,.48f,1.85f,p.dark,"stone");
+    P("cylinder",x,.48f,z,.64f,h-.85f,.64f,p.stone,"stone");
+    BOX(x,h-.23f,z,1.65f,.46f,1.65f,p.dark,"stone");
+    BOX(x,h,z,1.44f,.22f,1.44f,p.gold,"stone");
+}
+static void ruin_portal(Architect *a,Mat4 root,RuinPalette p,int id,float x,float z,float h){
+    static const char *emblems[]={"ARCHITECT-EMBLEM-ORCHARD","ARCHITECT-EMBLEM-STEPPE","ARCHITECT-EMBLEM-SNOW"};
+    P("ARCHITECT-FRAME-DOOR",x,.5f*h,z,9.6f,h,2.5f,p.gold,"stone");
+    ruin_post(a,root,p,x-3.8f,z,h);ruin_post(a,root,p,x+3.8f,z,h);
+    P(emblems[id],x,h+.48f,z+.64f,1.45f,1.45f,1.1f,p.gold,"gold");
+}
+static void ruin_wall(Architect *a,Mat4 root,RuinPalette p,RuinVisualWall wall){
+    float dx=wall.bx-wall.ax,dz=wall.bz-wall.az,len=hypotf(dx,dz);
+    float yaw=atan2f(-dz,dx);unsigned n=(unsigned)ceilf(len/2),rows=(unsigned)fmaxf(2,roundf(wall.height/.68f));
+    float w=len/n,rh=wall.height/rows;
+    for(unsigned row=0;row<rows;row++)for(unsigned i=0;i<n;i++){
+        float f=(i+.5f)/n,h=row==rows-1?rh*(.65f+.34f*leaf_unit(leaf_hash2(i+77*row,(int)lrintf(wall.bx+wall.bz+100)))):rh;
+        unsigned seed=leaf_hash2(i,19+row*91)%997;
+        /* Original TINT adds a signed pigment value, not a multiplicative
+           shade. Its independent green coefficient is preserved. */
+        float k=.095f*(leaf_unit(leaf_hash2(seed*977,7))-.5f);
+        Color color=RGB(p.stone.r+k,p.stone.g+1.3f*k,p.stone.b+k);
+        part(a,root,"box",lerpf(wall.ax,wall.bx,f),row*rh+.5f*h,lerpf(wall.az,wall.bz,f),
+             (w-.04f)*.5f,h*.5f,.605f,color,"stone",yaw,0,0,0);
+    }
+    float x=.5f*(wall.ax+wall.bx),z=.5f*(wall.az+wall.bz);
+    part(a,root,"box",x,.16f,z,(len+.10f)*.5f,.16f,.775f,p.dark,"stone",yaw,0,0,0);
+    part(a,root,"box",x,wall.height-.10f,z,len*.5f,.09f,.70f,p.dark,"stone",yaw,0,0,0);
+}
+bool model_source_ruin_parts(int id,ArchitecturePartSink sink,void *context){
+    if(id<0||id>=3||!sink)return false;
+    RuinPalette p=ruin_palette(id);Vec3 world=ruin_defs[id].pos;
+    Mat4 root=translation(world.x,world.y,world.z);
+    Architect ctx={.sink=sink,.context=context};Architect *a=&ctx;
+    BOX(0,-.10f,0,28.30f,.18f,44.30f,p.dark,"stone");
+    for(int z=-20;z<=20;z+=4)for(int x=-12;x<=12;x+=4)
+        BOX(x,-.035f,z,3.91f,.07f,3.91f,((x/4+z/4)&1)?p.stone:p.dark,"tile");
+    RuinVisualWall walls[15];size_t n=dungeon_visual_walls(id,walls);
+    for(size_t i=0;i<n;i++)ruin_wall(a,root,p,walls[i]);
+    float pass=0,gate=0;dungeon_visual_anchors(id,&pass,&gate,NULL,NULL);
+    ruin_portal(a,root,p,id,0,22,5.8f);ruin_portal(a,root,p,id,pass,8,4.5f);ruin_portal(a,root,p,id,gate,-6,5.2f);
+    for(int side=-1;side<=1;side+=2){
+        ruin_post(a,root,p,side*12,-20,5.6f);ruin_post(a,root,p,side*12,-8,3.5f);ruin_post(a,root,p,side*12,10,3.4f);
+    }
+    P("disc",0,.009f,-15,7.2f,.07f,7.2f,p.accent,"tile");
+    for(int i=0;i<12;i++){float angle=i*LEAF_TAU/12;
+        part(a,root,"box",6.6f*sinf(angle),.016f,-15+6.6f*cosf(angle),.15f,.008f,.62f,p.gold,"gold",angle,0,0,0);}
+    for(int s=-1;s<=1;s+=2){
+        BOX(s*11,.33f,-18,1.9f,.66f,1.9f,p.dark,"stone");
+        P("cylinder",s*11,.66f,-18,.63f,1.3f,.63f,p.stone,"stone");
+        part(a,root,"sphere",s*11,2,-18,.40f,.40f,.40f,p.gold,"gold",0,0,0,.4f);
+        if(id==0)for(int i=0;i<5;i++)P("sphere",s*11.55f,1+i*.38f,3+.2f*sinf(i),.32f,.44f,.27f,p.accent,"stone");
+        if(id==2)part(a,root,"sphere",s*12,5.8f,-20,.53f,.42f,.53f,p.accent,"gold",0,0,0,.5f);
+    }
+    if(id==1)for(int i=0;i<5;i++)BOX(i*5-10,4.55f,-22,2.1f,.7f,1.42f,p.gold,"stone");
+    return true;
+}
+bool model_source_ruin_static(Mesh *m,int id){
+    size_t first=m->count;BuildParts state={m,true};
+    if(!model_source_ruin_parts(id,emit_mesh,&state)||!state.complete||m->failed){
+        m->count=first;m->failed=false;return false;
+    }return true;
+}
+static void ruin_altar(Architect *a,Mat4 root,RuinPalette p,float x,float z,bool active,float clock){
+    P("box",x,.31f,z,.95f,.32f,.70f,p.dark,"stone");
+    P("box",x,.70f,z,.73f,.08f,.57f,p.gold,"gold");
+    if(active)part(a,root,"sphere",x,1.15f+.14f*sinf(2.5f*clock),z,.32f,.42f,.32f,p.gold,"gold",0,0,0,.85f);
+}
+bool model_source_ruin_dynamic_parts(int id,bool unlocked,bool key_active,bool treasure_active,bool secret_found,float clock,ArchitecturePartSink sink,void *context){
+    if(id<0||id>=3||!sink)return false;
+    Architect ctx={.sink=sink,.context=context};Architect *a=&ctx;
+    Vec3 world=ruin_defs[id].pos;Mat4 root=translation(world.x,world.y,world.z);RuinPalette p=ruin_palette(id);
+    float gate=0,key=0,secret=0;dungeon_visual_anchors(id,NULL,&gate,&key,&secret);
+    if(!unlocked){
+        for(int i=-4;i<=4;i++)P("box",gate+i*.70f,1.95f,-6,.12f,1.94f,.16f,p.gold,"gold");
+        P("box",gate,.55f,-6,3.15f,.11f,.19f,p.dark,"stone");P("box",gate,3.4f,-6,3.15f,.11f,.19f,p.dark,"stone");
+    }
+    ruin_altar(a,root,p,key,0,key_active,clock);ruin_altar(a,root,p,0,-20,treasure_active,clock);
+    if(!secret_found){
+        P("box",secret,.27f,19.5f,.55f,.30f,.40f,p.dark,"stone");P("box",secret,.59f,19.5f,.60f,.12f,.46f,p.gold,"gold");
+    }
+    return true;
+}
+bool model_source_ruin_dynamic(Mesh *m,int id,bool unlocked,bool key_active,bool treasure_active,bool secret_found,float clock){
+    size_t first=m->count;BuildParts state={m,true};
+    if(!model_source_ruin_dynamic_parts(id,unlocked,key_active,treasure_active,secret_found,clock,emit_mesh,&state)||!state.complete||m->failed){
+        m->count=first;m->failed=false;return false;
+    }return true;
+}
+
+#undef BOX
 #undef P

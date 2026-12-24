@@ -666,7 +666,7 @@ static const char *bloom_fs =
     "varying vec2 uv;uniform sampler2D u_source;uniform vec2 u_axis;uniform float u_extract,u_linear;"
     "vec3 sample_light(vec2 p){vec3 c=texture2D(u_source,p).rgb;"
     "if(u_extract>.5){vec3 linear=c*(1.+u_linear);float peak=max(linear.r,max(linear.g,linear.b));"
-    "float l=dot(linear,vec3(.299,.587,.114));"
+    "float l=dot(linear,vec3(.299,.587,.114));if(u_linear>.5)return c*smoothstep(.85,1.75,dot(linear,vec3(.2126,.7152,.0722)));"
     "return c*smoothstep(.73,.99,mix(l,peak,.67));}return c;}"
     "void main(){vec3 b=sample_light(uv)*.227027;"
     "b+=(sample_light(uv+u_axis*1.384615)+sample_light(uv-u_axis*1.384615))*.316216;"
@@ -675,14 +675,14 @@ static const char *bloom_fs =
 /* Reuse the sky triangle. Grade the 3D scene before the UI so parchment,
    dialogue and HUD colors stay exact. No extra target on the low-end path. */
 static const char *post_fs =
-    "#ifdef GL_ES\nprecision mediump float;\n#endif\n"
+    "#ifdef GL_ES\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n#endif\n"
     "varying vec2 uv;uniform sampler2D u_color;uniform float u_light,u_saturation,u_moonlight,u_linear;"
-    "uniform sampler2D u_bloom;uniform float u_bloom_strength;"
+    "uniform sampler2D u_bloom,u_bloom_far;uniform float u_bloom_strength,u_bloom_far_weight;"
     "uniform vec4 u_grade,u_shadow_paint,u_highlight_paint;uniform float u_grain;uniform vec3 u_photo_tint;uniform vec2 u_photo_effect;"
     "vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}"
     "uniform vec2 u_scene_texel;uniform float u_aa_strength,u_aa_only;"
     "float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}"
-    "uniform vec4 u_post_source_art;uniform vec2 u_post_source_viewport;"
+    "uniform vec4 u_post_source_art,u_shock;uniform vec2 u_post_source_viewport,u_focus;"
     "float scene_luma(vec3 c){float l=max(0.,dot(c*2.,vec3(.2126,.7152,.0722)));return mix(luma(c),l/(1.+l),u_linear);}"
     "float post_hash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}"
     "float post_noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(post_hash(i),post_hash(i+vec2(1.,0.)),f.x),mix(post_hash(i+vec2(0.,1.)),post_hash(i+vec2(1.,1.)),f.x),f.y);}"
@@ -701,9 +701,14 @@ static const char *post_fs =
     "vec3 a=.5*(texture2D(u_color,p+d/6.).rgb+texture2D(u_color,p-d/6.).rgb);"
     "vec3 b=.5*a+.25*(texture2D(u_color,p+d*.5).rgb+texture2D(u_color,p-d*.5).rgb);"
     "float lb=scene_luma(b);return mix(center,(lb<lo||lb>hi)?a:b,u_aa_strength);}"
-    "void main(){vec3 c=filtered_scene(uv);if(u_photo_effect.x>0.){vec2 d=(uv-.5)*u_photo_effect.x;c=mix(c,texture2D(u_color,clamp(uv+d,0.,1.)).rgb,.30);}"
-    "if(u_photo_effect.y>0.){vec2 d=(uv-.5)*u_photo_effect.y;c.r=texture2D(u_color,uv+d).r;c.b=texture2D(u_color,uv-d).b;}if(u_aa_only>.5){gl_FragColor=vec4(c,1.);return;}"
-    "if(u_bloom_strength>.0){vec3 glow=texture2D(u_bloom,uv).rgb;"
+    "vec2 source_warp(vec2 p){if(abs(u_shock.w)<.0001)return p;float aspect=u_post_source_viewport.x/u_post_source_viewport.y;"
+    "vec2 d=(p-u_shock.xy)*vec2(aspect,1.);float dist=max(length(d),.0001);float k=(dist-u_shock.z)/.06;"
+    "return p+d/dist*exp(-k*k)*u_shock.w*vec2(1./aspect,1.);}"
+    "vec3 source_sample(vec2 p){if(u_photo_effect.x<.0001&&u_photo_effect.y<.0001)return filtered_scene(p);"
+    "vec2 dir=p-u_focus;vec3 c=vec3(0.);for(int i=0;i<6;i++){vec2 q=p-dir*u_photo_effect.x*(float(i)/6.);"
+    "c+=vec3(texture2D(u_color,q+dir*u_photo_effect.y).r,texture2D(u_color,q).g,texture2D(u_color,q-dir*u_photo_effect.y).b);}return c/6.;}"
+    "void main(){vec2 p0=source_warp(uv);vec3 c=source_sample(p0);if(u_aa_only>.5){gl_FragColor=vec4(c,1.);return;}"
+    "if(u_bloom_strength>.0){vec3 glow=texture2D(u_bloom,p0).rgb;if(u_bloom_far_weight>0.)glow+=texture2D(u_bloom_far,p0).rgb*u_bloom_far_weight;"
     "c+=mix(glow*(vec3(1.)-c*.60),glow,u_linear)*u_bloom_strength;}"
     "if(u_grade.x>0.){"
     /* The native paths mix display pigments and linear authored colours.
@@ -711,12 +716,12 @@ static const char *post_fs =
        original ACES display lift in the midtones. */
     "c=pow(aces(mix(c*mix(vec3(.57),c,.43),c*2.,u_linear)*u_grade.x),vec3(.4545));"
     "float l=mix(luma(c),dot(c,vec3(.2126,.7152,.0722)),u_linear);float chroma=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));"
-    "float tint=mix(smoothstep(.003,.045,chroma),1.,u_linear)*u_saturation;"
+    "float tint=mix(smoothstep(.003,.045,chroma)*u_saturation,1.,u_linear);"
     "c=mix(vec3(l),c,u_grade.z);c=mix(c,vec3(l)*vec3(.78,.9,1.25),u_post_source_art.x*.4*u_linear);"
     "c=clamp((c-.5)*mix(1.+.86*(u_grade.y-1.),u_grade.y,u_linear)+.5,0.,1.);"
-    "c*=mix(vec3(1.),u_shadow_paint.rgb,u_shadow_paint.a*tint*(1.-smoothstep(.12,.65,l)));"
-    "c*=mix(vec3(1.),u_highlight_paint.rgb,u_highlight_paint.a*tint*smoothstep(.35,.95,l));"
-    "vec2 p=(uv-.5)*vec2(u_scene_texel.y/u_scene_texel.x,1.)*1.15;"
+    "c*=mix(vec3(1.),u_shadow_paint.rgb,clamp(u_shadow_paint.a,0.,1.)*tint*(1.-smoothstep(.12,.65,l)));"
+    "c*=mix(vec3(1.),u_highlight_paint.rgb,clamp(u_highlight_paint.a,0.,1.)*tint*smoothstep(.35,.95,l));"
+    "vec2 p=(uv-.5)*vec2(u_post_source_viewport.x/u_post_source_viewport.y,1.)*1.15;"
     "c=c*u_photo_tint+u_post_source_art.y*vec3(1.,.95,.85);c*=1.-u_grade.w*smoothstep(.35,1.15,length(p));"
     "vec2 frag=mod(gl_FragCoord.xy,vec2(128.));"
     "float tooth=fract(fract(dot(frag,vec2(.06711056,.00583715)))*52.9829);"
@@ -857,11 +862,11 @@ static void target_free(GLuint *fbo, GLuint *texture, GLuint *depth) {
     if (depth)
         *depth = 0;
 }
-static bool target_init(GLuint *fbo, GLuint *texture, GLuint *depth, int width, int height,
-                        GLint filter) {
+static bool target_init_format(GLuint *fbo, GLuint *texture, GLuint *depth, int width, int height,
+                        GLint filter,bool hdr) {
     glGenTextures(1, texture);
     glBindTexture(GL_TEXTURE_2D, *texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, hdr?0x881A:GL_RGBA, width, height, 0, GL_RGBA, hdr?0x140B:GL_UNSIGNED_BYTE, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -888,6 +893,7 @@ static bool target_init(GLuint *fbo, GLuint *texture, GLuint *depth, int width, 
         target_free(fbo, texture, depth);
     return ready;
 }
+static bool target_init(GLuint *fbo, GLuint *texture, GLuint *depth, int width, int height, GLint filter){return target_init_format(fbo,texture,depth,width,height,filter,false);}
 static void shadow_free(Renderer *r) {
     target_free(&r->shadow_fbo, &r->shadow_texture, &r->shadow_depth);
     if (r->shadow_program)
@@ -949,7 +955,7 @@ static void shadow_init(Renderer *r,GlProc proc,const char *vertex) {
     else r->shadow_resolution=SHADOW_SIZE;
     r->mobile_resolve_program=program(sky_vs,"precision mediump float;varying vec2 uv;uniform sampler2D u_color;void main(){gl_FragColor=texture2D(u_color,uv);}",true);
     if(r->mobile_resolve_program)r->mobile_color=glGetUniformLocation(r->mobile_resolve_program,"u_color");
-    char *post=r->authored_mobile&&!getenv("LEAF_FULL_POST_FILTER")?replace_shader_range(post_fs,"vec3 filtered_scene","void main()",mobile_filter):NULL;
+    char *post=r->authored_mobile&&!getenv("LEAF_FULL_POST_FILTER")?replace_shader_range(post_fs,"vec3 filtered_scene","vec2 source_warp",mobile_filter):NULL;
     r->post_program=program(sky_vs,post?post:post_fs,true);free(post);
     if(!r->post_program)r->post_program=program(sky_vs,post_fs,true);
     if (r->post_program) {
@@ -958,6 +964,8 @@ static void shadow_init(Renderer *r,GlProc proc,const char *vertex) {
         r->post_light = glGetUniformLocation(r->post_program, "u_light");
         r->post_moonlight=glGetUniformLocation(r->post_program,"u_moonlight");
         r->post_source_art=glGetUniformLocation(r->post_program,"u_post_source_art");r->post_source_viewport=glGetUniformLocation(r->post_program,"u_post_source_viewport");
+        r->post_focus=glGetUniformLocation(r->post_program,"u_focus");r->post_shock=glGetUniformLocation(r->post_program,"u_shock");
+        r->post_bloom_far=glGetUniformLocation(r->post_program,"u_bloom_far");r->post_bloom_far_weight=glGetUniformLocation(r->post_program,"u_bloom_far_weight");
         r->post_grade=glGetUniformLocation(r->post_program,"u_grade");
         r->post_photo_tint=glGetUniformLocation(r->post_program,"u_photo_tint");
         r->post_photo_effect=glGetUniformLocation(r->post_program,"u_photo_effect");
@@ -1538,6 +1546,7 @@ bool renderer_init_pipeline_profile(Renderer *r,GlProc proc,LeafShaderSources so
     r->fog_density = r->saturation = 1;
     r->light_limit=LEAF_RENDER_LIGHTS;
     r->bloom_strength = .38f;
+    r->photo_focus[0]=r->photo_focus[1]=.5f;
     r->aa_strength = .60f;
     glGenTextures(1, &r->font_texture);
     glBindTexture(GL_TEXTURE_2D, r->font_texture);
@@ -1573,7 +1582,7 @@ void renderer_destroy(Renderer *r) {
         glDeleteProgram(r->post_program);
     if (r->bloom_program)
         glDeleteProgram(r->bloom_program);
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 4; i++)
         target_free(&r->bloom_fbo[i], &r->bloom_texture[i], NULL);
     free(r->commands);
     free(r->stream);
@@ -2406,11 +2415,18 @@ static bool post_prepare(Renderer *r) {
         r->post_width = width;
         r->post_height = height;
         target_free(&r->post_fbo, &r->post_texture, &r->post_depth);
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < 4; i++)
             target_free(&r->bloom_fbo[i], &r->bloom_texture[i], NULL);
-        if (r->width > 0 && r->height > 0 && r->width <= (r->low_end?2560:3840) && r->height <= (r->low_end?1600:2160))
-            target_init(&r->post_fbo, &r->post_texture, &r->post_depth, width, height,
-                        GL_LINEAR);
+        r->post_hdr=false;
+        if (r->width > 0 && r->height > 0 && r->width <= (r->low_end?2560:3840) && r->height <= (r->low_end?1600:2160)){
+            /* GLES3/desktop renderable half float preserves authored emissive values.
+               Low-end and mobile paths retain bounded RGBA8 bandwidth. */
+            const char *version=(const char*)glGetString(0x1F02);
+            const bool modern=version&&(strstr(version,"OpenGL ES 3")||!strncmp(version,"3.",2)||!strncmp(version,"4.",2));
+            if(modern&&!r->low_end&&!r->mobile_direct&&r->source_atmosphere)
+                r->post_hdr=target_init_format(&r->post_fbo,&r->post_texture,&r->post_depth,width,height,GL_LINEAR,true);
+            if(!r->post_hdr)target_init(&r->post_fbo,&r->post_texture,&r->post_depth,width,height,GL_LINEAR);
+        }
     }
     if (!r->post_fbo)
         return false;
@@ -2431,37 +2447,41 @@ static void screen_triangle(Renderer *r) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
     r->draws++;
 }
+static void bloom_draw(Renderer*r,int dest,GLuint source,int w,int h,float extract,float dx,float dy){
+    glViewport(0,0,w,h);glBindFramebuffer(GL_FRAMEBUFFER,r->bloom_fbo[dest]);glBindTexture(GL_TEXTURE_2D,source);
+    glUniform1f(r->bloom_extract,extract);glUniform2f(r->bloom_axis,dx,dy);screen_triangle(r);
+}
 static bool bloom_pass(Renderer *r) {
-    if (r->bloom_strength <= 0.f || !r->bloom_program)
-        return false;
-    const int w = (r->post_width + 3) / 4, h = (r->post_height + 3) / 4;
-    if (!r->bloom_fbo[0] || !r->bloom_fbo[1]) {
-        for (int i = 0; i < 2; i++)
-            if (!r->bloom_fbo[i] &&
-                !target_init(&r->bloom_fbo[i], &r->bloom_texture[i], NULL, w, h, GL_LINEAR)) {
-                /* Do not repeatedly allocate an unsupported format every frame. */
-                glDeleteProgram(r->bloom_program);
-                r->bloom_program = 0;
-                for (int j = 0; j < 2; j++)
-                    target_free(&r->bloom_fbo[j], &r->bloom_texture[j], NULL);
-                return false;
-            }
+    if(r->bloom_strength<=0.f||!r->bloom_program)return false;
+    bool exact=r->linear_scene_active&&!r->mobile_direct&&!r->low_end;
+    if(exact!=r->bloom_source_exact){
+        for(int i=0;i<4;i++)target_free(&r->bloom_fbo[i],&r->bloom_texture[i],NULL);
+        r->bloom_source_exact=exact;
     }
-    glViewport(0, 0, w, h);
-    glUseProgram(r->bloom_program);
-    glUniform1i(r->bloom_source, 0);
-    glUniform1f(r->bloom_linear,r->linear_scene_active?1:0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindFramebuffer(GL_FRAMEBUFFER, r->bloom_fbo[0]);
-    glBindTexture(GL_TEXTURE_2D, r->post_texture);
-    glUniform1f(r->bloom_extract, 1.f);
-    glUniform2f(r->bloom_axis, 1.f / w, 0);
-    screen_triangle(r);
-    glBindFramebuffer(GL_FRAMEBUFFER, r->bloom_fbo[1]);
-    glBindTexture(GL_TEXTURE_2D, r->bloom_texture[0]);
-    glUniform1f(r->bloom_extract, 0.f);
-    glUniform2f(r->bloom_axis, 0, 1.f / h);
-    screen_triangle(r);
+    int w=exact?r->post_width/2:(r->post_width+3)/4,h=exact?r->post_height/2:(r->post_height+3)/4;
+    int fw=r->post_width/4,fh=r->post_height/4;
+    if(w<1)w=1;if(h<1)h=1;if(fw<1)fw=1;if(fh<1)fh=1;
+    for(int i=0;i<(exact?4:2);i++)if(!r->bloom_fbo[i]){
+        int tw=i<2?w:fw,th=i<2?h:fh;
+        bool ok=r->post_hdr&&target_init_format(&r->bloom_fbo[i],&r->bloom_texture[i],NULL,tw,th,GL_LINEAR,true);
+        if(!ok)ok=target_init(&r->bloom_fbo[i],&r->bloom_texture[i],NULL,tw,th,GL_LINEAR);
+        if(!ok){for(int j=0;j<4;j++)target_free(&r->bloom_fbo[j],&r->bloom_texture[j],NULL);glDeleteProgram(r->bloom_program);r->bloom_program=0;return false;}
+    }
+    glUseProgram(r->bloom_program);glUniform1i(r->bloom_source,0);glUniform1f(r->bloom_linear,r->linear_scene_active?1:0);glActiveTexture(GL_TEXTURE0);
+    if(exact){
+        /* Original bright extraction, separable near blur and separable far blur. */
+        bloom_draw(r,0,r->post_texture,w,h,1,0,0);
+        bloom_draw(r,1,r->bloom_texture[0],w,h,0,1.f/w,0);
+        bloom_draw(r,0,r->bloom_texture[1],w,h,0,0,1.f/h);
+        bloom_draw(r,2,r->bloom_texture[0],fw,fh,0,0,0);
+        for(int pass=0;pass<2;pass++){
+            bloom_draw(r,3,r->bloom_texture[2],fw,fh,0,1.5f/fw,0);
+            bloom_draw(r,2,r->bloom_texture[3],fw,fh,0,0,1.5f/fh);
+        }
+    }else{
+        bloom_draw(r,0,r->post_texture,w,h,1,1.f/w,0);
+        bloom_draw(r,1,r->bloom_texture[0],w,h,0,0,1.f/h);
+    }
     return true;
 }
 static void post_resolve(Renderer *r) {
@@ -2474,7 +2494,8 @@ static void post_resolve(Renderer *r) {
     glUseProgram(r->post_program);
     glUniform1i(r->post_color, 0);
     glUniform1f(r->post_linear,r->linear_scene_active?1:0);
-    glUniform1i(r->post_bloom, 1);
+    glUniform1i(r->post_bloom, 1);glUniform1i(r->post_bloom_far,2);
+    glUniform1f(r->post_bloom_far_weight,glow&&r->bloom_source_exact?1.3f:0.f);
     glUniform1f(r->post_bloom_strength, glow ? clampf(r->bloom_strength, 0, 1.1f) : 0.f);
     glUniform2f(r->post_scene_texel, 1.f / r->post_width, 1.f / r->post_height);
     glUniform1f(r->post_aa_strength, clampf(r->aa_strength, 0, 1));
@@ -2493,12 +2514,14 @@ static void post_resolve(Renderer *r) {
     Color pt=r->photo_tint.a?r->photo_tint:RGB(1,1,1);
     glUniform3f(r->post_photo_tint,pt.r,pt.g,pt.b);
     glUniform2f(r->post_photo_effect,r->photo_radial,r->photo_aberration);
+    glUniform2f(r->post_focus,r->photo_focus[0],r->photo_focus[1]);glUniform4fv(r->post_shock,1,r->photo_shock);
     glUniform4fv(r->post_ink_shadow,1,shadow);
     glUniform4fv(r->post_ink_highlight,1,highlight);
     glUniform1f(r->post_grain,clampf(g->grain,0,.08f));
     glUniform1f(r->post_saturation, clampf(r->saturation, 0.f, 1.f));
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, glow ? r->bloom_texture[1] : r->post_texture);
+    glBindTexture(GL_TEXTURE_2D, glow ? r->bloom_texture[r->bloom_source_exact?0:1] : r->post_texture);
+    glActiveTexture(GL_TEXTURE0+2);glBindTexture(GL_TEXTURE_2D,glow&&r->bloom_source_exact?r->bloom_texture[2]:r->post_texture);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, r->post_texture);
     screen_triangle(r);

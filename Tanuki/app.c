@@ -27,6 +27,7 @@
 #include "model_military.h"
 #include "model_architecture.h"
 #include "source_vfx.h"
+#include "source_postfx.h"
 #include "../Leaf/precision.h"
 #include "../Leaf/showcase.h"
 #include "village_plan.h"
@@ -3220,6 +3221,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     for (int j = 0; j < g->building_count; ++j) {
         const Building *b = &g->buildings[j];
         signature = leaf_hash(signature + (b->built ? j + 1 : 0) + (b->hp <= 0 ? 300u : 0u));
+        if(g->terrain->reference_grid&&b->built&&b->hp>0&&room_is_source(b)&&xzdist(g->hero.body.pos,b->pos)<23.f)signature=leaf_hash(signature+(uint32_t)(j+1)*1213u);
         if(g->terrain->reference_grid&&b->built&&b->hp>0&&b->role==FARM&&xzdist(b->pos,focus)<render_range)signature=leaf_hash(signature+(uint32_t)(g->time/20.f));
     }
     uint32_t civic_candidates[MAX_BUILDINGS];
@@ -3273,6 +3275,9 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
                 if (b->built && xzdist(focus, b->pos) < render_range){
                     bool field=g->terrain->reference_grid&&b->role==FARM&&b->hp>0&&model_source_structure(m,(ModelRoot){b->pos,b->yaw,1},SOURCE_FARM,b->town,g->time);
                     if(!field)model_building_view(m,b,inside_index>=0&&inside_index/2==(int)j?floor:-1);
+                    if(!field&&g->terrain->reference_grid&&b->hp>0&&room_is_source(b)&&(inside_index<0||inside_index/2!=(int)j)&&xzdist(g->hero.body.pos,b->pos)<23.f){
+                        model_source_room_furniture(m,b,0);if(room_plan(b).upper)model_source_room_furniture(m,b,1);
+                    }
                 }
             }
             for (int t = 0; t < TOWN_COUNT; t++) {
@@ -3463,6 +3468,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
                           ? 1
                           : 0);
         } else if (beast_spec(c->species)){
+            if(g->terrain->reference_grid&&c->species>=LANTERN_MOTH&&c->species<=REDACTOR)root.scale=1.f;
             FoePose pose=foe_pose_sample(actor,c,g->time,gait);
             float born=trial_spawn_age(g,c);
             if(born>=0){pose.emerge=smoothstep(0,.9f,born);if(born<.9f)pose.walk=pose.lunge=pose.crouch=0;}
@@ -3471,6 +3477,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             if(death>=0){pose.dying=clampf(death/.8f,0,1);pose.walk=pose.lunge=pose.crouch=pose.guard=0;}
             const SourceBeastAttack *phase=g->terrain->reference_grid&&g->mode==STORY?beast_source_profile(c->species,c->combat_stage,(AttackKind)c->attack_kind):NULL;
             if(phase&&c->attack<0){float progress=clampf(1+c->attack/phase->strike,0,1);pose.crouch=1-smoothstep(0,.46f,progress);pose.lunge=smoothstep(.02f,.46f,progress)*(1-smoothstep(.75f,1,progress));pose.walk=0;}
+            if(g->terrain->reference_grid&&c->species==REDACTOR)pose=beast_redactor_pose(g,c,pose);
             beast_model_render_pose(m,c,root,pose,detail<2);
         }
         else {
@@ -3509,7 +3516,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             actor_ground_pose(m,start,root.origin,terrain_height,g->terrain);
 
         if(trace)fprintf(stderr,"ACTOR %d species %d habitat %d detail %d verts %zu %.2f ms\n",i,c->species,c->habitat,detail,m->count-start,render_clock_ms()-actor_start);
-        if(c->species==IMP)beast_imp_glow_extract(m,start,actor_glow);
+        if(c->species==IMP||c->species==REDACTOR)beast_imp_glow_extract(m,start,actor_glow);
         if(!leaf_frame_commit(&a->actor_stats,actor_near,actor_far,m,start,detail,subject)){
             /* Preserve prior complete actors if a bounded allocation fails. */
             m->count=start;m->failed=false;
@@ -3938,6 +3945,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     mesh_clear(m);mesh_clear(&a->scratch);mesh_clear(&a->fx_shell);
     source_vfx_paint(g,&fx,&a->fx_shell,m,&a->scratch,focus,a->settings.reduced_flashes);
     renderer_shell(r,&a->fx_shell);renderer_effects(r,m);renderer_magic_glow(r,&a->scratch);mesh_clear(&a->fx_shell);
+    mesh_clear(&a->scratch);source_vfx_toon(g,&a->scratch,focus,a->low_end);renderer_dynamic(r,&a->scratch,false);
     mesh_clear(&a->scratch);source_vfx_volumes(g,&a->scratch,focus,a->low_end,a->settings.reduced_flashes);renderer_spell_volume(r,&a->scratch);
     mesh_clear(m);mesh_clear(&a->scratch);
     elemental_auras_view(m,&a->scratch,g,focus,r->right,r->up,a->low_end,a->settings.reduced_flashes);
@@ -6665,8 +6673,11 @@ void app_render(App *a, int width, int height) {
     if(a->screen==INTRO_CINEMATIC){a->renderer.grade.exposure=intro.exposure;a->renderer.grade.saturation=intro.saturation;a->renderer.grade.vignette=intro.vignette;a->renderer.grade.grain=intro.grain;if(!a->settings.reduced_flashes)a->renderer.bloom_strength=intro.bloom;}
     a->renderer.photo_tint=RGB(1,1,1);
     a->renderer.photo_radial=a->renderer.photo_aberration=0;
+    a->renderer.photo_focus[0]=a->renderer.photo_focus[1]=.5f;
+    a->renderer.photo_shock[0]=a->renderer.photo_shock[1]=.5f;a->renderer.photo_shock[2]=a->renderer.photo_shock[3]=0;
     a->renderer.moon_time=g->terrain->reference_grid&&a->recovering_spell?.7f:0.f;
-    a->renderer.source_flash=a->settings.reduced_flashes?0.f:clampf(source_vfx_flash(g,NULL),0.f,1.f);
+    Color flash_hue=RGB(1,1,1);float source_flash=a->settings.reduced_flashes?0.f:clampf(source_vfx_flash(g,&flash_hue),0.f,1.f);
+    a->renderer.source_flash=0;
     if(g->terrain->reference_grid&&!a->settings.reduced_flashes&&a->screen!=INTRO_CINEMATIC){
         float hurt=clampf(1-(g->time-a->source_hurt_at)/.5f,0,1);
         int hearts=0,maximum=0;hud_health(g,&hearts,&maximum);
@@ -6674,6 +6685,12 @@ void app_render(App *a, int width, int height) {
         float red_grade=hurt+low;a->renderer.grade.vignette+=.5f*red_grade;
         a->renderer.photo_aberration=.012f*hurt;
         a->renderer.photo_tint=RGB(1,1-.5f*red_grade,1-.5f*red_grade);
+    }
+    if(g->terrain->reference_grid&&!a->settings.reduced_flashes&&a->screen!=INTRO_CINEMATIC){
+        float bolt=weather_flash(sky.weather,g->time);
+        a->renderer.grade.exposure+=.45f*source_flash+.5f*bolt;
+        a->renderer.source_flash=clampf(.3f*source_flash+bolt,0,1);
+        a->renderer.photo_tint=color_mix(a->renderer.photo_tint,flash_hue,.4f*source_flash);
     }
     if(a->screen==PHOTO){
         PhotoLook look=photo_look(a->photo.filter);
@@ -6739,6 +6756,14 @@ void app_render(App *a, int width, int height) {
     }
     collect_scene_lights(a, focus);
     renderer_begin(&a->renderer, width, height, eye, aim, fog, a->screen==INTRO_CINEMATIC?intro.time:g->time, day);
+    if(g->terrain->reference_grid&&!a->settings.reduced_flashes&&a->screen!=INTRO_CINEMATIC&&!a->renderer.mobile_direct){
+        SourcePostFields post=source_post_fields(g->source_vfx,SOURCE_VFX_CAPACITY,g->time,a->renderer.vp);
+        a->renderer.photo_radial=fmaxf(a->renderer.photo_radial,post.radial);
+        a->renderer.photo_aberration=fmaxf(a->renderer.photo_aberration,post.aberration);
+        memcpy(a->renderer.photo_focus,post.focus,sizeof post.focus);
+        memcpy(a->renderer.photo_shock,post.shock,sizeof post.shock);
+    }
+
 
     if (a->screen == CHARACTER_SELECT)
         draw_character_room(a);

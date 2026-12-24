@@ -192,6 +192,17 @@ static unsigned walls_for(int id, bool gate_locked, Wall out[15]) {
     return n;
 }
 
+size_t dungeon_visual_walls(int id,RuinVisualWall out[15]){
+    if(id<0||id>=3||!out)return 0;
+    Wall walls[15];unsigned n=walls_for(id,false,walls);
+    for(unsigned i=0;i<n;i++)out[i]=(RuinVisualWall){walls[i].ax,walls[i].az,walls[i].bx,walls[i].bz,walls[i].height};
+    return n;
+}
+void dungeon_visual_anchors(int id,float *pass,float *gate,float *key,float *secret){
+    if(id<0||id>=3)return;
+    const Blueprint *b=&ruins[id];
+    if(pass)*pass=b->pass;if(gate)*gate=b->gate;if(key)*key=b->key;if(secret)*secret=b->secret;
+}
 static void phase(Game *g, int id, RuinPhase p, const char *line) {
     g->ruin_state[id] = (uint8_t)((g->ruin_state[id] & RUIN_HIDDEN) | p);
     if(g->terrain->reference_grid)game_notice_for(g,line,4);else game_notice(g,line);
@@ -539,6 +550,7 @@ static void masonry(Mesh *m, int id, Wall s) {
 void dungeon_static_mesh(Mesh *m, int id) {
     if (id < 0 || id >= 3)
         return;
+    if(model_source_ruin_static(m,id))return;
     const Blueprint *b = &ruins[id];
     box(m, id, 0, -.10f, 0, 2 * FLOOR_HALF_X, .18f, 2 * FLOOR_HALF_Z, b->dark);
     for (int z = -20; z <= 20; z += 4)
@@ -595,6 +607,7 @@ void dungeon_dynamic_mesh(Mesh *m, const Game *g, Vec3 focus) {
         return;
     const Blueprint *b = &ruins[id];
     RuinPhase p = dungeon_phase(g, id);
+    if(model_source_ruin_dynamic(m,id,p>=RUIN_READY,p==RUIN_KEY,p==RUIN_TREASURE,dungeon_secret_found(g,id),g->time))return;
     if (p < RUIN_READY) {
         for (int i = -4; i <= 4; ++i)
             box(m, id, b->gate + i * .70f, 1.95f, -6, .24f, 3.88f, .32f, b->gold);

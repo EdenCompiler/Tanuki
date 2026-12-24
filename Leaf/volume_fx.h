@@ -6,7 +6,7 @@
    Profiles are normalized in Y; callers provide world-space scale and basis. */
 typedef enum {
     FX_FLAME_A,FX_FLAME_B,FX_DROPLET,FX_COMET,FX_WAVE,FX_FOAM,FX_VAPOR,FX_POOL,
-    FX_ICE,FX_WIND,FX_LEAF,FX_BOLT_0,FX_BOLT_1,FX_BOLT_2,FX_VOLUME_COUNT
+    FX_ICE,FX_WIND,FX_LEAF,FX_BOLT_0,FX_BOLT_1,FX_BOLT_2,FX_WARD,FX_VOLUME_COUNT
 } LeafVolumeKind;
 typedef struct { Vec3 origin,right,up,forward; } LeafVolumeFrame;
 typedef struct {

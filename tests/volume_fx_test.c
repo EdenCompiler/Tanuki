@@ -10,7 +10,7 @@ int main(void){
     for(int k=0;k<FX_VOLUME_COUNT;k++){
         const Mesh *high=leaf_volume_mesh((LeafVolumeKind)k,false),*low=leaf_volume_mesh((LeafVolumeKind)k,true);
         assert(high&&low&&high==leaf_volume_mesh((LeafVolumeKind)k,false));
-        assert(high->count>0&&low->count>0&&low->count<high->count);
+        assert(high->count>0&&low->count>0&&(k==FX_WARD?low->count==high->count:low->count<high->count));
         verts+=high->count;low_verts+=low->count;
         for(size_t j=0;j<high->count;j++){
             Vertex v=high->v[j];
@@ -62,5 +62,5 @@ int main(void){
     assert(m.count>early+1000);
     mesh_clear(&m);mesh_free(&m);leaf_volume_release();
     assert(leaf_volume_mesh(FX_DROPLET,true)!=NULL);leaf_volume_release();
-    printf("14 source cached volumes, %zu high / %zu low vertices, animated normals, progressive ritual and active loom rows passed.\n",verts,low_verts);
+    printf("15 source cached volumes, %zu high / %zu low vertices, animated normals, progressive ritual and active loom rows passed.\n",verts,low_verts);
 }
