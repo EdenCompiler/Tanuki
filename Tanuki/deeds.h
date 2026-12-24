@@ -61,6 +61,7 @@ bool deeds_earned(const Game *g, DeedId id);
 bool deeds_outfit_unlocked(const Game *g, int slot, int item);
 bool deeds_outfit_next(Game *g, int slot, int direction);
 void deeds_reveal(Game *g);
+void deeds_reveal_at(Game *g,float x,float z);
 bool deeds_chart_seen(const Game *g, float x, float z);
 float deeds_chart_fraction(const Game *g);
 bool drum_busy(const Game *g);

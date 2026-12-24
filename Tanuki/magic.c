@@ -1859,124 +1859,114 @@ static bool evaluate(Game *g, const Expression *x, const float *locals, const bo
     return true;
 }
 const TravelCache magic_travel_caches[TRAVEL_CACHE_COUNT] = {
-    {"Moon Islet", "Cross the deep pool with Tidewalk.", 0, 32},
-    {"Wind Crag", "Use Windstep to reach the steep crown.", 0, 65},
-    {"Lost Stamp", "Follow the golden guide among the hills.", -16, 62},
-    {"Petalbrook's Lost Seal", "Search the southeast orchard edge.", -245, -155},
-    {"Sunreed's Sunstone", "Leap onto the sandstone mesa.", 245, 145},
-    {"Whitepine Star", "Windstep carries you up the icy crag.", -5, 365},
-    {"Lotus Pearl", "Walk the pond to the islet.", 255, -258}
+    {"Moon Islet", "A moonlit island surrounded by deep water. G casts TIDEWALK.", 0, 32},
+    {"Wind Crag", "The steep crown requires a magical leap. R casts WINDSTEP, then run and jump.", 0, 65},
+    {"Lost Stamp", "A forgotten stamp among the hills. Follow the golden guide.", -16, 62},
+    {"Petalbrook's Lost Seal", "Search the southeast edge of Moonpetal Orchard.", -245, -155},
+    {"Sunreed's Sunstone", "A high sandstone mesa southwest of Sunreed. Leap onto its crown.", 245, 145},
+    {"Whitepine Star", "An icy crag beyond Whitepine. Windstep carries you onto the peak.", -5, 365},
+    {"Lotus Pearl", "A deep pond in Lotus Fen. Walk on the water to its island.", 255, -258}
 };
+static bool travel_source(const Game *g) { return g->terrain && g->terrain->reference_grid && g->mode==STORY; }
 static bool travel_open(const Game *g) {
-    return g->mode == STORY || g->mode == SANDBOX;
+    return (g->mode == STORY || g->mode == SANDBOX) &&
+        !(g->ring_started & ~g->ring_cleared) && !g->pilgrimage.count;
 }
+static float travel_floor(const Game *g) { return travel_source(g)?-1.2f:WATER_LEVEL; }
 static bool travel_dry(const Game *g, Vec3 p) {
-    return terrain_height(g->terrain, p.x, p.z) > WATER_LEVEL + .05f;
+    float y=terrain_height(g->terrain,p.x,p.z);
+    return travel_source(g)?y>=-1.2f:y>WATER_LEVEL+.05f;
 }
-static bool travel_master(const Hero *h) {
-    return h->travel_found == (1u << TRAVEL_CACHE_COUNT) - 1;
+bool magic_travel_master(const Game *g) {
+    return (g->hero.travel_found & 127u)==127u;
 }
-float magic_travel_jump(const Game *g) {
-    return travel_open(g) && g->time < g->hero.windstep_until ? 19.f : 8.5f;
-}
+bool magic_travel_tide(const Game *g){return travel_open(g)&&g->time<g->hero.tidewalk_until;}
+bool magic_travel_wind(const Game *g){return travel_open(g)&&g->time<g->hero.windstep_until;}
+float magic_travel_jump(const Game *g) { return magic_travel_wind(g)?19.f:8.5f; }
 void magic_travel_glide(Game *g, bool jump_held, float dt) {
-    if (!travel_open(g) || g->time >= g->hero.windstep_until || !jump_held ||
-        g->hero.body.grounded || g->hero.body.velocity.y > 1)
-        return;
-    /* Cancel excess falling speed, including this step's gravity. */
-    g->hero.body.velocity.y = fmaxf(-1.45f + 9.81f * dt, g->hero.body.velocity.y);
+    if (!magic_travel_wind(g) || !jump_held || g->hero.body.grounded || g->hero.body.velocity.y > 1) return;
+    g->hero.body.velocity.y=fmaxf(-1.7f+26.f*dt,g->hero.body.velocity.y);
+}
+bool magic_travel_blocks(const Game *g,Vec3 from,Vec3 to,float next_y,bool grounded,bool jumping){
+    if(!travel_source(g))return false;
+    float h=terrain_height(g->terrain,to.x,to.z);
+    if(!magic_travel_tide(g)&&h<-1.2f&&!water_ice_at(g,to))return true;
+    const int crags[]={1,4,5};
+    for(unsigned j=0;j<sizeof crags/sizeof *crags;j++){
+        const TravelCache *c=magic_travel_caches+crags[j];
+        float dx=to.x-c->x,dz=to.z-c->z;
+        if(dx*dx+dz*dz<81.f)
+            return h>next_y+.15f||(grounded&&!jumping&&h-terrain_height(g->terrain,from.x,from.z)>.005f+.82f*xzdist(from,to));
+    }
+    return false;
 }
 bool magic_travel_land(Game *g, Vec3 previous) {
-    if (!travel_open(g))
-        return false;
-    Hero *h = &g->hero;
-    Vec3 pos = h->body.pos;
-    bool dry = travel_dry(g, pos);
-    bool walking = g->time < h->tidewalk_until;
-    if (walking) {
-        if (dry && h->body.grounded) {
-            h->travel_bank = pos;
-            h->travel_has_bank = true;
-        } else if (!h->travel_has_bank && travel_dry(g, previous)) {
-            h->travel_bank = previous;
-            h->travel_has_bank = true;
+    if (!travel_open(g)) return false;
+    Hero *h=&g->hero;
+    Vec3 pos=h->body.pos;
+    bool dry=travel_dry(g,pos),walking=magic_travel_tide(g);
+    if(walking){
+        if(dry&&h->body.grounded){h->travel_bank=pos;h->travel_has_bank=true;}
+        else if(!h->travel_has_bank&&travel_dry(g,previous)){h->travel_bank=previous;h->travel_has_bank=true;}
+        if(!dry&&pos.y<=travel_floor(g)&&h->body.velocity.y<=0){
+            h->body.pos.y=travel_floor(g);h->body.velocity.y=0;h->body.grounded=true;
         }
-        if (!dry && h->body.pos.y <= WATER_LEVEL && h->body.velocity.y <= 0) {
-            h->body.pos.y = WATER_LEVEL;
-            h->body.velocity.y = 0;
-            h->body.grounded = true;
+    }else if(h->travel_has_bank){
+        if(!dry&&travel_dry(g,h->travel_bank)){
+            h->body.pos=h->travel_bank;
+            h->body.pos.y=terrain_height(g->terrain,h->body.pos.x,h->body.pos.z);
+            h->body.velocity=V3(0,0,0);h->body.grounded=true;
+            game_notice(g,"Tidewalk faded; the current carried you back to the bank.");
         }
-    } else if (h->travel_has_bank) {
-        if (!dry && travel_dry(g, h->travel_bank)) {
-            h->body.pos = h->travel_bank;
-            h->body.pos.y = terrain_height(g->terrain, h->body.pos.x, h->body.pos.z);
-            h->body.velocity = V3(0, 0, 0);
-            h->body.grounded = true;
-            game_notice(g, "Tidewalk faded; the current carried you back to the bank.");
-        }
-        h->travel_has_bank = false;
+        /* The source remembers its dry bank until the next traversal. */
+        if(!travel_source(g))h->travel_has_bank=false;
     }
-    if (h->body.grounded)
-        for (int i = 0; i < TRAVEL_CACHE_COUNT; ++i) {
-            uint8_t bit = (uint8_t)(1u << i);
-            if (!(h->travel_known & bit) || (h->travel_found & bit))
-                continue;
-            const TravelCache *cache = &magic_travel_caches[i];
-            Vec3 point = V3(cache->x, 0, cache->z);
-            if (xzdist(h->body.pos, point) >= 1.8f)
-                continue;
-            point.y = terrain_height(g->terrain, point.x, point.z);
-            if (fabsf(h->body.pos.y - point.y) >= 1)
-                continue;
-            h->travel_found |= bit;
-            h->coins += 12;
-            if (h->pots < 9)
-                h->pots++;
-            h->gear_xp++;
-            game_burst(g, point, RGB(.95f, .77f, .29f), 20);
-            char note[96];
-            snprintf(note, sizeof note, "%s recovered! +12 mon, +1 ink pot.", cache->name);
-            game_notice(g, travel_master(h) ? "Wayfarer mastery: travel spells last six seconds longer." : note);
-            game_history(g, note);
-        }
-    return walking && !dry;
+    if(h->body.grounded)for(int i=0;i<TRAVEL_CACHE_COUNT;i++){
+        uint8_t bit=1u<<i;
+        if(!(h->travel_known&bit)||(h->travel_found&bit))continue;
+        const TravelCache *cache=magic_travel_caches+i;
+        Vec3 point=V3(cache->x,0,cache->z);
+        if(xzdist(h->body.pos,point)>=1.8f)continue;
+        point.y=terrain_height(g->terrain,point.x,point.z);
+        if(fabsf(h->body.pos.y-point.y)>=1.f)continue;
+        h->travel_found|=bit;h->coins+=12;if(h->pots<9)h->pots++;
+        if(travel_source(g)){
+            g->deeds.praise++;h->gear_xp=(int)fminf(10000,h->gear_xp+2);
+            h->materials[MOON_GLASS]=(int)fminf(99,h->materials[MOON_GLASS]+1);
+            h->materials[INK_SHARD]=(int)fminf(99,h->materials[INK_SHARD]+2);
+        }else h->gear_xp++;
+        game_burst(g,point,RGB(.95f,.77f,.29f),20);
+        char note[128];snprintf(note,sizeof note,"%s recovered! +12 mon, +1 ink pot%s.",cache->name,travel_source(g)?", +1 praise":"");
+        game_notice_for(g,magic_travel_master(g)?"Wayfarer mastery! Tidewalk and Windstep now last 6 seconds longer.":note,6);
+        game_history(g,note);
+    }
+    return walking&&!dry;
 }
-
 static bool travel_cast(Game *g, CastPractice *practice, TravelSpell kind, SpellError *e) {
-    if (kind < TRAVEL_TIDEWALK || kind > TRAVEL_SEEKPATH)
-        return runtime_error(e, "Invalid travel glyph");
-    if (!travel_open(g))
-        return runtime_error(e, "Travel magic is disabled in sealed rings");
-    if (kind != TRAVEL_SEEKPATH && spell_rank(g) < 4)
-        return runtime_error(e, "Tidewalk and Windstep require rank 4");
-    if (!pay(g, practice, kind == TRAVEL_SEEKPATH ? 1 : 2, e))
-        return false;
-    Hero *h = &g->hero;
-    float bonus = travel_master(h) ? 6.f : 0.f;
-    if (kind == TRAVEL_TIDEWALK) {
-        h->tidewalk_until = g->time + 16 + bonus;
-        if (h->body.grounded && travel_dry(g, h->body.pos)) {
-            h->travel_bank = h->body.pos;
-            h->travel_has_bank = true;
+    if(kind<TRAVEL_TIDEWALK||kind>TRAVEL_SEEKPATH)return runtime_error(e,"Invalid travel glyph");
+    if(!travel_open(g))return runtime_error(e,"Travel magic cannot escape a sealed ink ring.");
+    if(kind!=TRAVEL_SEEKPATH&&spell_rank(g)<4)return runtime_error(e,"Tidewalk and Windstep require rank 4");
+    if(!pay(g,practice,kind==TRAVEL_SEEKPATH?1:2,e))return false;
+    Hero *h=&g->hero;float bonus=magic_travel_master(g)?6.f:0.f;
+    if(kind==TRAVEL_TIDEWALK){
+        h->tidewalk_until=g->time+16+bonus;
+        if(h->body.grounded&&travel_dry(g,h->body.pos)){h->travel_bank=h->body.pos;h->travel_has_bank=true;}
+        game_notice(g,"Tidewalk: walk on the water.");
+    }else if(kind==TRAVEL_WINDSTEP){
+        h->windstep_until=g->time+14+bonus;
+        game_notice(g,"Windstep: run, jump high, then hold SPACE to glide.");
+    }else{
+        int new_marks=0;
+        for(int i=0;i<TRAVEL_CACHE_COUNT;i++){
+            const TravelCache *c=magic_travel_caches+i;uint8_t bit=1u<<i;
+            if((h->travel_found&bit)||xzdist(h->body.pos,V3(c->x,0,c->z))>90)continue;
+            if(!(h->travel_known&bit))new_marks++;
+            h->travel_known|=bit;
+            if(travel_source(g))deeds_reveal_at(g,c->x,c->z);
         }
-        game_notice(g, "Tidewalk: walk on the water.");
-    } else if (kind == TRAVEL_WINDSTEP) {
-        h->windstep_until = g->time + 14 + bonus;
-        game_notice(g, "Windstep: jump high, then hold Space to glide.");
-    } else {
-        int new_marks = 0;
-        for (int i = 0; i < TRAVEL_CACHE_COUNT; ++i) {
-            const TravelCache *cache = &magic_travel_caches[i];
-            uint8_t bit = (uint8_t)(1u << i);
-            if (!(h->travel_known & bit) && xzdist(h->body.pos, V3(cache->x, 0, cache->z)) <= 90) {
-                h->travel_known |= bit;
-                new_marks++;
-            }
-        }
-        char note[80] = "No new hidden marks nearby.";
-        if (new_marks)
-            snprintf(note, sizeof note, "Seekpath revealed %d treasure marks. Check the atlas.", new_marks);
-        game_notice(g, note);
+        char note[96]="No new hidden marks nearby. Revealed treasure stays on your map.";
+        if(new_marks)snprintf(note,sizeof note,"Seekpath revealed %d new treasure marks. Check the map.",new_marks);
+        game_notice(g,note);
     }
     return true;
 }

@@ -1454,8 +1454,10 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         bool was_grounded=g->hero.body.grounded;
         float fall=g->hero.body.velocity.y;
         uint8_t old_ruin[3];memcpy(old_ruin,g->ruin_state,sizeof old_ruin);
+        uint8_t old_travel=g->hero.travel_found;
         game_step(g, m, dt);
         if(g->terrain->reference_grid&&g->mode==STORY){
+            if(old_travel!=g->hero.travel_found)game_save(g,a->save_path);
             for(int j=0;j<3;j++){
                 unsigned old=old_ruin[j],now=g->ruin_state[j];
                 if(((old^now)&0x80u)||((old&7u)!=(now&7u)&&((now&7u)==RUIN_READY||(now&7u)==RUIN_DONE))){
@@ -1920,6 +1922,11 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         }
         if (a->journal_tab == JOURNAL_MAP && (accept || click_at(a, i, 680, 548, 440, 42)))
             screen(a, MAP);
+        if(a->journal_tab==JOURNAL_MAGIC&&a->selection>=12&&a->selection<=14&&(accept||click_at(a,i,680,548,440,42))){
+            int k=a->selection-12;
+            static const char *pages[]={"inscribe Tidewalk\nwalk tidewalk","inscribe Windstep\nwalk windstep","inscribe Seekpath\nwalk seekpath"};
+            screen(a,PLAY);cast_program(a,MANDALA,pages[k]);
+        }
         return;
     }
     if (a->screen == MODS) {
@@ -2579,7 +2586,7 @@ void app_update(App *a, const Input *input, float dt) {
         Hero *h=&a->game.hero;
         bool airborne=!h->body.grounded;
         bool gliding=airborne&&input->down[KEY_SPACE]&&h->body.velocity.y<=1.f&&
-            (a->game.time<h->windstep_until||(a->game.source_folk_flags&SOURCE_LEAF))&&(a->game.mode==STORY||a->game.mode==SANDBOX);
+            (magic_travel_wind(&a->game)||(a->game.source_folk_flags&SOURCE_LEAF))&&(a->game.mode==STORY||a->game.mode==SANDBOX);
         a->hero_air=clampf(a->hero_air+(airborne?1:-1)*dt*11,0,1);
         a->hero_glide=clampf(a->hero_glide+(gliding?1:-1)*dt*8,0,1);
         if(!was_grounded&&!airborne&&before_vy<-.3f) a->hero_landing=1;
@@ -3525,6 +3532,21 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             mesh_tube(m, vadd(mark, V3(0, .65f, 0)),
                       vadd(mark, V3(0, .9f + .15f * sinf(g->time * 3), 0)), .13f, .025f, 10,
                       RGB(.98f, .86f, .48f));
+        }
+    }
+    if(g->mode==STORY||g->mode==SANDBOX){
+        if(magic_travel_tide(g))mesh_ring(m,vadd(g->hero.body.pos,V3(0,.08f,0)),.95f,.025f,24,RGB(.35f,.72f,.94f));
+        if(magic_travel_wind(g))mesh_ring(m,vadd(g->hero.body.pos,V3(0,.33f,0)),.66f,.025f,18,RGB(.48f,.88f,.48f));
+        for(int k=0;k<TRAVEL_CACHE_COUNT;k++){
+            if(!(g->hero.travel_known&(1u<<k))||(g->hero.travel_found&(1u<<k)))continue;
+            const TravelCache *c=magic_travel_caches+k;Vec3 p=V3(c->x,0,c->z);
+            if(xzdist(p,focus)>fminf(render_range,100))continue;
+            p.y=terrain_height(g->terrain,p.x,p.z)+.09f;
+            Color hue=k==0||k==6?RGB(.35f,.72f,.94f):k==1||k==4?RGB(.48f,.88f,.48f):k==5?RGB(.67f,.85f,1):RGB(.98f,.79f,.32f);
+            mesh_ring(m,p,1.55f,.035f,24,hue);
+            mesh_ring(m,vadd(p,V3(0,.04f,0)),.84f,.03f,18,hue);
+            mesh_ellipsoid(m,vadd(p,V3(0,1.35f+.22f*sinf(g->time*2),0)),V3(.26f,.41f,.26f),g->time,4,2,hue);
+            for(int j=0;j<4;j++)mesh_ring(m,vadd(p,V3(0,2+j*1.4f,0)),.48f+.22f*j,.018f,12,hue);
         }
     }
     MARK("landmarks",m->count);
@@ -4804,6 +4826,11 @@ static void map(App *a, float x, float y, float w, float h, bool full) {
             if (atlas_inside(v, p, 8) && (full || atlas_discovered(g, harbour_defs[k].pos)))
                 atlas_pin(a, p, 's', atlas_sea, 3.6f);
         }
+    }
+    if(g->mode==STORY||g->mode==SANDBOX)for(int k=0;k<TRAVEL_CACHE_COUNT;k++){
+        if(!(g->hero.travel_known&(1u<<k))||(g->hero.travel_found&(1u<<k)))continue;
+        Vec3 p=atlas_point(v,V3(magic_travel_caches[k].x,0,magic_travel_caches[k].z));
+        if(atlas_inside(v,p,7))atlas_pin(a,p,'d',atlas_gold,full?5:4);
     }
     if(!full)renderer_ui_checkpoint(&a->renderer,4);
     if (!full)
@@ -7524,6 +7551,8 @@ void app_render(App *a, int width, int height) {
                     button(a, 680, 548, 440, 42, "Open Kindred Atlas", true);
                 } else
                     wrap(a, 680, 236, 22, 40, item.detail, brush_ink, 10);
+                if(a->journal_tab==JOURNAL_MAGIC&&chosen>=12&&chosen<=14)
+                    book_button(a,680,548,440,42,"CAST",item.title,item.complete);
                 if (a->journal_tab == JOURNAL_DEEDS) {
                     snprintf(buf, sizeof buf, "Casts %u | foes %u | praise %u", g->deeds.casts,
                              g->deeds.foes, g->deeds.praise);

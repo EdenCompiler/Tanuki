@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.132 R39 source deed ledger and field guide)
+# Tanuki and the Quoted Moon — Leaf native C port (0.133 R39 Wayfarer travel)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -580,3 +580,10 @@ See [R39 gear parity](docs/R39-GEAR-PARITY.md) for source crafting transactions,
 ## 0.132 — Ledger and field guide
 
 See [R39 ledger parity](docs/R39-LEDGER-PARITY.md) for original achievements, chart verification, field-guide counts, and region rewards.
+
+## 0.133 — Wayfarer
+
+Original traversal spell timings, treasure reveal/collection, material rewards,
+charted markers, cliff and bank rules. Select a travel spell in Glyphcraft in
+the field journal to cast it on mobile as well as desktop. See
+[R39 travel parity](docs/R39-TRAVEL-PARITY.md).

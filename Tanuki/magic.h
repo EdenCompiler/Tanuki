@@ -97,6 +97,10 @@ typedef struct {
     float x, z;
 } TravelCache;
 extern const TravelCache magic_travel_caches[TRAVEL_CACHE_COUNT];
+bool magic_travel_master(const Game *g);
+bool magic_travel_tide(const Game *g);
+bool magic_travel_wind(const Game *g);
+bool magic_travel_blocks(const Game *g,Vec3 from,Vec3 to,float next_y,bool grounded,bool jumping);
 float magic_travel_jump(const Game *game);
 void magic_travel_glide(Game *game, bool jump_held, float dt);
 bool magic_travel_land(Game *game, Vec3 previous);

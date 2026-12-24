@@ -9,6 +9,7 @@
 #include "bestiary.h"
 #include "deeds.h"
 #include "gear.h"
+#include "magic.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -51,7 +52,7 @@ int journal_count(const Game *g, const ModRegistry *mods, int tab) {
             count += is_folk(&g->creatures[k]);
         return count;
     case JOURNAL_MAGIC:
-        return 11;
+        return 22;
     case JOURNAL_HISTORY:
         return journal_history_count(g,0);
     default:
@@ -247,6 +248,26 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
             }
     }
     if (tab == JOURNAL_MAGIC) {
+        if(index>=11){
+            if(index==11){
+                int n=0;for(int k=0;k<TRAVEL_CACHE_COUNT;k++)n+=(g->hero.travel_found>>k)&1u;
+                snprintf(out->title,sizeof out->title,"Wayfarer %d / 7",n);
+                snprintf(out->detail,sizeof out->detail,"Recover all seven treasure marks across the Hollow and four outer biomes to extend Tidewalk and Windstep by six seconds.");
+                out->complete=magic_travel_master(g);return true;
+            }
+            if(index<=14){
+                static const char *names[]={"Tidewalk","Windstep","Seekpath"};
+                static const char *details[]={"Walk across water for 16 seconds. Return to your last bank if the ink fades. 2 ink; Rank 4. G casts.","Jump much higher and hold jump to sail on the leaf for 14 seconds. 2 ink; Rank 4. R casts.","Reveal nearby hidden treasure marks within 90 paces. 1 ink. T casts."};
+                snprintf(out->title,sizeof out->title,"%s",names[index-12]);
+                snprintf(out->detail,sizeof out->detail,"%s",details[index-12]);
+                out->complete=index==14||g->hero.rank>=4||g->mode==SANDBOX;return true;
+            }
+            unsigned k=index-15,bit=1u<<k;
+            const TravelCache *cache=magic_travel_caches+k;
+            snprintf(out->title,sizeof out->title,"%s",g->hero.travel_known&bit?cache->name:"Undiscovered treasure");
+            snprintf(out->detail,sizeof out->detail,"%s",g->hero.travel_found&bit?"Recovered. The reward is yours.":g->hero.travel_known&bit?cache->hint:"Explore the valley and cast SEEKPATH to reveal a nearby mark.");
+            out->complete=(g->hero.travel_found&bit)!=0;return true;
+        }
         if(index>=5){
             static const char *reaction_names[]={"Steam burst","Deep freeze","Conduction","Ice fracture"};
             static const char *hints[]={"Combine heat and wetness in either order. Steam splashes nearby foes.","Soak, then chill to consume water and freeze for 2.8 seconds.","Conduct electricity through soaked foes to chain up to three others.","Fracture frozen foes to break ice for increased damage."};

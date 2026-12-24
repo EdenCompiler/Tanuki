@@ -1300,8 +1300,8 @@ void game_step(Game *g, MoveInput in, float dt) {
         h->body.velocity.y<=.5f&&!g->combat.rolling&&!g->combat.slashing&&
         !drum_busy(g)&&g->time>=g->combat.hurt_until;
     if(jumping){h->body.velocity.y=magic_travel_jump(g);g->hero_wish=WISH_NONE;g->hero_jump_until=0;g->hero_grounded_at=-10;}
-    bool sailing=(g->mode==STORY||g->mode==SANDBOX)&&(g->time<h->windstep_until||(g->source_folk_flags&SOURCE_LEAF))&&in.vertical>0&&
-        !h->body.grounded&&h->body.velocity.y<1&&!g->combat.rolling&&!g->combat.slashing;
+    bool sailing=(g->mode==STORY||g->mode==SANDBOX)&&(magic_travel_wind(g)||(g->source_folk_flags&SOURCE_LEAF))&&in.vertical>0&&
+        !h->body.grounded&&h->body.velocity.y<1&&!g->combat.rolling&&!g->combat.slashing&&!drum_busy(g)&&g->time>=g->combat.hurt_until;
     if(sailing){speed=11.f;if(g->terrain->reference_grid&&g->mode==STORY)g->source_glide_time+=dt;}
     Vec3 before=h->body.pos;
     Vec3 target=vmul(direction,speed);
@@ -1324,7 +1324,18 @@ void game_step(Game *g, MoveInput in, float dt) {
         h->body.grounded=false;
     }else{
         float grip=h->body.grounded?world_ground_traction(g,h->body.pos):1;
+        float pre_vy=h->body.velocity.y;bool pre_grounded=h->body.grounded;
         body_drive_step(&h->body,&g->hero_drive,target,rate,26.f*g->gravity,dt,grip,jumping,sailing?1.7f:0,terrain_height,g->terrain);
+        if(magic_travel_blocks(g,before,h->body.pos,before.y+pre_vy*dt,pre_grounded,jumping)){
+            float vy=jumping?pre_vy:pre_vy-26.f*g->gravity*dt;
+            if(sailing)vy=fmaxf(vy,-1.7f);
+            float floor=terrain_height(g->terrain,before.x,before.z);
+            if(magic_travel_tide(g))floor=fmaxf(floor,-1.2f);
+            float y=before.y+vy*dt;
+            h->body.pos=V3(before.x,fmaxf(y,floor),before.z);
+            h->body.grounded=y<=floor;h->body.velocity=V3(0,h->body.grounded?0:vy,0);
+            g->hero_drive.ready=false;
+        }
     }
     h->body.pos.x = clampf(h->body.pos.x, -1780, 1780);
     h->body.pos.z = clampf(h->body.pos.z, -1780, 1780);

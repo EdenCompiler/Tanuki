@@ -236,11 +236,11 @@ static bool chart_in_reach(int col, int row) {
     float z = (row + .5f) * CHART_CELL - .5f * TERRAIN_SIZE;
     return x * x + z * z < CHART_REACH * CHART_REACH;
 }
-void deeds_reveal(Game *g) {
+void deeds_reveal_at(Game *g,float px,float pz) {
     if (g->mode != STORY && g->mode != SANDBOX)
         return;
     DeedState *d = &g->deeds;
-    int col = chart_coord(g->hero.body.pos.x), row = chart_coord(g->hero.body.pos.z);
+    int col = chart_coord(px), row = chart_coord(pz);
     if (d->chart_last == 1 + row * DEED_CHART_SIZE + col)
         return;
     d->chart_last = (uint16_t)(1 + row * DEED_CHART_SIZE + col);
@@ -258,6 +258,7 @@ void deeds_reveal(Game *g) {
         }
     deeds_refresh(g);
 }
+void deeds_reveal(Game *g) { deeds_reveal_at(g,g->hero.body.pos.x,g->hero.body.pos.z); }
 bool deeds_chart_seen(const Game *g, float x, float z) {
     int k = chart_coord(z) * DEED_CHART_SIZE + chart_coord(x);
     return (g->deeds.chart[k / 64] & (UINT64_C(1) << (k % 64))) != 0;
