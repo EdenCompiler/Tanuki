@@ -521,3 +521,21 @@
 (register-pt-br-formats
  '(("Mod installed: ~A" . "Mod instalado: ~A")
    ("Import: ~A" . "Importação: ~A")))
+
+
+;;;; R58 traveler name page and save summary.
+(register-pt-br
+ '(("NAME YOUR TRAVELER" . "NOME DO VIAJANTE")
+   ("Choose your own name, or keep Poko." . "Escolha seu nome ou mantenha Poko.")
+   ("Enter a name" . "Digite um nome")
+   ("Letters (including accents), numbers, spaces and hyphens." . "Letras (incluindo acentos), números, espaços e hífens.")
+   ("Enter at least one letter (up to 24 characters)." . "Digite pelo menos uma letra (até 24 caracteres).")
+   ("Tap letters to edit your name." . "Toque nas letras para editar seu nome.")
+   ("Type or click letters. ENTER begins; ESC goes back." . "Digite ou clique nas letras. ENTER começa; ESC volta.")
+   ("Begin journey" . "Começar jornada")
+   ("Choose the tanuki traveler." . "Escolha o viajante tanuki.")
+   ("Four paws, claws and a belly drum. Choose your traveler's name next." . "Quatro patas, garras e tambor na barriga. Em seguida, escolha o nome do viajante.")
+   ("Reset" . "Redefinir")))
+(register-pt-br-formats
+ '(("Traveler: ~A. ~A" . "Viajante: ~A. ~L")))
+

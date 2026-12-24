@@ -103,3 +103,47 @@ title screen, or the paused adventure, exactly as they were."
              (if tokens (margin-spell-p tokens (game-world g)) (and (fboundp 'main-discipline) (eq (main-discipline (game-world g)) :margin)))))
     (:cast (let ((cast (main-cast g)))
              (and cast (margin-spell-p (cast-tokens cast) (game-world g)))))))
+
+
+;;;; R58: traveler identity is separate from race, quest IDs and spell source.
+(defconstant +traveler-name-limit+ 24)
+(defparameter +traveler-name-letters+
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÁÀÂÃÉÊÍÓÔÕÚÜÇáàâãéêíóôõúüç")
+(defun traveler-name-letter-p (c) (find c +traveler-name-letters+ :test #'char=))
+(defun traveler-name-char-p (c)
+  (or (traveler-name-letter-p c) (find c "0123456789 -'" :test #'char=)))
+(defun validated-traveler-name (value)
+  "Return a new normalized, supported display name, or NIL. No control characters,
+  unsupported font glyphs, markup or blank names are allowed. Saves stay data."
+  (when (and (stringp value) (<= (length value) +traveler-name-limit+)
+             (every #'traveler-name-char-p value)
+             (some #'traveler-name-letter-p value))
+    (let ((trimmed (string-trim " " value)))
+      (with-output-to-string (out)
+        (loop with space = nil for c across trimmed
+              unless (and space (char= c #\Space)) do (write-char c out)
+              do (setf space (char= c #\Space)))))))
+(defun traveler-name (world)
+  "The active avatar name. Serpent challenges never inherit the campaign name."
+  (if (serpent-p world) "Serpent"
+      (or (validated-traveler-name (world-flag world :hero-display-name)) "Poko")))
+(defun game-traveler-name (g) (traveler-name (game-world g)))
+(defun traveler-personalized-text (g text)
+  "Personalize only authored presentation of the active named tanuki. English
+  source, quest IDs, saves and arbitrary user spell names remain untouched.
+  Call after localization so that translated prose still resolves canonically."
+  (let ((name (game-traveler-name g)))
+    (if (or (not (stringp text)) (not (world-flag (game-world g) :hero-display-name))
+            (string= name "Poko") (serpent-p (game-world g)))
+        text
+        (labels ((boundary-p (i) (or (< i 0) (>= i (length text))
+                                    (not (alphanumericp (char text i))))))
+          (if (not (search "Poko" text :test #'char-equal)) text
+              (with-output-to-string (out)
+                (loop with i = 0 while (< i (length text)) do
+                  (if (and (<= (+ i 4) (length text)) (boundary-p (1- i))
+                           (boundary-p (+ i 4))
+                           (string-equal "Poko" text :start2 i :end2 (+ i 4)))
+                      (progn (write-string name out) (incf i 4))
+                      (progn (write-char (char text i) out) (incf i))))))))))
+

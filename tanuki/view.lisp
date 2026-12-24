@@ -1266,6 +1266,8 @@ support feet don't move when detail changes. Cached by source mesh identity."
          (leaf:*ui-text-transform* (when (eq *ui-language* :pt-br) #'localized))
          (frame (cond ((intro-active-p g) (cinematic-frame g))
                      ((and (eq (game-mode g) :menu) (eq (menu-screen g) :character-room)) (character-room-frame g))
+                     ((and (eq (game-mode g) :menu) (eq (menu-screen g) :character-name))
+                      (make-frame :time (game-time g) :ui (game-ui g)))
                      ((workshop-open-p g) (workshop-frame g))
                      (t (r40-actor-lod-frame (lighter-world-frame (world-frame g) g) g)))))
     (if (settings-reduced-flashes (game-settings g)) (reduce-screen-effects frame) frame)))

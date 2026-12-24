@@ -41,7 +41,7 @@ of FPS. The first letter appears immediately."
 
 (defun dialogue-current-text (g)
   (let* ((scene (game-scene g)) (line (nth (getf scene :line 0) (getf scene :lines))))
-    (localized-for g (or (second line) ""))))
+    (traveler-personalized-text g (localized-for g (or (second line) "")))))
 
 (defun dialogue-count-for (g lines)
   (let* ((scene (game-scene g)) (text (dialogue-flat lines))

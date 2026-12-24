@@ -295,7 +295,7 @@
            (ui-disc 204 257 64 (v4 .57 .38 .27 .75))
            (ui-disc 204 257 60 (v4 .94 .81 .58 1)))
      (poko-stamp 204 257 51 race)
-     (list (progression-fit 284 198 320 2.6 (if (eq race :serpent) "Serpent" "Poko") +progression-ink+)
+     (list (traveler-name-fit 284 198 320 2.6 (game-traveler-name g) +progression-ink+)
            (progression-fit 284 230 320 1.5 (message-format "~A | ~A" (journey-rank-name w) (main-discipline-name (main-discipline w))) +progression-gold+))
      (progression-bar 284 258 305 "Health" (hero-hp h) (hero-max-hp h) (v4 .72 .26 .29 1))
      (progression-bar 284 302 305 "Ink" (hero-ink h) (hero-max-ink h) (v4 .26 .42 .70 1))

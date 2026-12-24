@@ -78,9 +78,11 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
   (message-format "~D/~D shrines  ~A  ~A" (getf header :shrines 0) (getf header :shrine-total 0) (format-playtime (getf header :time 0.0)) (or (getf header :atlas-region-title) "The Quoted Valley")))
 
 (defun slot-long (header)
-  (message-format "~A.  ~D of ~D scraps of lore.  ~(~A~) difficulty.  Saved ~A."
-          (getf header :chapter "") (getf header :lore 0) (getf header :lore-total 0) (getf header :difficulty :normal)
-          (format-stamp (getf header :stamp 0))))
+  (message-format "Traveler: ~A. ~A"
+          (or (validated-traveler-name (getf header :traveler-name)) "Poko")
+          (message-format "~A.  ~D of ~D scraps of lore.  ~(~A~) difficulty.  Saved ~A."
+            (getf header :chapter "") (getf header :lore 0) (getf header :lore-total 0)
+            (getf header :difficulty :normal) (format-stamp (getf header :stamp 0)))))
 
 ;;; --- The screens ------------------------------------------------------------------------------------------------------------
 
@@ -204,18 +206,96 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
         (make-menu-row :label "Quit"
                        :action (lambda (g) (push-screen g :confirm :ask "Quit the game? Unsaved progress is lost." :then #'quit-game)))))
 
-(defun choose-character-before (g launch)
-  "Poko is the sole story and ordinary training hero. Serpent Trials are a
-separate Extras route and do not use this character room."
-  (if *chapter-release* (push-screen g :character-room :character-launch launch)
+(defun choose-character-before (g launch &key name-character)
+  "The tanuki is the only story and ordinary training avatar. The authored
+campaign adds a name page; isolated Extras and ordinary training do not."
+  (if *chapter-release* (push-screen g :character-room :character-launch launch
+                                      :name-character name-character)
       (funcall launch (game-with g :selected-race :tanuki))))
 (defun character-room-rows (g)
-  (let ((launch (getf (game-scene g) :character-launch)))
-    (list (make-menu-row :label "Tanuki" :value "Poko"
-                         :hint "Poko, the hero of the Hollow. Four paws, claws, belly drum."
+  (let ((launch (getf (game-scene g) :character-launch))
+        (name-character (getf (game-scene g) :name-character)))
+    (list (make-menu-row :label "Tanuki" :value (unless name-character "Poko")
+                         :hint (if name-character "Four paws, claws and a belly drum. Choose your traveler's name next."
+                                   "Poko, the hero of the Hollow. Four paws, claws, belly drum.")
                          :action (lambda (g) (when launch
-                                   (funcall launch (game-with (pop-screen g) :selected-race :tanuki)))))
+                                   (if name-character
+                                       (push-screen g :character-name :character-launch launch
+                                                    :draft-name "Poko" :draft-all t :name-uppercase t)
+                                       (funcall launch (game-with (pop-screen g) :selected-race :tanuki))))))
           (back-row))))
+
+(defun character-draft-name (g) (getf (game-scene g) :draft-name "Poko"))
+(defun character-name-edit (g value &key uppercase (select-all nil))
+  (game-with g :scene (list* :draft-name value :draft-all select-all
+                             :name-uppercase uppercase
+                             (remove-key (remove-key (remove-key (game-scene g) :draft-name)
+                                                     :draft-all) :name-uppercase))))
+(defun character-name-add (g char)
+  (let ((old (if (getf (game-scene g) :draft-all) "" (character-draft-name g))))
+    (if (and (characterp char) (traveler-name-char-p char) (< (length old) +traveler-name-limit+))
+        (character-name-edit g (concatenate 'string old (string char)))
+        g)))
+(defun character-name-erase (g)
+  (let ((old (character-draft-name g)))
+    (character-name-edit g (if (or (getf (game-scene g) :draft-all) (zerop (length old)))
+                               "" (subseq old 0 (1- (length old)))))))
+(defun character-name-confirm (g)
+  (let ((name (validated-traveler-name (character-draft-name g)))
+        (launch (getf (game-scene g) :character-launch)))
+    (if (and name launch)
+        (let ((next (funcall launch (game-with (pop-screen (pop-screen g)) :selected-race :tanuki))))
+          ;; A fresh campaign's reset has already happened; never overwrite an
+          ;; existing character or add a name to an independent Serpent trial.
+          (if (and (campaign-p (game-world next)) (not (serpent-p (game-world next))))
+              (game-with next :world (world-set-flag (game-world next) :hero-display-name name))
+              next))
+        g)))
+(defun character-name-rows (g)
+  (list (make-menu-row :label "Begin journey" :enabled (and (validated-traveler-name (character-draft-name g)) t)
+                       :action #'character-name-confirm)
+        (back-row)))
+(defun step-character-name (g input)
+  (cond ((input-pressed-p input :escape) (menu-back g))
+        ((input-pressed-p input :confirm) (character-name-confirm g))
+        ((and (input-held-p input :ctrl) (input-pressed-p input :letter-a))
+         (character-name-edit g (character-draft-name g) :select-all t :uppercase t))
+        ((input-pressed-p input :clear) (character-name-edit g "" :uppercase t))
+        ((input-pressed-p input :backspace) (character-name-erase g))
+        ((input-held-p input :ctrl) g)
+        ((input-pressed-p input :jump) (character-name-add g #\Space))
+        (t (let ((c (typed-char input)))
+             (if c (character-name-add g (if (input-held-p input :shift) (char-upcase c) c)) g)))))
+(defun character-name-key-boxes (g)
+  "Shared logical-canvas geometry and payload for desktop pointer and Android touch.
+  All keys are ≥ 55 logical px high; the PT-BR glyph row also uses the native font."
+  (let ((uppercase (getf (game-scene g) :name-uppercase)))
+    (append
+     (loop for row in '("1234567890" "QWERTYUIOP" "ASDFGHJKL" "ZXCVBNM-'"
+                        "ÁÀÂÃÉÊÍÓÔÕÚÜÇ") for r from 0
+           append (let* ((pitch (if (= r 4) 73 85))
+                         (width (- pitch 6)) (n (length row))
+                         (left (/ (- 1280 (* pitch n)) 2)))
+                    (loop for char across row for i from 0
+                          for key = (if uppercase char (char-downcase char))
+                          collect (list (+ left (* i pitch)) (+ 194 (* r 63)) width 57 key (string key)))))
+     (list (list 165 518 160 61 :case "Aa")
+           (list 332 518 440 61 #\Space "Space")
+           (list 780 518 160 61 :erase "Erase")
+           (list 948 518 160 61 :reset "Reset")
+           (list 174 613 250 60 :back "Back")
+           (list 686 613 420 60 :confirm "Begin journey")))))
+(defun character-name-click (g x y)
+  (loop for (bx by w h key nil) in (character-name-key-boxes g)
+        when (and (<= bx x (+ bx w)) (<= by y (+ by h))) do
+          (return (case key
+                    (:case (character-name-edit g (character-draft-name g)
+                            :uppercase (not (getf (game-scene g) :name-uppercase))
+                            :select-all (getf (game-scene g) :draft-all)))
+                    (:erase (character-name-erase g))
+                    (:reset (character-name-edit g "Poko" :uppercase t :select-all t))
+                    (:back (menu-back g)) (:confirm (character-name-confirm g))
+                    (otherwise (character-name-add g key))))))
 
 (defun new-game-rows (g)
   (declare (ignore g))
@@ -227,7 +307,8 @@ separate Extras route and do not use this character room."
                                                      (lambda (g)
                                                        (cond ((and *chapter-release* *living-sandbox-release*) (campaign-start g difficulty))
                                                              (*chapter-release* (pilgrimage-start g difficulty))
-                                                             (t (game-reset g :difficulty difficulty :intro t)))))))))
+                                                             (t (game-reset g :difficulty difficulty :intro t))))
+                                                     :name-character (and *chapter-release* *living-sandbox-release*))))))
           (list (back-row))))
 
 ;;; Moon Arena — standalone challenge selection, loadouts and scores.
@@ -557,7 +638,7 @@ its record against you."
 (defun unrestricted-menu-rows (g)
   "All developer menu rows, including unfinished modes."
   (ecase (menu-screen g)
-    (:title (title-rows g)) (:world-generator (world-generator-rows g)) (:campaign-atlas (campaign-atlas-rows g)) (:pause (pause-rows g)) (:character-room (character-room-rows g)) (:rail-travel (railway-menu-rows g)) (:ocean-travel (ocean-rows g)) (:religion (religion-menu-rows g)) (:war-front (war-front-menu-rows g)) (:world-affairs (world-affairs-rows g)) (:world-chronicle (world-chronicle-rows g)) (:history-index (history-index-rows g)) (:history-timeline (history-timeline-rows g)) (:history-town (history-town-rows g)) (:history-legends (history-legends-rows g))
+    (:title (title-rows g)) (:world-generator (world-generator-rows g)) (:campaign-atlas (campaign-atlas-rows g)) (:pause (pause-rows g)) (:character-room (character-room-rows g)) (:character-name (character-name-rows g)) (:rail-travel (railway-menu-rows g)) (:ocean-travel (ocean-rows g)) (:religion (religion-menu-rows g)) (:war-front (war-front-menu-rows g)) (:world-affairs (world-affairs-rows g)) (:world-chronicle (world-chronicle-rows g)) (:history-index (history-index-rows g)) (:history-timeline (history-timeline-rows g)) (:history-town (history-town-rows g)) (:history-legends (history-legends-rows g))
     (:civilizations (civilization-rows g)) (:civilization-detail (civilization-detail-rows g)) (:city-districts (city-rows g)) (:life-census (life-roster-rows g)) (:ecosystem (eco-menu-rows g)) (:eco-habitat (eco-detail-rows g))
     (:creative-tools (creative-tools-rows g)) (:creative-spawn (creative-spawn-rows g)) (:creative-travel (creative-travel-rows g))
     (:witness-choice (witness-choice-rows g)) (:witness-complete (witness-demo-complete-rows g))
@@ -638,6 +719,7 @@ modules remain in the registry for dependency resolution, not the Mods UI."
           (t g))))
 
 (defun step-menu (g input dt)
+  (when (eq (menu-screen g) :character-name) (return-from step-menu (step-character-name g input)))
   (let ((entered (world-generator-entry g input))) (when entered (return-from step-menu entered)))
   (when (eq (menu-screen g) :mods) (return-from step-menu (step-mods-menu (menu-ambience g input dt) input)))
   (when (grimoire-screen-p g) (return-from step-menu (step-grimoire (menu-ambience g input dt) input)))

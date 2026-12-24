@@ -95,3 +95,7 @@ See [R56 mobile spell readability](docs/R56-MOBILE-SPELL-READABILITY.md) for the
 ### R57 — bilingual localization
 
 English and Brazilian Portuguese use the same campaign and spell mechanics. R57 adds five authored locale catalogs, typed dynamic messages, native touch labels, compiler/preview localization, and bilingual replay checks. See [localization notes](docs/R57-LOCALIZATION-PARITY.md) and [Serpent Extras](docs/R57-SERPENT-EXTRAS.md).
+
+### R58 — A Name for the Traveler
+
+Choose a custom tanuki name when beginning a new campaign. The mobile-friendly keyboard includes Portuguese accents, and the name appears in dialogue, the HUD, the character record and save summaries. [Traveler naming details](docs/R58-TRAVELER-NAME.md).

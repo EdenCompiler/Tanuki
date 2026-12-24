@@ -86,7 +86,7 @@
 (defun save-header (g stamp)
   "What the Load screen shows about a save. STAMP is a universal time."
   (let ((registry (game-registry g)) (world (game-world g)) (quest (current-quest g)))
-    (list :stamp stamp :atlas-region (campaign-atlas-region-id world) :atlas-region-title (campaign-atlas-title (campaign-atlas-region-id world)) :world-seed 0 :time (game-time g) :shrines (length (game-solved g)) :shrine-total (length (registry-shrine-order registry))
+    (list :stamp stamp :traveler-name (traveler-name world) :atlas-region (campaign-atlas-region-id world) :atlas-region-title (campaign-atlas-title (campaign-atlas-region-id world)) :world-seed 0 :time (game-time g) :shrines (length (game-solved g)) :shrine-total (length (registry-shrine-order registry))
           :lore (length (world-found world)) :lore-total (length (registry-fragments registry))
           :difficulty (difficulty-of world) :chapter (cond ((living-world-p world) "The Living World") ((and *chapter-release* (pilgrimage-p world)) (if (pilgrimage-complete-p world) "Chapter I complete" (if quest (format nil "Chapter I: ~A" (quest-title quest)) "Chapter I"))) (quest (quest-title quest)) ((demo-p world) "The Lantern Accord complete") (t "The sentence is whole"))
           :mods (registry-mods registry))))

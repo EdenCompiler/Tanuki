@@ -14,6 +14,7 @@
     (otherwise (length (journal-rows g (game-tab g))))))
 
 (defun menu-click (g x y)
+  (when (eq (menu-screen g) :character-name) (return-from menu-click (character-name-click g x y)))
   (when (grimoire-screen-p g) (return-from menu-click (grimoire-click g x y)))
   (when (gear-screen-p g) (return-from menu-click (gear-click g x y)))
   (when (eq (menu-screen g) :mods)
