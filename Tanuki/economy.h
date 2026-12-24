@@ -17,6 +17,8 @@ int economy_farm_capacity(int town);
 CivicYield economy_calculate(int town,CivicInput input);
 float economy_workforce(const Game *g,int town);
 void economy_begin(Game *g);
+void economy_reference_deliver(Game *g);
+void economy_reference_resettle(Game *g);
 void economy_produce(Game *g,int town,int farms,int workshops,int homes);
 void economy_ruin(Game *g,int town);
 void economy_refugees(Game *g);

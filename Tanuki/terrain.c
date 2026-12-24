@@ -556,8 +556,21 @@ void terrain_tile(const Terrain *t, Mesh *m, int gx, int gz, int cells) {
 /* Reference village props: lantern lane and the square's enchanted well.
    The iron posts deliberately differ in silhouette from paper lanterns. */
 void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) {
-    if (town<0 || town>=TOWN_COUNT || g->towns[town].destroyed || !g->towns[town].road_level)
-        return;
+    if (town<0 || town>=TOWN_COUNT || g->towns[town].destroyed)return;
+    if(g->civic_stalls[town]){
+        Vec3 p=village_world(town,-6.5f,-4.f);
+        if(xzdist(p,focus)<range){
+            p.y=terrain_height(g->terrain,p.x,p.z);
+            ModelRoot root={p,village_yaw(town)+1.5708f,1};
+            Color wood=RGB(.40f,.26f,.16f);
+            mesh_box(m,model_point(root,V3(0,.83f,0)),V3(1.35f,.15f,.64f),root.yaw,wood);
+            for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)
+                model_bone(m,root,V3(x*1.2f,0,z*.54f),V3(x*1.2f,2.12f,z*.54f),.07f,.07f,wood);
+            mesh_profile_roof(m,(ModelRoot){model_point(root,V3(0,2.12f,0)),root.yaw,1},
+                              1.5f,.8f,.28f,ROOF_GABLE,RGB(.62f,.32f,.28f));
+        }
+    }
+    if(!g->towns[town].road_level)return;
     bool human=town_defs[town].human;
     float yaw=village_yaw(town);
     Color iron=RGB(.20f,.23f,.26f), wood=RGB(.34f,.22f,.15f);

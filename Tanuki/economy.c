@@ -3,6 +3,7 @@
 #include "climate.h"
 #include "life.h"
 #include "refugees.h"
+#include "village_plan.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -83,7 +84,10 @@ void economy_lost(Game *g,int from,int to,int food,int tools){
     record_route(g,from,to,food,tools,2);
 }
 int economy_incoming(const Game *g,int town,bool tools){
-    int n=0;for(int i=0;i<MAX_CARAVANS;i++){const Caravan *c=&g->caravans[i];if(c->active&&c->to==town)n+=tools?c->tools:c->food;}return n;
+    int n=0;
+    for(int i=0;i<TRADE_ROUTE_COUNT;i++)
+        if(trade_routes[i].to==town&&(bool)trade_routes[i].tools==tools)n+=g->civic_pending[i];
+    for(int i=0;i<MAX_CARAVANS;i++){const Caravan *c=&g->caravans[i];if(c->active&&c->to==town)n+=tools?c->tools:c->food;}return n;
 }
 static int route_incoming(const Game *g,int from,int to,bool tools){
     int n=0;for(int i=0;i<MAX_CARAVANS;i++){const Caravan *c=&g->caravans[i];if(c->active&&c->from==from&&c->to==to)n+=tools?c->tools:c->food;}return n;
@@ -100,17 +104,18 @@ void economy_ruin(Game *g,int town){
 }
 void economy_produce(Game *g,int i,int farms,int workshops,int homes){
     Town *v=&g->towns[i];TownEconomy *e=&g->economy[i];
-    if(v->destroyed)return;
+    bool source=g->terrain->reference_grid;
+    if(v->destroyed&&!source)return;
     v->food+=v->cargo_food;v->tools+=v->cargo_tools;v->cargo_food=v->cargo_tools=0;
     Season season=season_at(g->time);float weather=season==WINTER?.75f:season==AUTUMN?1.15f:1;
     /* A mature native town relies on the original established-settlement
      * sector rules, rather than retaining founding subsistence forever.
      * This transition persists even if famine later shrinks the town. */
-    if(v->population>=18)g->civic_established[i]=true;
+    if(!source&&v->population>=18)g->civic_established[i]=true;
     CivicYield r=economy_calculate(i,(CivicInput){
         .population=v->population,.food=v->food,.tools=v->tools,.hunger=v->hunger,
         .farms=farms,.storage=(int)community_food_storage(g,i),.tool_bonus=community_tool_bonus(g,i),
-        .workforce=economy_workforce(g,i),.weather=weather,.food_factor=community_food_factor(g,i),.founding=!g->civic_established[i]
+        .workforce=economy_workforce(g,i),.weather=weather,.food_factor=community_food_factor(g,i),.founding=source||!g->civic_established[i],.closed=source&&(v->destroyed||v->population==0)
     });
     e->produced=r.produced;e->need=r.need;e->fed=r.consumed;e->deficit=r.deficit;
     e->made_tools=r.made_tools;e->used_tools=r.used_tools;
@@ -121,14 +126,71 @@ void economy_produce(Game *g,int i,int farms,int workshops,int homes){
     if(new_famine){char msg[96];snprintf(msg,sizeof msg,"Famine began in %s; families are fleeing.",town_defs[i].name);community_record(g,CIVIC_CONFLICT,i,msg);}
     /* Native city construction owns expansion; every new resident needs
        one of the source's four real beds per home. */
-    if(v->population>1&&!v->hunger&&v->turns%2==0&&v->population<4*homes&&v->population<96&&v->food>=3+2*demand(v)){
+    if(!source&&v->population>1&&!v->hunger&&v->turns%2==0&&v->population<4*homes&&v->population<96&&v->food>=3+2*demand(v)){
         v->population++;v->food-=2;if(v->turns%6==0&&g->civic_birth_due[i]<96)g->civic_birth_due[i]++;
     }
     (void)workshops;
     e->received_food+=e->pending_food;e->received_tools+=e->pending_tools;e->pending_food=e->pending_tools=0;
 }
+/* R39 civic-growth-step: one displaced person per origin per turn,
+ * first supplied same-culture village with a real free bed. Existing
+ * physical refugee journeys from older saves remain independent. */
+void economy_reference_resettle(Game *g){
+    for(int from=0;from<TOWN_COUNT;from++){
+        TownEconomy *e=&g->economy[from];if(!e->refugees)continue;
+        int dest=-1;
+        for(int i=0;i<TOWN_COUNT;i++){
+            Town *v=&g->towns[i];
+            if(i!=from&&town_defs[from].human==town_defs[i].human&&!v->destroyed&&
+               v->population>0&&!v->hunger&&v->food>6&&v->population<4*building_count(g,i,HOME)){
+                dest=i;break;
+            }
+        }
+        if(dest<0)continue;
+        e->refugees--;g->towns[dest].population++;g->economy[dest].resettled++;
+        uint32_t id=++g->refugee_serial;if(!id||id==UINT32_MAX)id=g->refugee_serial=1;
+        life_claim_refugees(g,from,id,1);
+        Vec3 p=village_world(dest,0,-51);p.y=terrain_height(g->terrain,p.x,p.z);
+        life_arrive_refugees(g,id,dest,p);
+    }
+}
 void economy_refugees(Game *g){refugee_tick(g);}
+/* Native implementation of civic-deliver-cargo: each debit is a
+ * route-specific saved liability until the immediately following turn. */
+void economy_reference_deliver(Game *g){
+    for(int i=0;i<TRADE_ROUTE_COUNT;i++){
+        const TradeRoute *r=&trade_routes[i];unsigned qty=g->civic_pending[i];
+        if(!qty)continue;
+        g->civic_pending[i]=0;
+        Town *dest=&g->towns[r->to];
+        if(dest->destroyed||dest->population==0){
+            economy_lost(g,r->from,r->to,r->tools?0:qty,r->tools?qty:0);
+            continue;
+        }
+        if(r->tools)dest->tools+=qty;else dest->food+=qty;
+        economy_received(g,r->from,r->to,r->tools?0:qty,r->tools?qty:0);
+    }
+}
+static void economy_reference_dispatch(Game *g){
+    /* This order is the original +civic-routes+ order: do not reprioritize
+       by destination stock or charge for geometric travel time. */
+    for(int i=0;i<TRADE_ROUTE_COUNT;i++){
+        const TradeRoute *r=&trade_routes[i];
+        Town *a=&g->towns[r->from],*b=&g->towns[r->to];
+        if(a->destroyed||b->destroyed||!a->population||!b->population||
+           g->border_war[r->from][r->to]||g->border_war[r->to][r->from])continue;
+        int *stock=r->tools?&a->tools:&a->food;
+        int reserve=r->tools?3:5+3*demand(a);
+        int quota=r->quota+community_trade_bonus(g,r->from);
+        int n=*stock-reserve;
+        if(n>quota)n=quota;
+        if(n<=0)continue;
+        *stock-=n;g->civic_pending[i]=(uint16_t)n;
+        economy_sent(g,r->from,r->to,r->tools?0:n,r->tools?n:0);
+    }
+}
 void economy_dispatch(Game *g){
+    if(g->terrain->reference_grid){economy_reference_dispatch(g);return;}
     bool done[TRADE_ROUTE_COUNT]={0};
     for(int pass=0;pass<TRADE_ROUTE_COUNT;pass++){
         int pick=-1;float best=-1e9f;

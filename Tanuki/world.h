@@ -478,6 +478,10 @@ typedef struct {
     _Alignas(8) ColdCitizen cold_people[COLD_CITIZEN_LIMIT];
     uint16_t cold_count;
     float cold_stream_at;
+    /* R39 civic shipments settle on the next 20-second economic turn.
+       Separate from physical market and military caravans. */
+    _Alignas(8) uint16_t civic_pending[TRADE_ROUTE_COUNT];
+    uint8_t civic_stalls[TOWN_COUNT]; /* first authored market stall */
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -502,6 +506,7 @@ void game_init(Game *g, Terrain *terrain, uint32_t seed, Species species, PlayMo
 size_t game_building_candidates(const Game *game, RectXZ rect, uint32_t *out, size_t capacity);
 void game_step(Game *g, MoveInput input, float dt);
 void game_economy(Game *g);
+void game_civic_reference_turn(Game *g);
 void game_notice(Game *g, const char *text);
 void game_notice_for(Game *g,const char *text,float seconds);
 float game_notice_alpha(const Game *g);

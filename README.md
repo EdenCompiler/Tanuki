@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.114 R39 founding settlement parity)
+# Tanuki and the Quoted Moon — Leaf native C port (0.115 R39 civic ledger parity)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -508,3 +508,7 @@ See [R39 differential world start](docs/R39-DYNAMIC-WORLD-PARITY.md) for the ind
 ## 0.114 — Founding settlement parity
 
 See [R39 founding settlement parity](docs/R39-FOUNDING-SETTLEMENT-PARITY.md) for the executed source oracle, authored residents, daily activities, and village layout tests.
+
+## 0.115 — Civic ledger parity
+
+See [R39 civic ledger parity](docs/R39-CIVIC-LEDGER-PARITY.md) for the executed source civic-turn oracle, one-turn trade ledger, growth, evacuation and v40 save migration.

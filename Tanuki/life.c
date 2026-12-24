@@ -204,7 +204,7 @@ const LifeMemorial *life_remembered(const Game *g,uint32_t id){
     if(!id)return NULL;for(int i=0;i<g->life_memorial_count;i++)if(g->life_memorial[i].id==id)return &g->life_memorial[i];return NULL;
 }
 void life_reconcile_town(Game *g,int town){
-    Town *v=&g->towns[town];int n=life_citizen_count(g,town),target=v->destroyed?0:v->population;
+    Town *v=&g->towns[town];int n=life_citizen_count(g,town),target=v->destroyed&&!g->terrain->reference_grid?0:v->population;
     if(n>target){
         int excess=n-target;
         life_remove_people(g,town,excess,0);

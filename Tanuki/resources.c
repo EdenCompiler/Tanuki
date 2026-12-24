@@ -70,7 +70,9 @@ void resources_town_tick(Game *g,int t){
         int growth=season==SPRING?4:season==SUMMER?2:season==AUTUMN?2:1;
         forest->stock=(uint16_t)fminf(forest->capacity,forest->stock+growth);
     }
-    if(v->destroyed||!v->population||v->hunger>=CIVIC_FAMINE)return;
+    /* Source civic-growth-step credits the aggregate wood/stone itself.
+       Keep the physical patches available, but do not credit twice. */
+    if(g->terrain->reference_grid||v->destroyed||!v->population||v->hunger>=CIVIC_FAMINE)return;
     /* The original Lisp production rate is a maximum, not an infinite
        faucet. Physical resources and free warehouse space limit the yield. */
     if(forest->stock>=12)harvest(g,2*t,(int)fminf(forest->stock-3,fmaxf(1,v->population/4)));

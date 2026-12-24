@@ -91,6 +91,9 @@ void refugee_tick(Game *g){
         if(!j->stepped)advance_one(g,j,20);
         j->stepped=false;
     }
+    /* In reference worlds the civic ledger resettles one person per
+       origin per turn. Only old, already-departed groups above still travel. */
+    if(g->terrain->reference_grid)return;
     for(int from=0;from<TOWN_COUNT;from++){
         TownEconomy *e=&g->economy[from];
         if(!e->refugees)continue;

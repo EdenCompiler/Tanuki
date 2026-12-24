@@ -423,23 +423,85 @@ static void build_next(Game *g, int i) {
     community_record(g,CIVIC_REPAIR,i,msg);
 
 }
+/* R39 civic-growth-step runs AFTER all villages produce and dispatch.
+ * Its health check sees the actual post-export stores. The existing city,
+ * military, research and population modules are later independent phases. */
+static void reference_growth(Game *g,int i){
+    Town *v=&g->towns[i];TownResearch *r=&g->polity.research[i];
+    if(v->destroyed||v->population<2||v->hunger||v->food<3+2*economy_demand(v->population))return;
+    int pop=v->population,homes=count_buildings(g,i,HOME);
+    int wood=(int)r->wood+(pop/4>0?pop/4:1),stone=(int)r->stone+(pop/6>0?pop/6:1);
+    int desired=(int)fminf(economy_farm_capacity(i),fmaxf(1,(pop+6)/7));
+    int role=-1;
+    if(count_buildings(g,i,FARM)<desired)role=FARM;
+    else if(pop>=4*homes-2)role=HOME;
+    else if(pop>=10&&!count_buildings(g,i,SHOP))role=SHOP;
+    else if(pop>=16&&!count_buildings(g,i,WORKSHOP))role=WORKSHOP;
+    else if(pop>=20&&!count_buildings(g,i,STOREHOUSE))role=STOREHOUSE;
+    else if(pop>=12&&!g->civic_stalls[i])role=-2; /* distinct market stall */
+    else if(pop>=18&&!count_buildings(g,i,HALL))role=HALL;
+    /* Later workbench/garden/gate/lantern stages remain separate. */
+    int best=-1;float dmin=1e20f;
+    if(role==-2&&wood>=5&&stone>=3&&v->tools){
+        g->civic_stalls[i]=1;wood-=5;stone-=3;v->tools--;
+        community_record(g,CIVIC_REPAIR,i,"The village completed its first market stall.");
+    }else if(role>=0&&wood>=5&&stone>=3&&v->tools){
+        for(int k=0;k<g->building_count;k++){
+            const Building *b=&g->buildings[k];
+            if(b->town!=i||b->role!=role||b->built||b->hp<=0)continue;
+            if(g->city_projects[i].active&&g->city_projects[i].slot==k+1)continue;
+            float d=xzdist(b->pos,town_defs[i].pos);
+            if(d<dmin){dmin=d;best=k;}
+        }
+        if(best>=0){
+            g->buildings[best].built=true;wood-=5;stone-=3;v->tools--;
+            if(role==HOME)homes++;
+            char event[96];snprintf(event,sizeof event,"%s completed a civic blueprint.",town_defs[i].name);
+            community_record(g,CIVIC_REPAIR,i,event);
+        }
+    }
+    if(v->turns%2==0&&pop<4*homes&&pop<96){
+        v->population++;v->food-=2;
+        if(v->turns%6==0&&g->civic_birth_due[i]<96)g->civic_birth_due[i]++;
+    }
+    r->wood=(uint8_t)(wood>250?250:wood);r->stone=(uint8_t)(stone>250?250:stone);
+}
+void game_civic_reference_turn(Game *g){
+    economy_begin(g);
+    community_deliver_cargo(g);
+    economy_reference_deliver(g);
+    for(int i=0;i<TOWN_COUNT;i++){
+        Town *v=&g->towns[i];
+        bool lost=false;
+        for(int k=0;k<g->building_count;k++){
+            const Building *b=&g->buildings[k];
+            if(b->town==i&&b->role==HALL&&b->built&&b->hp<=0){lost=true;break;}
+        }
+        if(lost&&!v->destroyed){
+            /* The source marks a destroyed hall closed immediately, then
+               evacuates at the civic rate rather than deleting everyone. */
+            v->destroyed=true;v->food=v->tools=0;
+            community_record(g,CIVIC_CONFLICT,i,"The civic hall fell; families are evacuating.");
+        }
+        if(!v->destroyed&&v->population>0)v->turns++;
+        economy_produce(g,i,count_buildings(g,i,FARM),count_buildings(g,i,WORKSHOP),count_buildings(g,i,HOME));
+        v->wealth=(int)fminf(200,v->wealth+v->population/3);
+        if(v->suspicion>0)v->suspicion--;
+    }
+    economy_dispatch(g);
+    for(int i=0;i<TOWN_COUNT;i++)reference_growth(g,i);
+    economy_reference_resettle(g);
+}
 void game_economy(Game *g) {
+    bool source=g->terrain->reference_grid;
+    if(source)game_civic_reference_turn(g);
+    else{
     economy_begin(g);
     community_deliver_cargo(g);
     for(int i=0;i<TOWN_COUNT;i++){
         Town *v=&g->towns[i];v->turns++;
         if(v->destroyed)continue;
-        /* A planned council hall is not a destroyed council hall. Newly
-           founded R39 villages remain alive before construction. */
-        bool hall_lost=!count_buildings(g,i,HALL);
-        if(hall_lost&&g->terrain->reference_grid){
-            hall_lost=false;
-            for(int k=0;k<g->building_count;k++){
-                const Building *b=&g->buildings[k];
-                if(b->town==i&&b->role==HALL&&b->built&&b->hp<=0){hall_lost=true;break;}
-            }
-        }
-        if(hall_lost){
+        if(!count_buildings(g,i,HALL)){
             economy_ruin(g,i);
             char msg[96];snprintf(msg,sizeof msg,"%s lost its civic hall and disbanded.",town_defs[i].name);
             community_record(g,CIVIC_CONFLICT,i,msg);continue;
@@ -455,6 +517,7 @@ void game_economy(Game *g) {
         if (v->food > capacity)
             v->food = capacity;
     }
+    }
     economy_refugees(g);
     civic_roads_tick(g);
     city_growth_tick(g);
@@ -463,7 +526,7 @@ void game_economy(Game *g) {
     city_households(g);
     chronicle_tick(g);
     land_use_sync(g);
-    economy_dispatch(g);
+    if(!source)economy_dispatch(g);
     market_dispatch(g);
 }
 bool field_contains(const Field *f, Vec3 p) {
@@ -1275,7 +1338,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 40 };
+enum { C_SAVE_VERSION = 41 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1300,6 +1363,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 40 && h.size == offsetof(Game,civic_pending)) ||
                (h.version == 39 && h.size == offsetof(Game,cold_people)) ||
                (h.version == 38 && h.size == offsetof(Game,life_journey)) ||
                (h.version == 37 && h.size == offsetof(Game,civic_established)) ||
@@ -1353,6 +1417,8 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
             return false;
     }
     if(h.version<39)for(int i=0;i<tmp.creature_count;i++)tmp.creatures[i].name_key=0;
+    for(int i=0;i<TRADE_ROUTE_COUNT;i++)if(tmp.civic_pending[i]>trade_routes[i].quota+3)return false;
+    for(int i=0;i<TOWN_COUNT;i++)if(tmp.civic_stalls[i]>1)return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
     for(int i=0;i<tmp.cold_count;i++){const ColdCitizen *p=&tmp.cold_people[i];if(!p->life.live)continue;
         if(p->town>=TOWN_COUNT||(p->species>AMPERSAND&&p->species!=FROG)||p->role>=96||p->life.stage>LIFE_ELDER||!p->life.id||
