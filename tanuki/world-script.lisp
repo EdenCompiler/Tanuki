@@ -307,110 +307,20 @@
       (mapc #'walk (token-nodes tokens)))
     (nreverse errors)))
 
-;; Playable patterns are actual source, never a canned animation or a bypass.
-;; Early lessons use the same source as the five earned slots. More advanced
-;; examples deliberately use variables, branching, immutable patches, and code
-;; as data rather than merely assigning a new skin to the old attacks.
-(defparameter +world-script-patterns+
-  '(("First Sentence" "Read a lantern and restore only a dark flame."
-      (:let :x :nearest-lantern (:when (:= (:read :x :radiance) 0) (:rewrite :x :radiance 1))))
-    ("Inspect Self" "Read the fields the world actually exposes, without spending ink." (:inspect :self))
-    ("Moon Vector" "One low-cost aimed impulse; no guaranteed hit."
-      (:rewrite :self :impulse 1))
-    ("Green Covenant" "Iterate over sprouts and restore the missing life."
-      (:each :x :all-sprouts (:when (:= (:read :x :growth) 0) (:rewrite :x :growth 1))))
-    ("Measured Mend" "Read your hearts and draft an exact two-heart revision."
-      (:let :n (:read :self :vigor) (:commit (:draft :self :vigor (:min (:read :self :heart-limit) (:+ :n 2))))))
-    ("Read the Margin" "Emit a bolt only when the opponent is not shielded."
-      (:let :x :nearest-foe (:when (:= (:read :x :guard-state) 0) (:rewrite :self :impulse 1))))
-    ("Guarded Revision" "If a foe is shielded, pierce only two hearts at the expensive direct-write rate."
-      (:let :x :nearest-foe (:when (:= (:read :x :guard-state) 1) (:commit (:draft :x :vigor (:max 0 (:- (:read :x :vigor) 2)))))))
-    ("Steam Clause" "Read the water state; either ignite wet ink or prepare it for a later reaction."
-      (:let :x :nearest-foe (:if (:= (:read :x :wetness) 1) (:rewrite :x :heat 1) (:rewrite :x :wetness 1))))
-    ("Frost Interpreter" "Branch on wet or frozen ink. Pay only for the selected action."
-      (:let :x :nearest-foe (:cond ((:= (:read :x :frost-state) 1) (:rewrite :x :fracture 1))
-                                  ((:= (:read :x :wetness) 1) (:rewrite :x :frost-state 1))
-                                  (:else (:rewrite :x :wetness 1)))))
-    ("Witness Counter" "Inspect the four historical pigments without rewriting history."
-      (:say (:read :self :pigments)))
-    ("Lighter Gravity" "Change gravity relative to current state, no READ or DRAFT needed." (:adjust :self :gravity -30))
-    ("Featherfall" "Reduce gravity for higher jumps. Rank 2, 2 ink."
-      (:rewrite :self :gravity 65))
-    ("Stone Stance" "Increased inertia resists knockback. Rank 3, 3 ink."
-      (:rewrite :self :mass 160))
-    ("Ice Skates" "Reduced traction coasts past a stopped input. Rank 3, 2 ink."
-      (:rewrite :self :friction 30))
-    ("Kinetic Step" "Channeled momentum along the brush's aim. Rank 4, 3 ink."
-      (:rewrite :self :momentum 8))
-    ("Pushback" "Rewrite an ordinary enemy's outward momentum. Rank 4, 3 ink."
-      (:rewrite :nearest-foe :momentum 8))
-    ("Draw Near" "Pull an ordinary enemy toward you. Rank 4, 3 ink."
-      (:rewrite :nearest-foe :momentum -8))
-    ("Read the Sky" "Inspect local atmospheric conditions and available vortex energy. Rank 4."
-      (:seq (:say (:read :air :pressure)) (:say (:read :air :humidity)) (:say (:read :air :wind-shear)) (:say (:read :air :vorticity))))
-    ("Borrowed Storm" "Use surrounding moisture, lower pressure and shear. 2-3 ink if the local air cooperates."
-      (:if (:or (:= (:read :air :vortex-active) 1) (:< (:+ (:read :air :ambient-humidity) 20) 55))
-           (:say (:read :air :vorticity))
-           (:seq (:when (:< (:read :air :humidity) 55) (:rewrite :air :humidity (:min 95 (:+ (:read :air :ambient-humidity) 20))))
-                 (:rewrite :air :pressure (:- (:read :air :ambient-pressure) 20))
-                 (:when (:= (:read :air :vortex-active) 0) (:rewrite :air :wind-shear (:min 20 (:+ (:read :air :ambient-shear) 8)))))))
-    ("Arcane Vortex" "Create a stronger storm directly without weather conditions. Rank 5, 6 ink."
-      (:conjure-vortex :air))
-    ("Water Patch" "Place a water dose in nearby ground. Rank 2, 2 ink." (:lay :water))
-    ("Cold Patch" "Freeze an existing water patch. Rank 4, 2 ink." (:lay :cold))
-    ("Fire Patch" "Place a flame dose on nearby ground. Rank 2, 2 ink." (:lay :fire))
-    ("Fire Dart" "Aim a 2-ink fire dose at a foe, object or moving air. Rank 2." (:throw :fire))
-    ("Water Dart" "Quench fire or soak matter and wind. Rank 2, 2 ink." (:throw :water))
-    ("Cold Dart" "Freeze wet matter; icy surfaces slide. Rank 4, 2 ink." (:throw :cold))
-    ("Charge Dart" "Conduct through wet matter and wind. Rank 4, 3 ink." (:throw :charge))
-    ("Lift Matter" "Borrow momentum to lift a nearby loose object. Rank 3, 2 ink."
-      (:rewrite :nearest-object :lift 6))
-    ("Rolling Stone" "Reuse local matter; launch an existing object. Rank 4, 2 ink."
-      (:rewrite :nearest-object :momentum 8))
-    ("Arcane Boulder" "Create and launch a heavier-hitting temporary boulder. Rank 5, 6 ink."
-      (:conjure-boulder :self))
-    ("Borrowed Attraction" "Shape local air to gather objects and enemies. Rank 2+, available wind limits strength." (:borrow-field :attract :disc 3 3 2 2))
-    ("Spiral Flame" "Borrow an orbit field and throw fire into it. The finite dose travels with the field. Rank 4." (:seq (:borrow-field :orbit :disc 3 3 3 4) (:throw :fire)))
-    ("Rising Debris" "Lift loose bodies using a natural updraft, then gravity takes over." (:borrow-field :updraft :disc 4 3 3 3))
-    ("Ink Ray" "Manifest a directional beam from costly pure ink." (:manifest-field :jet :beam 4 4 6 3))
-    ("Ink Repulsion" "Manifest a powerful outward ring without weather prerequisites." (:manifest-field :repel :ring 0 4 5 3))))
-(defparameter +weave-lessons+
-  '(("Wind Needle" "One-ink natural moving pulse. Aim; no guaranteed hit. Rank 1." (:send-field :natural :jet :disc 1 1 1 8))
-    ("Breathing Room" "A short repulsion field. Rank 1, 1 ink." (:borrow-field :repel :disc 0 2 1 1))
-    ("Guided Current" "Create a field, then send it along your aim. Rank 2+." (:let :f (:borrow-field :jet :disc 2 2 2 2) (:launch-field :f 8 0)))
-    ("Spinning Ember" "Weave wind, feed it fire with a thrown dose. Rank 3+." (:seq (:borrow-field :orbit :disc 3 3 3 3) (:throw :fire)))
-    ("Inkwell Ray" "Pure ink moving beam; strength is limited by rank and budget." (:send-field :pure-ink :jet :beam 3 3 2 12))
-    ("Rose of Repulsion" "An expanding field of ink, expensive but potent." (:manifest-field :repel :ring 0 4 5 3))
-    ("Attraction and Release" "Hold an attraction field's handle, then release it early." (:let :f (:borrow-field :attract :disc 3 3 2 3) (:release-field :f)))))
+;; Public examples deliberately teach one operation at a time. Advanced
+;; combinations remain available to author, but are not prewritten archive pages.
 (defparameter +small-school-patterns+
-  '(("Light clause" "Scribe: write a lantern's existing radiance." (:rewrite :nearest-lantern :radiance 1))
-    ("Living spring" "Scribe: restore a sleeping sprout." (:rewrite :nearest-sprout :growth 1))
-    ("Moonbolt" "Scribe: change your own impulse." (:rewrite :self :impulse 1))
-    ("Measure" "Scribe: inspect which properties a subject exposes." (:inspect :nearest-object))
-    ("Observe ink" "Scribe: read a field without paying ink." (:say (:read :self :ink-level)))
-    ("Weightless leap" "Scribe: reduce your own gravity." (:rewrite :self :gravity 65))
-    ("Lift a stone" "Scribe: borrow momentum from loose matter." (:rewrite :nearest-object :lift 3))
-    ("Hearth" "Scribe: restore your vigor." (:rewrite :self :mending 1))
-    ("Wind Needle" "Margin: aim a thin moving natural volume." (:warp 1 1 2 :thread :wind :flow :jet 1 :hold 1 :slide 8 :bind))
-    ("Breathing Room" "Margin: stationary outward volume." (:warp 0 2 2 :flow :repel 1 :bind))
-    ("Rising Debris" "Margin: height-limited updraft." (:warp 2 2 3 :flow :updraft 2 :hold 2 :bind))
-    ("Spinning Threads" "Margin: a rotating region that can be dyed." (:warp 2 2 3 :flow :orbit 2 :hold 2 :bind))
-    ("Ink Beam" "Margin: pure ink moving directional volume." (:warp 2 3 3 :thread :ink :form :beam :flow :jet 3 :hold 2 :slide 12 :bind))
-    ("Dye Flame" "Margin: add a paid fire dose to an existing field." (:dye :ink :fire))
-    ("Release" "Margin: end the nearest field." (:cut))))
+  '(("Light clause" "Mandala | Set a nearby lantern's radiance to one." (:rewrite :nearest-lantern :radiance 1))
+    ("Moonbolt" "Mandala | Apply one impulse to your own aim." (:rewrite :self :impulse 1))
+    ("Measure" "Mandala | Inspect yourself; no ink is spent." (:inspect :self))
+    ("Living spring" "Mandala | Restore one dormant sprout. Rank 2." (:rewrite :nearest-sprout :growth 1))
+    ("Wind Needle" "Loom | Aim a small moving wind volume." (:warp 1 1 2 :flow :jet 1 :slide 8 :bind))
+    ("Breathing Room" "Loom | Push nearby matter away." (:warp 0 2 2 :flow :repel 1 :bind))
+    ("Rising Debris" "Loom | Lift loose matter in a small updraft." (:warp 1 1 2 :flow :updraft 1 :bind))
+    ("Spinning Threads" "Loom | Rotate wind around a fixed center." (:warp 1 1 2 :flow :orbit 1 :bind))))
 (defun script-patterns (w)
-  (if *chapter-release*
-      (append +small-school-patterns+
-              (loop for (name doc form) in +world-script-patterns+
-                    unless (or (find name +small-school-patterns+ :key #'first :test #'string=)
-                               (scribe-surface-error form))
-                      collect (list name doc form))
-              '(("Water Patch" "Margin: dye a volume from available water." (:dye :wind :water))
-                ("Ink Flame" "Margin: supply fire using ink rather than local matter." (:warp 1 1 2 :flow :orbit 1 :hold 2 :bind :dye :ink :fire))
-                ("Guided Current" "Margin: launch a stationary woven volume." (:cast-off 8 0))
-                ("Turn Thread" "Margin: turn the nearest active field." (:turn 90))))
-      (if (magic-balanced-p w) (append +weave-lessons+ +world-script-patterns+)
-          (append +spell-patterns+ +weave-lessons+))))
+  (declare (ignore w))
+  +small-school-patterns+)
 (defun script-page-name (tokens)
   (let ((form (nth-value 0 (if (fboundp 'compile-spell-source) (compile-spell-source tokens) (parse-tokens tokens)))))
     (when (and (consp form) (eq (first form) :weave-grid))

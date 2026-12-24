@@ -1,4 +1,74 @@
-# Android build: R42
+# Android build: R49
+
+R49 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
+SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity
+preview (`org.leaf.tanuki.r49preview`, version 49/4.9-mobile-alpha) has a
+separate development signature from R48. No Java/DEX application.
+The new regional narrative quests and evidence sites are live state and
+geometry; the verified R48 static valley cache remains unchanged.
+
+Reproduce the incremental mobile build using the verified R48 APK and the
+cross-toolchain setup described below:
+
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R48-Android-ARM64-Preview.apk --reuse-launcher
+    export HOME="$PWD/dist/android/runtime-home"
+    export LEAF_R49_CHANGED="tanuki/campaign.lisp tanuki/game.lisp tanuki/progression-adventure.lisp tanuki/view.lisp"
+    ecl -norc -shell mobile/recompile-r49-modules.lisp
+    # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    ecl -norc -shell mobile/compile-native-hot.lisp
+    ecl -norc -shell mobile/compile-native-runtime.lisp
+    # Reuse the static valley only after verifying the hash and unchanged static inputs.
+    sha256sum dist/android/precompiled/valley.bin
+    # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
+    printf 'R49 verified unchanged R48 static valley\n' > dist/android/valley-r49.ok
+    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
+    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R49-preview.xml sbcl --script build-android.lisp
+    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
+
+Both game AOT libraries are rebuilt from R49 source. The changed Android
+streaming policy is included as source in the compiled bundle and in the
+native scene group. Physical phone performance remains unverified.
+
+## Historical R48 release notes
+
+
+R48 is an ARM64 NativeActivity preview (`org.leaf.tanuki.r48preview`, version
+48/4.8-mobile-alpha), with its private development signature, separate from R47.
+It uses ECL 26.5.5, GLES 3, API 26 minimum and target 34, SDK platform 35 and
+NDK r27c. No Java/DEX application. The R47 static valley cache is unchanged:
+all regional restoration rites, habitats, resources, and recovered gates are
+computed from live campaign state.
+
+For a verified incremental build from the signed R47 APK, use the existing
+cross-toolchain environment described below and the R48 release scripts:
+
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R47-Android-ARM64-Preview.apk --reuse-launcher
+    export HOME="$PWD/dist/android/runtime-home"
+    export LEAF_R48_CHANGED="leaf/mat4.lisp tanuki/campaign.lisp tanuki/ecosystem.lisp tanuki/game.lisp tanuki/gear.lisp tanuki/opening-layout.lisp tanuki/progression-adventure.lisp tanuki/ruins.lisp tanuki/view.lisp tanuki/world-generator.lisp tanuki/world.lisp"
+    ecl -norc -shell mobile/recompile-r48-modules.lisp
+    # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    ecl -norc -shell mobile/compile-native-hot.lisp
+    ecl -norc -shell mobile/compile-native-runtime.lisp
+    # Reuse the verified static valley only after checking its hash and no static-input changes.
+    sha256sum dist/android/precompiled/valley.bin
+    # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
+    printf 'R48 verified unchanged R47 static valley\n' > dist/android/valley-r48.ok
+    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
+    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R48-preview.xml sbcl --script build-android.lisp
+    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
+
+Do not carry over game AOT libraries from R47. Both are compiled from R48
+source. `leaf/mat4.lisp` is deliberately refreshed with the game modules so the
+portable path includes the current transform helpers, even if native
+acceleration must be disabled after a device interruption. Physical phone
+performance and audio playback still require on-device verification.
+
+## Historical R42 setup and compiler requirements
+
 
 NativeActivity ARM64 application using Common Lisp ECL 26.5.5, portable Lisp
 FASC and ARM64 ECL ahead-of-time modules. OpenGL ES 3, minimum API 26,

@@ -173,7 +173,7 @@ handles the public reputation penalty independently."
 
 (defun social-row-y (g index)
   (+ (if (eq (getf (game-scene g) :social-stage) :stance) 500 470) (* 36 index)))
-(defun social-menu-p (g) (member (getf (game-scene g) :social-stage) '(:hub :stance :personal :speech-choice :campaign :crime)))
+(defun social-menu-p (g) (member (getf (game-scene g) :social-stage) '(:hub :stance :personal :speech-choice :campaign :crime :cho :cho-choice)))
 (defun social-resident-options (g)
   "Rows: (action label detail enabled). Index zero is always the safe exit."
   (let* ((scene (game-scene g)) (nid (getf scene :npc)) (w (game-world g))
@@ -197,6 +197,7 @@ handles the public reputation penalty independently."
   (let* ((scene (game-scene g)) (nid (getf scene :npc)) (stage (getf scene :social-stage))
          (campaign (campaign-speech-rows g)))
     (case stage
+      ((:cho :cho-choice) (cho-options g))
       (:crime (crime-row-options g))
       (:personal (speech-topic-rows g))
       (:speech-choice (speech-choice-rows g))
@@ -254,6 +255,8 @@ handles the public reputation penalty independently."
   (let* ((row (nth index (social-options g))) (action (first row))
          (w (game-world g)) (nid (getf (game-scene g) :npc)))
     (when (and row (fourth row))
+      (when (member (getf (game-scene g) :social-stage) '(:cho :cho-choice))
+        (return-from social-select (cho-select g action)))
       (when (and (eq (getf (game-scene g) :social-stage) :crime) (not (eq action :leave)))
         (return-from social-select (crime-select g action)))
       (case action
@@ -282,6 +285,7 @@ handles the public reputation penalty independently."
           ((not (dialogue-complete-p g)) (dialogue-reveal g))
           ((< (1+ line) (length (getf scene :lines)))
            (dialogue-start (game-with g :scene (list* :line (1+ line) (remove-key scene :line)))))
+          ((getf scene :cho-after) (cho-opening-menu g (getf scene :cho-after)))
           ((member stage '(:crime-opening :crime-response)) (crime-advance g))
           ((eq stage :speech-disclosure) (speech-menu g :speech-choice (getf scene :speech-topic)))
           ((eq stage :response) (if (getf scene :return-stage) (speech-menu g (getf scene :return-stage)) (social-hub g)))

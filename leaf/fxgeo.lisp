@@ -563,6 +563,7 @@ Its geometry uses exactly the crown's height/radius functions."
    (list (fx-ring-mesh :fx-ring :inner 0.84f0) (fx-ring-mesh :fx-ring-thin :inner 0.94f0) (fx-ring-mesh :fx-ring-wide :inner 0.55f0)
          (fx-ring-mesh :fx-arc :inner 0.8f0 :theta-length +pi+ :segments 32)
          (fx-circle-mesh :fx-disc) (fx-lane-mesh :fx-lane)
+         (fx-lane-mesh :fx-calligraphy-stroke :across 2 :along 4 :fade .20f0)
          (fx-crescent-mesh :fx-crescent) (fx-crescent-mesh :fx-crescent-wide :theta-length (* 1.4f0 +pi+) :width 0.7f0 :horn 0.2f0)
          (fx-sphere-mesh :fx-orb) (fx-sphere-mesh :fx-dome :theta-length +half-pi+ :height-segments 12 :fade-bottom 0.4f0)
          (fx-cylinder-mesh :fx-shaft :radius-top 0.5f0 :fade-bottom 0.15f0 :fade-top 0.5f0)
@@ -584,8 +585,12 @@ Its geometry uses exactly the crown's height/radius functions."
          collect (fx-sector-mesh (intern (format nil "FX-SECTOR-~D" i) :keyword) half))))
 
 (defun fx-mesh-catalogue ()
-  "PURE: a pmap from keyword to every effect mesh (see FX-MESHES). The game merges it into the standard catalogue."
-  (pmap-from-alist (mapcar (lambda (m) (cons (mesh-data-key m) m)) (with-baked-mesh-group :fx-meshes (fx-meshes)))))
+  "PURE: map effect mesh keys. Older mobile caches remain usable; append
+   newly introduced brush geometry if the baked R46 group lacks it."
+  (let ((group (with-baked-mesh-group :fx-meshes (fx-meshes))))
+    (unless (find :fx-calligraphy-stroke group :key #'mesh-data-key)
+      (setf group (cons (fx-lane-mesh :fx-calligraphy-stroke :across 2 :along 4 :fade .20f0) group)))
+    (pmap-from-alist (mapcar (lambda (m) (cons (mesh-data-key m) m)) group))))
 
 (defun fx-mesh-keys ()
   "PURE: the keys of the effect meshes, in the order they are made."

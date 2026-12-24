@@ -203,7 +203,7 @@ first screen opened is the menu's BASE (:title or :pause): ESC from there resume
                        (x (+ (v3-x p) (* d (sin yaw)))) (z (+ (v3-z p) (* d (cos yaw)))))
                   (camera-with camera :target (v3 x (+ (terrain-height (game-terrain g) x z) (* .5 (getf spec :height))) z))))
                ((or (trial-p g) (dueling-p g)) (arena-view-camera camera))
-               (t (or (room-camera g camera) (cave-interior-camera g camera) (building-camera-clear g (ruin-camera g camera)))))))))
+               (t (or (room-camera g camera) (cave-interior-camera g camera) (cho-reveal-camera g (building-camera-clear g (ruin-camera g camera))))))))))
 
 ;;; --- The palette ---------------------------------------------------------------------------------------------------
 
@@ -360,8 +360,9 @@ turned, so the pause costs nothing but a beat of weight."
                         (values (list (list (npc-name npc) "...")) '() nil))))))
       (let* ((nid (npc-id npc))
              (lesson (progression-teacher-lesson (game-world g) nid))
-             (lines (append lines (progression-teacher-lines lesson)))
-             (effects (if lesson (append effects (list (list :flag (list :research-knowledge lesson) t))) effects))
+             (chapter (multiple-value-list (regional-chapter-dialogue (game-world g) nid)))
+             (lines (append lines (first chapter) (regional-recovery-npc-lines (game-world g) nid) (progression-teacher-lines lesson)))
+             (effects (append effects (second chapter) (when lesson (list (list :flag (list :research-knowledge lesson) t)))))
              (p (game-player g))
              (d (v3- (entity-pos entity) (player-pos p)))
              (g (game-with g :mode :talk :menu 0
@@ -515,6 +516,7 @@ turned, so the pause costs nothing but a beat of weight."
 (defun cho-hint (g)
   "Cho the moth helps. Beside a shrine that is still waiting, each ask climbs a rung of its ladder (see primer.lisp); anywhere
 else she reads the next objective aloud."
+  (when (and (cho-opening-p g) (not (dungeon-active-p (game-world g)))) (return-from cho-hint (cho-open g)))
   (when (dungeon-active-p (game-world g))
     (return-from cho-hint (game-say g (format nil "Cho: ~A" (quest-text (dungeon-objective g))) 7f0)))
   (when (and (not (side-trip-p g)) (campaign-p (game-world g)))
@@ -1124,7 +1126,10 @@ search box holds a name, and the whole page becomes that word with no parameters
   "One beat of one cast. PURE: (values cast' world')."
   (let* ((vm (vm-step (cast-vm cast) (make-spell-ctx :registry registry :world world :discipline (and (eq (cast-kind cast) :you) (or (cast-discipline cast) (mastery-discipline world))) :caster-pos (cast-pos cast) :caster-yaw (cast-yaw cast) :permit (cast-permit cast)
                                           :range 14.0)))
-         (world (apply-effects registry world (vm-last-effects vm))))
+         (world (apply-effects registry world (vm-last-effects vm)))
+         (world (if (and (eq (cast-kind cast) :you) (null (vm-effects (cast-vm cast)))
+                         (vm-last-effects vm) (not (member (vm-status vm) '(:blot :exhausted))))
+                    (calligraphy-release-world world cast) world)))
     (if (and (eq (cast-kind cast) :echo) (eq (vm-status vm) :blot))
         (values (cast-with cast :vm (vm-with vm :status :done :blot nil))
                 (world-note world (format nil "The echo faltered: ~A" (blot-message (vm-blot vm)))))

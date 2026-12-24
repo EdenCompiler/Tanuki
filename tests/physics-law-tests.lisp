@@ -137,7 +137,11 @@
       (check (> (shove slippery) (shove base))))))
 
 (defun air-borrowed-pattern ()
-  (third (find "Borrowed Storm" tanuki::+world-script-patterns+ :test #'string= :key #'first)))
+  '(:if (:or (:= (:read :air :vortex-active) 1) (:< (:+ (:read :air :ambient-humidity) 20) 55))
+        (:say (:read :air :vorticity))
+        (:seq (:when (:< (:read :air :humidity) 55) (:rewrite :air :humidity (:min 95 (:+ (:read :air :ambient-humidity) 20))))
+              (:rewrite :air :pressure (:- (:read :air :ambient-pressure) 20))
+              (:when (:= (:read :air :vortex-active) 0) (:rewrite :air :wind-shear (:min 20 (:+ (:read :air :ambient-shear) 8)))))))
 
 (deftest kinetic-air-fields-use-local-climate-and-reset
   (let* ((w (kinetic-world 4)) (p (v3 0 0 8))

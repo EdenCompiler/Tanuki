@@ -14,6 +14,7 @@
 ;; relational consequence, not arbitrary quest effects. Each pair is EN/PT-BR.
 (defparameter +speech-characters+
   (list
+   (list :cho "Ink-moth" "Curious, thoughtful" :dutiful)
    (list :bunbuku "Teapot elder" "Dry, protective" :dutiful
      (list :duty (speech-pair "Why keep helping strangers?" "Por que ajudar estranhos?")
        (speech-pair "I have seen young wanderers mistake courage for having nowhere to go. Tea first. Decisions afterwards." "Já vi jovens viajantes confundirem coragem com não ter para onde ir. Primeiro o chá. Depois as decisões.")

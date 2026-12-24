@@ -65,7 +65,8 @@
       (:inscribe (list (make-menu-row :label "Name this page" :value "" :hint "Type your spell name and press Enter to save it.")))
       (:patterns
        (loop for (name description form) in (script-patterns w)
-             collect (make-menu-row :label name :value (if (grimoire-page-error g (pattern-page-tokens form)) "Locked" "Pattern") :hint description)))
+             collect (make-menu-row :label name :value (format nil "~A~A" (if (loom-source-p form) "Loom" "Mandala")
+                                                   (if (grimoire-page-error g (pattern-page-tokens form)) " | Locked" "")) :hint description)))
       (:skill-tree (skill-tree-rows g))
       (:character (progression-rows g))
       (:disciplines
@@ -302,7 +303,7 @@
      (book-spread 94 48 1092 626 :grimoire)
      (grimoire-sigil nil 135 86 20)
      (list (ui-text 170 65 2.75 "MOONWRIGHT'S GRIMOIRE" +brush-ink+)
-           (ui-text 170 99 1.35 "Craft, test and keep your own glyph sentences." +brush-ink+)
+           (ui-text 170 99 1.35 (if (eq screen :patterns) "Four simple Mandala and four simple Loom examples." "Craft, test and keep your own glyph sentences.") +brush-ink+)
            (ui-text 830 70 1.55 (main-discipline-name (main-discipline w)) (v4 .55 .30 .18 1))
            (ui-text 830 96 1.4 (format nil "~A | ~D/~D pages" (mastery-name (mastery-discipline w)) (length (grimoire w)) +grimoire-limit+) +brush-ink+))
      (grimoire-tab-items g)
@@ -350,6 +351,8 @@
                                        (text-block 690 374 1.35 (subseq (wrap-text (clip-text (or (getf report :message) "Preview complete. The real world is unchanged.") 95) 48) 0 (min 2 (length (wrap-text (clip-text (or (getf report :message) "Preview complete. The real world is unchanged.") 95) 48)))) +brush-ink+ :line-height 16))
                                (when (or (eq screen :patterns) (null tokens))
                                  (text-block 690 350 1.45 (subseq (wrap-text (menu-row-hint row) 47) 0 (min 3 (length (wrap-text (menu-row-hint row) 47)))) +brush-ink+ :line-height 17)))
+                           (when (and (eq screen :patterns) (grimoire-page-error g tokens))
+                             (text-block 690 388 1.1 (wrap-text (clip-text (grimoire-page-error g tokens) 67) 54) (v4 .57 .12 .13 1) :line-height 11))
                            (when (and (eq screen :grimoire) (grimoire-current-entry g))
                              (loop for i from 1 to 5 for x from 691 by 88
                                    append (grimoire-book-button x 455 80 35 (format nil "F~D" i) "Bind" nil)))

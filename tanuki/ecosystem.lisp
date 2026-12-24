@@ -29,7 +29,11 @@
   ;; the original entity-id ordering and still applies the sapience filter.
   (remove-if-not #'eco-wild-p
     (world-of-kinds w (mapcar #'first +eco-species+))))
-(defun eco-habitats (w) (world-flag w :eco-habitats))
+(defun eco-habitats (w)
+  (cond ((dungeon-active-p w) nil)
+        ((campaign-atlas-remote-p w)
+         (world-flag w (list :regional-recovery (campaign-atlas-region-id w) :habitat)))
+        (t (world-flag w :eco-habitats))))
 (defun eco-habitat (w id) (cdr (assoc id (eco-habitats w))))
 (defun eco-habitat-center (h) (v3 (getf h :x) 0 (getf h :z)))
 (defun eco-resource (w h key) (world-entity w (getf h key 0)))
@@ -255,7 +259,7 @@
 (defun eco-tick (w)
   "A saved 20-second ecology clock; no global RNG. Every animal has finite
    needs, a habitat, age, sex, and a real parent after birth."
-  (if (not (world-flag w :eco-initialized)) w
+  (if (not (or (world-flag w :eco-initialized) (eco-habitats w))) w
       (let ((w (eco-regrow w)))
         (dolist (e (eco-animals w)) (setf w (eco-condition-tick w e)))
         (dolist (e (eco-animals w) w) (setf w (eco-reproduction w e))))))

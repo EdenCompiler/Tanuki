@@ -2,7 +2,19 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R46 — Lantern restoration (campaign preview)
+## R49 — The surviving accounts
+
+Nine fully authored regional inquiries add two-person investigations, real evidence, eighteen meaningful choices, persistent outcomes and a new seven-witness Council gate for fresh campaigns. The closing story reflects the player's choices. [Read the extended campaign guide](docs/R49-THE-SURVIVING-ACCOUNTS.md).
+
+### R48 — The living pigments
+
+Restoration now reaches all ten campaign districts. Nine new authored refuges use real Light and Growth magic, spatial pigment recovery, finite springs and forage, wildlife, renewable materials, regional economy and recovered dungeon paths. [Read the regional restoration guide](docs/R48-WORLD-RESTORATION.md).
+
+### R47 — A living storybook (opening-region preview)
+
+Lantern Court recovery changes wildlife, resources, Ume and the woodland route; Cho has personal conversations and scouting. The nearby Margin Vault has a unique alternate puzzle route. The grimoire supplies exactly four simple examples per school. See [R47 opening polish](docs/R47-OPENING-STORYBOOK.md).
+
+### R46 — Lantern restoration
 
 Every lit lantern now restores its surroundings, and finishing an authored group restores one broad connected patch without bypassing shrine requirements. Older saves are repaired. See [R46 lantern restoration](docs/R46-LANTERN-RESTORATION.md).
 

@@ -223,7 +223,7 @@
 
 (defun room-player-step (g player input cam-yaw time dt terrain colliders &rest options)
   (declare (ignore terrain))
-  (let* ((p (apply #'player-step player input cam-yaw time dt (room-support-terrain g) (room-player-colliders g colliders) options))
+  (let* ((p (apply #'player-step player input cam-yaw time dt (room-support-terrain g) (room-player-colliders g colliders) :contact-rig (not (serpent-p (game-world g))) options))
          (e (room-current g (player-pos p))))
     (if e
         (let* ((spec (room-entity-spec e)) (floor (room-active-floor (game-world g) e))

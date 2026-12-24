@@ -1,0 +1,7 @@
+GAIT slope 0.0 run NIL: contacts 478, deviations >1cm 0, max 0.00000 m, stance pairs 296, average slip 0.00000 m, height calls 6548, distance 34.722 m
+GAIT slope 0.2 run NIL: contacts 478, deviations >1cm 0, max 0.00602 m, stance pairs 296, average slip 0.00001 m, height calls 6548, distance 34.722 m
+GAIT slope 0.0 run T: contacts 351, deviations >1cm 0, max 0.00020 m, stance pairs 141, average slip 0.00000 m, height calls 7196, distance 57.043 m
+GAIT slope 0.2 run T: contacts 351, deviations >1cm 0, max 0.00744 m, stance pairs 141, average slip 0.00003 m, height calls 7196, distance 57.043 m
+TURN/JUMP/DODGE: turn T air T roll T, jump apex 1.461 m, 17 contact beats
+SERPENT: 90 player-step samples, 180 two-bone arm poses, no paw sampling.
+Rendered actual distance-driven poses at 1280x720.

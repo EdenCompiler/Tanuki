@@ -160,13 +160,15 @@ carried out yet is kept, stamped with TIME; anything older stays as it was until
 (defun roll-pace (progress)
   "A committed roll accelerates into the tumble, then brakes on its feet.
 The vulnerable recovery is slow enough to make repeated rolls a choice."
-  (* *roll-speed* (+ 0.15 (* 0.85 (- 1.0 (smoothstep 0.50 0.96 progress))))))
+  (* *roll-speed* (lerpf .84f0 1f0 (smoothstep 0f0 .10f0 progress))
+     (+ .15f0 (* .85f0 (- 1f0 (smoothstep .50f0 .96f0 progress))))))
 
-(defun %player-step (player input cam-yaw time dt terrain colliders &key (enabled t) (casting nil) (aim nil) (arena nil) (glide nil) (waterwalk nil) (windstep nil) (gravity-scale 1.0) (mass-scale 1.0) (friction-scale 1.0) (drift (v3 0 0 0)))
+(defun %player-step (player input cam-yaw time dt terrain colliders &key (enabled t) (casting nil) (aim nil) (arena nil) (glide nil) (waterwalk nil) (windstep nil) (gravity-scale 1.0) (mass-scale 1.0) (friction-scale 1.0) (drift (v3 0 0 0)) (contact-rig t))
   "PURE. TIME is the clock after this step. COLLIDERS is the packed circle array from PACK-CIRCLES.
 ENABLED: the keys may move and act. CASTING: the tanuki is rearing up at the mandala. AIM: a yaw to
 face when a claw swings. ARENA: (x z radius) the tanuki may not leave while a fight is on. GLIDE: the leaf has
 been learned, so holding JUMP in the air opens it. The map's edge is a wall of mountains the tanuki cannot cross."
+  (declare (ignore contact-rig))
   (multiple-value-bind (wx wz) (if enabled (move-wish input cam-yaw) (values 0.0 0.0))
     (let* ((player (if (action-done-p player time)
                        (player-with player :action :none :combo-until (if (eq (player-action player) :slash) (+ time 0.5) (player-combo-until player)))
@@ -186,8 +188,11 @@ been learned, so holding JUMP in the air opens it. The map's edge is a wall of m
            (target-z (if rolling (* pace (v3-z (player-roll-dir player))) (* wz top scale)))
            (rate (case action (:roll 38.0) (:hurt 8.0) (:slash 10.0)
                    (t (cond ((not (player-grounded player)) 7.0)
-                            ((< (+ (* wx wx) (* wz wz)) 0.01) 26.0)
-                            (t 19.0)))))
+                            ((< (+ (* wx wx) (* wz wz)) .01f0) 28f0)
+                            ;; Snappy reversal without an instant velocity flip;
+                            ;; ordinary acceleration keeps its existing pace.
+                            ((< (+ (* wx (v3-x vel)) (* wz (v3-z vel))) -0.25f0) 27f0)
+                            (t 21f0)))))
            (old-drift (player-kinetic-drift player))
            (rate (/ (* rate (if (player-grounded player) friction-scale 1.0)) mass-scale))
            (vx (+ (damp (- (v3-x vel) (v3-x old-drift)) target-x rate dt) (v3-x drift)))
@@ -254,13 +259,15 @@ been learned, so holding JUMP in the air opens it. The map's edge is a wall of m
                        :grounded-at (cond (jumping -10.0) (on-ground time) (t (player-grounded-at player)))
                        :idle-for (if (and enabled (not casting) on-ground (eq action :none) (not moving)) (+ (player-idle-for player) dt) 0.0)
                        :cast01 (damp (player-cast01 player) (if casting 1.0 0.0) 7.0 dt)
-                       :air01 (damp (player-air01 player) (if on-ground 0.0 1.0) 16.0 dt)
+                        :air01 (damp (player-air01 player) (if on-ground 0f0 1f0)
+                                    (cond (on-ground 22f0) ((> vy 1f0) 26f0) (t 19f0)) dt)
                        :glide01 (damp (player-glide01 player) (if (and sailing (not on-ground)) 1.0 0.0) 9.0 dt)))))))
 
 (defun player-step (player input cam-yaw time dt terrain colliders &rest options)
   "Physics first; then update immutable contact points from realized displacement."
   (let ((next (apply #'%player-step player input cam-yaw time dt terrain colliders options)))
-    (motion-update player next terrain time dt (getf options :waterwalk))))
+    (motion-update player next terrain time dt (getf options :waterwalk)
+                   (getf options :contact-rig t))))
 
 (defun player-hold (player input time dt)
   "PURE: hit-stop. The tanuki holds its breath for DT seconds: it neither moves nor slows down, and everything it is timing (the blow it is

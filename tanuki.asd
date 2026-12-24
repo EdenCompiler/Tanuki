@@ -119,6 +119,7 @@
    (:file "world-generator") ; canonical geography and lazy terrain/scenery chunks
    (:file "dungeons")
    (:file "progression-adventure")
+   (:file "cho-companion")
    (:file "step")         ; GAME-STEP, the one pure step function
    (:file "demo-polish") ; chapter objective clarity and contextual combat cues
    (:file "ui-skin")

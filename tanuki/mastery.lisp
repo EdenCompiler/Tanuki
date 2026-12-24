@@ -98,13 +98,6 @@ Trial previews and echoes use copies; aborted and exhausted casts grant nothing.
         g)))
 
 (defconstant +grimoire-limit+ 16)
-(defparameter +spell-patterns+
-  '(("Moonlance" "Mark a foe, then strike through its guard." (:seq (:mark :nearest-foe) (:strike :nearest-foe)))
-    ("Rainglass" "Drench, freeze and shatter the nearest foe." (:seq (:drench :nearest-foe) (:rime :nearest-foe) (:shatter :nearest-foe)))
-    ("Thunder Bath" "Soak a group, then conduct lightning through it." (:seq (:monsoon :nearest-foe) (:surge :nearest-foe)))
-    ("Hearth Ward" "Raise a ward, then restore hearts." (:seq (:ward :self) (:mend :self)))
-    ("Ember Veil" "Ignite, then release scalding steam." (:seq (:kindle :nearest-foe) (:drench :nearest-foe)))
-    ("Wind Compass" "Leap with Windstep, then reveal nearby secrets." (:seq (:windstep :self) (:seekpath :self)))))
 (defun grimoire (w) (world-flag w :grimoire '()))
 (defun grimoire-entry (w name) (find name (grimoire w) :key #'first :test #'string-equal))
 (defun grimoire-name-valid-p (name)
@@ -121,8 +114,8 @@ A name is unique case-insensitively; overwriting an existing name requires an ex
     (cond ((not (grimoire-name-valid-p name)) (values w "Name your spell (1-24 letters, numbers, spaces or hyphens)." nil))
           ((null tokens) (values w "The page is empty. Write a spell first." nil))
           ((> (length tokens) 256) (values w "The archive accepts at most 256 tokens per page." nil))
-          ((or (nth-value 1 (parse-tokens tokens)) (find :error diags :key #'diag-severity))
-           (values w "Fix the red checker errors in the mandala before inscribing." nil))
+          ((or (nth-value 1 (compile-spell-source tokens)) (find :error diags :key #'diag-severity))
+           (values w (let ((err (find :error diags :key #'diag-severity))) (if err (diag-message err) "Correct the compiler error before inscribing.")) nil))
           ((and old (not replace) (not (equal (second old) tokens))) (values w "That name is already used. Press Enter again to replace the page." nil))
           ((and (not old) (>= (length (grimoire w)) +grimoire-limit+)) (values w "All 16 archive pages are occupied." nil))
           (t (values (world-set-flag w :grimoire

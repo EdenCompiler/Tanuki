@@ -39,7 +39,8 @@
   (bob 0.0) (lunge 0.0) (pitch 0.0) (roll 0.0) (twist 0.0) (squash 1.0) (spin 0.0) (curl 0.0)
   (head-pitch 0.0) (head-yaw 0.0) (head-roll 0.0) (blink 0.0) (mouth 0.0)
   (ear-l 0.0) (ear-r 0.0) (ear-back 0.0)
-  (tail-pitch 0.3) (tail-wag 0.3) (tail-t 0.0) (tail-curl 0.0)
+  (tail-pitch 0.3) (tail-wag 0.3) (tail-t 0.0) (tail-curl 0.0) (tail-yaw-offset 0f0)
+  (ground-pitch 0f0) (ground-roll 0f0)
   (hip-fl 0.0) (hip-fr 0.0) (hip-bl 0.0) (hip-br 0.0)
   (knee-fl 0.0) (knee-fr 0.0) (knee-bl 0.0) (knee-br 0.0)
   (paw-in-l 0.0) (paw-in-r 0.0)
@@ -57,42 +58,59 @@
 (defun blip (time period width seed)
   "A short smooth 0..1..0 bump of WIDTH seconds once every PERIOD, offset by SEED. Blinks, ear flicks."
   (let ((phase (mod (+ time (* seed 1.7)) period)))
-    (if (< phase width) (sin (* +pi+ (/ phase width))) 0.0)))
+    (if (< phase width)
+        (let ((s (sin (* +pi+ (/ phase width))))) (* s s))
+        0f0)))
 
 
 ;;; --- On the ground and in the air ----------------------------------------------------------------------
 
-(defun locomotion-pose (&key (time 0.0) (stride 0.0) (speed 0.0) (air 0.0) (vy 0.0) (since-land 9.0) (rest 0.0))
-  "PURE. The everyday tanuki. SPEED is velocity / walk speed (0 still, 1 walking, ~1.6 running).
-STRIDE is distance walked, which drives the legs. AIR (0..1) is how airborne; VY its vertical speed.
-SINCE-LAND is seconds since the last landing. REST (0..1) is how settled into a sit."
-  (let* ((move (saturate speed)) (run (saturate (/ (- speed 1.0) 0.55)))
-         (ph (* stride (/ +tau+ 3.2))) (s1 (sin ph)) (c1 (cos ph))
-         (amp (* move (+ 0.50 (* 0.34 run))))
-         (lift (* move (+ 0.85 (* 0.4 run))))
-         (still (- 1.0 move))
-         (breath (sin (* time 2.1)))
-         (land (max 0.0 (- 1.0 (/ since-land 0.30))))
+(defun locomotion-pose (&key (time 0f0) (stride 0f0) (speed 0f0) (air 0f0) (vy 0f0)
+                              (since-land 9f0) (rest 0f0) cycle-phase)
+  "Distance-synchronized animal gait with body compression, asymmetric
+   listening ears, breathing and follow-through. The live contact rig shares
+   its actual phase; NPCs/gallery use the same distance-normalized fallback."
+  (let* ((move (smoothstep .03f0 1f0 speed))
+         (run (smoothstep .90f0 1.60f0 speed))
+         (ph (* +tau+ (or cycle-phase (/ stride (lerpf .70f0 1.04f0 run)))))
+         (s1 (sin ph)) (c1 (cos ph)) (beat (sin (* 2f0 ph)))
+         (amp (* move (lerpf .43f0 .78f0 run))) (lift (* move (lerpf .70f0 1.10f0 run)))
+         (still (- 1f0 move))
+         (breath (sin (* time 2.1f0)))
+         ;; Tiny investigatory nose lifts and independent ear flicks. The
+         ;; breath remains perceptible when standing rather than rigid idle.
+         (sniff (* still (blip time 7.1f0 1.15f0 1.1f0)))
+         (blink (max (blip time 3.7f0 .16f0 0f0)
+                     (* .76f0 (blip time 10.1f0 .12f0 2.9f0))))
+         (compress (if (< since-land .27f0)
+                       (* (- 1f0 (smoothstep .05f0 .27f0 since-land))
+                          (lerpf .42f0 1f0 (smoothstep 0f0 .055f0 since-land))) 0f0))
+         (rebound (window since-land .12f0 .20f0 .23f0 .40f0))
          (base (make-tpose
-                :bob (+ (* move (+ 0.03 (* 0.035 run)) (abs s1)) (* 0.008 breath) (* -0.09 land (cos (* land 2.0))))
-                :pitch (+ (* 0.02 move) (* 0.10 run) (* 0.035 move (sin (* 2.0 ph))))
-                :roll (* 0.05 move s1) :twist (* 0.07 move s1)
-                :squash (+ 1.0 (* 0.012 breath) (* -0.20 land))
-                :head-pitch (+ (* -0.10 run) (* 0.05 move (sin (+ 1.0 (* 2.0 ph)))) (* 0.04 still (sin (* time 0.9))))
-                :head-yaw (* 0.32 still (sin (* time 0.47)) (cos (* time 0.19)))
-                :head-roll (* 0.06 still (sin (* time 0.7)))
-                :blink (blip time 3.7 0.17 0.0)
-                :ear-l (* 0.5 (blip time 5.3 0.28 1.0) still) :ear-r (* 0.5 (blip time 7.1 0.28 2.0) still)
-                :ear-back (+ (* 0.55 run) (* 0.1 move))
-                :tail-pitch (+ (lerpf 0.45 0.12 move) (* -0.15 run)) :tail-wag (lerpf 0.38 0.24 move)
-                :tail-t (+ (* time 2.1) (* ph 0.5))
+                :bob (+ (* .008f0 breath) (* move (lerpf .016f0 .040f0 run) (abs beat))
+                        (* -.070f0 compress) (* .012f0 rebound))
+                :pitch (+ (* .025f0 move) (* .105f0 run) (* .026f0 move beat) (* .045f0 sniff))
+                :roll (* .045f0 move s1) :twist (* .055f0 move s1)
+                :squash (+ 1f0 (* .014f0 breath) (* -.16f0 compress) (* .035f0 rebound)
+                           (* -.055f0 move (abs beat)))
+                :head-pitch (+ (* -.11f0 run) (* -.035f0 move (sin (+ 1f0 (* 2f0 ph))))
+                                (* still .045f0 (sin (* time .9f0))) (* -.125f0 sniff))
+                :head-yaw (* .29f0 still (sin (* time .47f0)) (cos (* time .19f0)))
+                :head-roll (+ (* .072f0 still (sin (* time .7f0))) (* .10f0 sniff))
+                :blink blink :mouth (* .06f0 sniff)
+                :ear-l (+ (* .47f0 (blip time 5.3f0 .28f0 1f0) still) (* .12f0 move s1) (* -.17f0 sniff))
+                :ear-r (+ (* .47f0 (blip time 7.1f0 .26f0 2f0) still) (* -.12f0 move s1) (* -.10f0 sniff))
+                :ear-back (+ (* .55f0 run) (* .08f0 move) (* -.10f0 sniff))
+                :tail-pitch (+ (lerpf .44f0 .15f0 move) (* -.12f0 run) (* .06f0 still breath))
+                :tail-wag (lerpf .37f0 .23f0 move) :tail-t (+ (* time 2.1f0) (* ph .5f0))
                 :hip-fl (* amp s1) :hip-br (* amp s1) :hip-fr (* amp (- s1)) :hip-bl (* amp (- s1))
-                :knee-fl (* lift (max 0.0 c1)) :knee-br (* lift (max 0.0 c1))
-                :knee-fr (* lift (max 0.0 (- c1))) :knee-bl (* lift (max 0.0 (- c1)))
-                :gourd (+ (* 0.25 move s1) (* 0.05 (sin (* time 1.3))))
-                :leaf-tilt (+ (* 0.12 move (sin (+ 0.6 ph))) (* -0.25 run)) :leaf-lift (* 0.02 breath))))
-    (let* ((base (if (> rest 0.001) (tpose-lerp base (sit-pose base time) rest) base)))
-      (if (> air 0.001) (tpose-lerp base (air-pose base vy) air) base))))
+                :knee-fl (* lift (max 0f0 c1)) :knee-br (* lift (max 0f0 c1))
+                :knee-fr (* lift (max 0f0 (- c1))) :knee-bl (* lift (max 0f0 (- c1)))
+                :gourd (+ (* .23f0 move (sin (- ph .45f0))) (* .045f0 (sin (* time 1.3f0))))
+                :leaf-tilt (+ (* .11f0 move (sin (- ph .60f0))) (* -.22f0 run))
+                :leaf-lift (* .018f0 breath))))
+    (let ((base (if (> rest .001f0) (tpose-lerp base (sit-pose base time) rest) base)))
+      (if (> air .001f0) (tpose-lerp base (air-pose base vy) air) base))))
 
 (defun sit-pose (base time)
   "Settled on the haunches, looking around, yawning now and then."
@@ -104,12 +122,14 @@ SINCE-LAND is seconds since the last landing. REST (0..1) is how settled into a 
 
 (defun air-pose (base vy)
   "Leaping (VY > 0): stretched, forelegs reaching, hindlegs trailing. Falling: legs splayed, ears and tail up."
-  (let ((rise (smoothstep -2.0 6.0 vy)))
+  (let* ((rise (smoothstep -2f0 6f0 vy))
+         (fall (- 1f0 (smoothstep -7f0 -1f0 vy))))
     (tpose-with base :bob 0.0 :squash (lerpf 0.97 1.12 rise) :pitch (lerpf 0.08 -0.22 rise)
-                     :hip-fl (lerpf 0.45 1.0 rise) :hip-fr (lerpf 0.55 0.9 rise) :knee-fl (lerpf 0.2 0.9 rise) :knee-fr (lerpf 0.2 0.9 rise)
+                     :hip-fl (lerpf 0.45 1.0 rise) :hip-fr (lerpf 0.55 0.9 rise) :knee-fl (lerpf .14f0 .70f0 rise) :knee-fr (lerpf .20f0 .82f0 rise)
                      :hip-bl (lerpf -0.25 -0.75 rise) :hip-br (lerpf -0.15 -0.7 rise) :knee-bl (lerpf 0.1 0.5 rise) :knee-br (lerpf 0.1 0.5 rise)
                      :ear-back (lerpf -0.4 0.9 rise) :tail-pitch (lerpf 0.9 -0.1 rise) :tail-wag 0.15
-                     :head-pitch (lerpf 0.05 -0.2 rise) :mouth (lerpf 0.2 0.5 rise) :head-yaw 0.0
+                      :head-pitch (lerpf .19f0 -.17f0 rise) :mouth (lerpf .18f0 .44f0 rise) :head-yaw 0f0
+                     :ear-l (* -.18f0 fall) :ear-r (* -.12f0 fall) :tail-yaw-offset (* .08f0 fall)
                      :leaf-tilt (lerpf 0.6 -0.5 rise) :leaf-lift (lerpf 0.12 0.0 rise))))
 
 ;;; --- Gliding ------------------------------------------------------------------------------------------------
@@ -152,7 +172,10 @@ SINCE-LAND is seconds since the last landing. REST (0..1) is how settled into a 
                            :hip-fr (if (= index 1) claw other) :hip-fl (if (= index 2) claw other)
                            :knee-fr (if (= index 1) (* 0.25 out) 0.0) :knee-fl (if (= index 2) (* 0.25 out) 0.0)
                            :paw-in-r (if (= index 1) (* 0.5 out) 0.0) :paw-in-l (if (= index 2) (* 0.5 out) 0.0)
-                           :mouth (* 0.7 out) :blink (* 0.55 out) :ear-back 0.8 :tail-wag 0.7 :tail-pitch 0.25
+                            :mouth (* .7f0 out) :blink (* .55f0 out) :ear-back (+ .24f0 (* .55f0 wind (- 1f0 rec)))
+                           :ear-l (* dir -.22f0 wind (- 1f0 strike)) :ear-r (* dir .18f0 wind (- 1f0 strike))
+                           :tail-wag (+ .28f0 (* .42f0 out)) :tail-pitch (+ .22f0 (* .18f0 wind (- 1f0 rec)))
+                           :tail-yaw-offset (* dir (+ (* -.27f0 wind) (* .46f0 strike) (* -.19f0 rec)))
                            :head-yaw (* dir 0.2 out) :roll (* dir (+ (* .12 wind (- 1.0 strike)) (* -.19 out))))))))
 
 (defun drum-pose (base p)
@@ -174,8 +197,10 @@ SINCE-LAND is seconds since the last landing. REST (0..1) is how settled into a 
 
 (defun roll-pose (base p)
   "Curl into a ball and somersault forward. P is progress 0..1."
-  (let ((curl (window p 0.0 0.18 0.80 1.0)))
-    (tpose-with base :spin (* +tau+ (smoothstep 0.04 0.96 p)) :curl curl :bob (* 0.34 curl) :squash (- 1.0 (* 0.22 curl))
+  (let ((curl (window p 0.0 0.18 0.80 1.0))
+        (anticipate (window p 0f0 .07f0 .10f0 .22f0)))
+    (tpose-with base :spin (* +tau+ (smoothstep 0.04 0.96 p)) :curl curl
+                     :bob (+ (* .34f0 curl) (* -.10f0 anticipate)) :squash (- 1.0 (* 0.22 curl))
                      :hip-fl (* 1.35 curl) :hip-fr (* 1.35 curl) :hip-bl (* 1.5 curl) :hip-br (* 1.5 curl)
                      :knee-fl (* 1.9 curl) :knee-fr (* 1.9 curl) :knee-bl (* 2.0 curl) :knee-br (* 2.0 curl)
                      :head-pitch (* 0.9 curl) :blink (* 1.0 curl) :ear-back (* 1.0 curl) :tail-pitch (* 1.1 curl) :tail-curl (* 0.8 curl)
@@ -196,21 +221,41 @@ SINCE-LAND is seconds since the last landing. REST (0..1) is how settled into a 
 
 (defun player-pose (player time)
   "PURE: the whole body language of the tanuki at TIME, from the player record alone."
-  (let* ((speed (player-speed-ratio player))
+  (let* ((speed (player-speed-ratio player)) (motion (player-motion player))
          (base (locomotion-pose :time time :stride (player-stride player) :speed speed
+                                :cycle-phase (and motion (motion-state-phase motion))
                                 :air (player-air01 player) :vy (player-vy player)
                                 :since-land (- time (player-landed-at player))
-                                :rest (smoothstep 5.0 6.4 (player-idle-for player))))
-         (motion (player-motion player))
-         (base (if (and motion (player-grounded player) (< (player-idle-for player) 5.0))
+                                :rest (smoothstep 5f0 6.4f0 (player-idle-for player))))
+         (base (if (and motion (player-grounded player) (< (player-idle-for player) 5f0))
                    (let* ((turn (motion-state-turn motion)) (lean (motion-state-lean motion))
-                          (moving (saturate speed)) (phase (* +tau+ (motion-state-phase motion))))
-                     (tpose-with base :bob (+ -.032 (* .017 moving (abs (sin (* 2.0 phase)))) (* -.05 (abs lean)))
-                                      :pitch (+ (* .12 lean) (* .03 moving)) :roll (* -.14 turn)
-                                      :twist (* .10 turn) :head-yaw (+ (tpose-head-yaw base) (* .18 turn))
-                                      :head-roll (+ (tpose-head-roll base) (* .08 turn))
-                                      :tail-wag (+ (tpose-tail-wag base) (* .19 (abs turn)))
-                                      :ear-back (max (tpose-ear-back base) (* .40 (abs lean)))))
+                          (moving (smoothstep .03f0 .75f0 speed))
+                          (run (smoothstep .90f0 1.60f0 speed))
+                          (phase (* +tau+ (motion-state-phase motion)))
+                          (slope-pitch (motion-state-slope-pitch motion))
+                          (slope-roll (motion-state-slope-roll motion))
+                          (support (motion-state-support-offset motion))
+                          (planted (not (null (motion-state-feet motion)))))
+                     (tpose-with base
+                       ;; Deliberately bend rather than stretch the short
+                       ;; forelimbs on their world anchors, while keeping the
+                       ;; spine/landing breath from the base motion.
+                       :bob (+ (tpose-bob base) (if planted (- -.035f0 (* .058f0 moving) (* .016f0 run)) 0f0)
+                               (* .45f0 support) (* -.022f0 (abs lean)))
+                       :pitch (+ (* .10f0 lean) (* .028f0 moving) (* .025f0 moving (sin (* 2f0 phase))) slope-pitch)
+                       :roll (+ (tpose-roll base) (* -.13f0 turn) slope-roll)
+                       :twist (+ (tpose-twist base) (* .075f0 turn))
+                       :ground-pitch slope-pitch :ground-roll slope-roll
+                       :head-yaw (+ (tpose-head-yaw base) (* .24f0 turn))
+                       :head-pitch (+ (tpose-head-pitch base) (* -.32f0 slope-pitch) (* -.055f0 lean))
+                       :head-roll (+ (tpose-head-roll base) (* .065f0 turn) (* -.45f0 slope-roll))
+                       :tail-wag (+ (tpose-tail-wag base) (* .11f0 (abs turn)))
+                       :tail-yaw-offset (* -.34f0 turn)
+                       :tail-pitch (+ (tpose-tail-pitch base) (* -.14f0 lean))
+                       :ear-l (+ (tpose-ear-l base) (* -.23f0 turn))
+                       :ear-r (+ (tpose-ear-r base) (* .23f0 turn))
+                       :ear-back (max (tpose-ear-back base) (* .38f0 (abs lean)))
+                       :gourd (+ (tpose-gourd base) (* -.12f0 turn))))
                    base))
          (glide (player-glide01 player))
          (base (if (> glide 0.001) (tpose-lerp base (glide-pose base time) glide) base))
@@ -314,7 +359,8 @@ SINCE-LAND is seconds since the last landing. REST (0..1) is how settled into a 
                        ;; knees bend along the body's sagittal plane, not inward through the belly
                        (v3+ hip (v3 0 -.08 (if front -.35 .30)))))
              (ground-pitch (+ (tpose-spin pose) (- hip-angle) knee-angle (* (if front 1.0 .0) (tpose-pitch pose))))
-             (pitch (lerpf ground-pitch 0.0 weight)))
+             (pitch (lerpf ground-pitch (tpose-ground-pitch pose) weight)))
         (when (or (> weight .001) (> hand .001))
           (multiple-value-setq (knee ankle) (solve-two-bone-ik hip target pole upper lower)))
-        (setf (aref result i) (make-solved-leg :hip hip :knee knee :ankle ankle :pitch pitch :yaw (* (- 1.0 weight) (tpose-twist pose)) :roll (* (- 1.0 weight) (+ (tpose-roll pose) (* sign (if front (- in) (* .12 (tpose-curl pose))))))))))))
+        (setf (aref result i) (make-solved-leg :hip hip :knee knee :ankle ankle :pitch pitch :yaw (* (- 1.0 weight) (tpose-twist pose)) :roll (lerpf (+ (tpose-roll pose) (* sign (if front (- in) (* .12 (tpose-curl pose)))))
+                                      (tpose-ground-roll pose) weight)))))))

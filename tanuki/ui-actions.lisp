@@ -116,7 +116,7 @@
                  (case action
                    (:trial (try-page g))
                    (:keep (keep-word g))
-                   (:grimoire (open-grimoire g :inscribe))
+                   (:grimoire (open-grimoire g :patterns))
                    (:cast (begin-cast g))
                    (:close (game-with g :mode :explore :editor (editor-reset-query ed)))
                    (:undo (game-with g :editor (editor-undo ed)))
@@ -129,7 +129,23 @@
              (i (+ start (floor (- y 502) 21))))
         (when (< i n)
           (return-from editor-click (game-with g :editor
-              (editor-accept (editor-with ed :selected i) (nth i view) (editor-context g)))))))
+              (editor-accept (editor-with ed :selected i) (nth i view) (editor-context g)
+                             :bare (and (school-dsl-active-p g) (margin-apparatus-p g))))))))
+    (when (in-ui-box-p x y +code-x+ +code-y+ 540 (* +code-rows+ +code-row-height+))
+      (let* ((tokens (editor-tokens ed))
+             (lines (if (loom-source-p tokens) (loom-pretty-lines tokens) (pretty-lines tokens))))
+        (multiple-value-bind (cursor-line cursor-column) (cursor-spot lines (cursor-of ed))
+          (declare (ignore cursor-column))
+          (let* ((start (clampf-int (- cursor-line (floor +code-rows+ 2)) 0
+                                     (max 0 (- (length lines) +code-rows+))))
+                 (row (+ start (floor (- y +code-y+) +code-row-height+)))
+                 (line (nth row lines))
+                 (column (/ (- x +code-x+) 12)))
+            (when line
+              (let ((index (loop for (text index token depth col) in line
+                                 when (< column (+ col (/ (length text) 2))) return index
+                                 finally (return (1+ (second (car (last line))))))))
+                (return-from editor-click (game-with g :editor (move-cursor ed index)))))))))
     nil))
 
 (defun compact-hud-click (g x y)
@@ -142,6 +158,7 @@
                    (:journal (open-objectives g))
                    (:map (open-map g))
                    (:controls (push-screen (open-screen g :pause) :controls))
+                   (:cho (cho-hint g))
                    (:satchel (open-gear g))
                    (:grimoire (open-grimoire g))
                    (:pause (open-screen g :pause))

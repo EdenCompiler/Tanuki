@@ -217,3 +217,140 @@ core, embers and wispy smoke. No orbiting rings, bubbles or glowing ribbons."
                                      (mat4-trs (v3+ g (v3 (* .6 (cos a)) 0 (* .6 (sin a)))) (art-yaw a)
                                                (scaling .42 (+ .55 (* .16 (sin (+ k time)))) .42))
                                      (rgb .28 .68 .86) .08)))))
+
+;;;; R47 field calligraphy. Glyphs are not invented spell mechanics; these
+;;;; are repeated visual emblems representing the actual source tokens.
+;;;; Every mark uses one existing shared strip mesh, with varying pressure.
+(defun calligraphy-code (token)
+  (case token
+    ((:drench :monsoon :tidewalk :wetness :water) #\W)
+    ((:rime :shatter :cold :frost :fracture) #\I)
+    ((:surge :chain :tempest :conduction :charge :bolt) #\S)
+    ((:kindle :flare :heat :fire) #\F)
+    ((:mend :leech :bloom :windstep :growth :mending) #\L)
+    ((:quake :gust :earth :impulse :force :wind :repel :attract :updraft) #\E)
+    ((:ward :mirror :protection :reflection) #\P)
+    ((:light :lance :burst :radiance :seal :mark :strike :pulse :vigor) #\R)
+    ((:borrow-field :manifest-field :send-field :feed-field :ink-field :turn-field
+      :move-field :launch-field :release-field :field-state :nearest-field
+      :warp :thread :form :flow :hold :bind :weave-grid) #\M)
+    ((:rewrite :if :when :let :loop :repeat :do :progn :defword :snare :rooting) #\C)
+    (otherwise nil)))
+
+(defun calligraphy-codes (tokens)
+  ;; Bounded, ordered sequence of meaningful source operations, not random
+  ;; ornaments. A custom word gets the common clause sign when unresolved.
+  (let ((codes (loop for token in tokens for glyph = (and (symbolp token) (calligraphy-code token))
+                     when glyph collect glyph into result
+                     when (>= (length result) 6) return result
+                     finally (return result))))
+    (coerce (or codes (list #\C)) 'string)))
+
+(defun calligraphy-glyph-segments (code)
+  "Original game glyph emblems. Each (x z x z pressure) is a brush mark
+   in local normalized space; the order is the order it is traced."
+  (case code
+    (#\W '((-.7 .45 -.35 .05 .95) (-.35 .05 .05 .37 .75) (.05 .37 .6 -.28 .9) (-.48 -.39 .45 -.39 .65)))
+    (#\I '((0 -.78 0 .75 .85) (-.7 -.4 .7 .4 .67) (-.7 .4 .7 -.4 .67)))
+    (#\S '((-.1 .78 -.58 .10 .9) (-.58 .10 .40 .12 1.0) (.40 .12 -.19 -.78 .75)))
+    (#\F '((-.62 -.58 -.34 .16 .78) (-.34 .16 0 .83 .92) (0 .83 .65 -.51 .85) (.65 -.51 .14 -.17 .65)))
+    (#\L '((0 -.70 0 .75 .93) (0 .02 -.68 .39 .67) (-.68 .39 0 .62 .78) (0 .30 .66 .57 .69)))
+    (#\E '((-.72 .33 .72 .33 1.0) (-.55 -.18 .55 -.18 .85) (-.34 -.63 .34 -.63 .65)))
+    (#\P '((-.60 -.53 -.60 .43 .8) (-.60 .43 0 .76 .74) (0 .76 .60 .43 .96) (.60 .43 .60 -.53 .74) (-.60 -.53 .60 -.53 .85)))
+    (#\R '((0 .83 0 -.72 1.0) (-.65 .07 .65 .07 .82) (-.40 -.38 .40 .49 .68) (.40 -.38 -.40 .49 .68)))
+    (#\M '((-.67 -.67 -.67 .67 .9) (-.67 .67 .67 .67 .74) (.67 .67 .67 -.67 .92) (.67 -.67 -.67 -.67 .75) (-.67 -.67 .67 .67 .65)))
+    (otherwise '((-.65 .48 .20 .68 .8) (.20 .68 .65 .02 .95) (.65 .02 -.20 -.68 .78) (-.20 -.68 -.65 -.15 .66)))))
+
+(defun calligraphy-hue (code fallback)
+  (case code (#\W :tide) (#\I :frost) (#\S :storm) (#\F :fire) (#\L :leaf)
+    (#\E :earth) (#\P :mirror) (#\R :gold) (#\M :ink) (otherwise fallback)))
+
+(defun calligraphy-point (lens x z &optional (lift .115f0))
+  (lens-point lens x z lift))
+(defun calligraphy-segment (a b pressure hue glow seed)
+  ;; The shared low-poly lane faces upwards. Follow the actual local slope
+  ;; instead of flattening a circle into cliffs or floating it above grass.
+  (let* ((d (v3- b a)) (h (sqrt (+ (* (v3-x d) (v3-x d)) (* (v3-z d) (v3-z d)))))
+         (len (max .008f0 (v3-len d)))
+         (turn (quat-mul (art-yaw (atan (v3-x d) (v3-z d)))
+                         (quat-axis-angle (v3 1 0 0) (- (atan (v3-y d) (max .001f0 h)))))))
+    (shell-inst :fx-calligraphy-stroke (mat4-trs a turn (scaling pressure 1f0 len))
+                (hue-rgb hue :a) glow :seed seed)))
+
+(defun calligraphy-inscription (lens x z radius codes hue progress strength &key square)
+  "Bounded terrain-conforming arc/square and ordered semantic glyph strokes.
+   The final segment grows to the exact reveal fraction; its visible tip is
+   the ink front, not a random emitter."
+  (let* ((n (length codes)) (steps (if square 8 16)) (r (max .12f0 radius))
+         (visible (* (clampf progress 0f0 1f0) (+ steps (* 3 n)))) (items nil))
+    (labels ((on-ring (angle)
+               (let* ((cx (cos angle)) (sz (sin angle))
+                      (scale (if square (/ r (max .01f0 (abs cx) (abs sz))) r)))
+                 (calligraphy-point lens (+ x (* scale cx)) (+ z (* scale sz)))))
+             (point (cx cz a px pz)
+               (let ((s (* r .15f0)) (co (cos a)) (si (sin a)))
+                 (calligraphy-point lens (+ cx (* s (- (* px co) (* pz si))))
+                                     (+ cz (* s (+ (* px si) (* pz co)))) .15f0)))
+             (brush-trace (a b frac width color seed)
+               (when (> frac .015f0)
+                 (push (calligraphy-segment a (v3-lerp a b (min 1f0 frac)) width color strength seed) items))))
+      (dotimes (i steps)
+        (let* ((angle (* +tau+ (/ i steps))) (next (* +tau+ (/ (1+ i) steps)))
+               (frac (clampf (- visible i) 0f0 1f0))
+               (width (* r (+ .013f0 (* .009f0 (sin (+ (* 3 angle) .4f0)))))))
+          (brush-trace (on-ring angle) (on-ring next) frac width hue (float i 1f0))))
+      (loop for code across codes for i from 0
+            for angle = (+ (/ +pi+ 2f0) (* +tau+ (/ i (max 1 n))))
+            for cx = (+ x (* r .69f0 (cos angle))) for cz = (+ z (* r .69f0 (sin angle)))
+            for local-progress = (clampf (/ (- visible steps (* i 3)) 3f0) 0f0 1f0)
+            for segments = (calligraphy-glyph-segments code)
+            do (loop for (ax az bx bz pressure) in segments for j from 0
+                     for frac = (clampf (- (* local-progress (length segments)) j) 0f0 1f0)
+                     do (brush-trace (point cx cz angle ax az) (point cx cz angle bx bz)
+                               frac (* r .024f0 pressure) (calligraphy-hue code hue)
+                               (float (+ (* i 5) j 17) 1f0)))))
+    (nreverse items)))
+
+(defun calligraphy-live-items (g)
+  "Actual active drawing/casting only; no world mutations or emitter swarm.
+   Cast timing is read from the same release deadline/VM as the spell."
+  (when (member (game-mode g) '(:draw :cast))
+    (let* ((cast (and (eq (game-mode g) :cast) (main-cast g)))
+           (tokens (if cast (cast-tokens cast) (editor-tokens (game-editor g))))
+           (codes (calligraphy-codes tokens))
+           (codes (if (eq (settings-graphics (game-settings g)) :low-end) (subseq codes 0 (min 4 (length codes))) codes))
+           (loom (margin-apparatus-p g))
+           (hue (if loom :ink (magic-form-hue (if cast (cast-form cast) (preview-form (game-editor g))))))
+           (pp (player-pos (game-player g))) (time (game-time g))
+           (steps (if cast (vm-steps (cast-vm cast)) 0))
+           (progress (if cast
+                         (if (< time (cast-release-at cast))
+                             (clampf (- .95f0 (/ (- (cast-release-at cast) time)
+                                                 (max .10f0 (magic-windup (game-world g))))) .1f0 .95f0)
+                             (min 1f0 (+ .87f0 (* .04f0 steps))))
+                         1f0))
+           (strength (if cast (+ .65f0 (* .42f0 progress)) .48f0)))
+      (calligraphy-inscription (game-lens g) (v3-x pp) (v3-z pp)
+                               (if cast 2.1f0 1.82f0) codes hue progress strength :square loom))))
+
+(defun calligraphy-release-world (world cast)
+  "One inscription bloom on the first actual spell effects (called by the
+   casting pipeline); the temporary world VFX is data, never extra magic."
+  (let* ((p (cast-pos cast)) (tokens (cast-tokens cast))
+         (loom (margin-spell-p tokens world))
+         (codes (calligraphy-codes tokens))
+         (text (concatenate 'string (if loom "M:" "C:") codes)))
+    (world-flourish world :calligraphy-release (v3-x p) (v3-z p)
+                     :lift .12f0 :hue (if loom :ink (magic-form-hue (cast-form cast)))
+                     :size 2.25f0 :life 1.05f0 :text text)))
+
+(defun art-calligraphy-release (v age lens)
+  (let* ((u (art-progress v age)) (fade (art-fade u)) (s (min 3f0 (vfx-size v)))
+         (text (vfx-text v)) (square (and (> (length text) 1) (char= (char text 0) #\M)))
+         (codes (if (> (length text) 2) (subseq text 2 (min (length text) 8)) "C"))
+         (ground (art-ground v lens .15f0))
+         (radius (* s (+ .66f0 (* .45f0 (ease-out u))))))
+    (append (calligraphy-inscription lens (vfx-x v) (vfx-z v) radius codes (vfx-hue v)
+                                    (min 1f0 (+ .42f0 (* 3.2f0 u))) (* 1.30f0 fade) :square square)
+            (list (spray :ink-fleck v ground :count 9 :radius (* .55f0 radius) :size .065f0
+                         :speed 1.65f0 :gravity -2.5f0 :hue (vfx-hue v) :alpha .68f0)))))

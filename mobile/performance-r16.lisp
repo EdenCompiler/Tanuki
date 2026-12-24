@@ -175,6 +175,9 @@
   (multiple-value-bind (mode index) (serpent-pose-frame time pose p)
     (list mode index (round (* (player-speed-ratio p) 4f0))
           (round (* (tpose-head-yaw pose) 6f0)) (round (* (tpose-head-pitch pose) 6f0))
+          (round (* (tpose-head-roll pose) 10f0)) (round (* (tpose-roll pose) 10f0))
+          (round (* (tpose-twist pose) 10f0)) (round (* (tpose-bob pose) 20f0))
+          (round (* (tpose-pitch pose) 10f0))
           (round (* (tpose-mouth pose) 3f0)) (round (* (tpose-blink pose) 3f0))
           outfit)))
 (defun r27-y-root-p (m)
@@ -216,11 +219,10 @@
           (progn (incf *r16-serpent-misses*)
                  (when (>= (hash-table-count *r16-serpent-poses*) 192)
                    (clrhash *r16-serpent-poses*))
-                 (let ((sample (if (eq (first key) :slither)
-                                   (player-with p :stride (* 1.7f0 (serpent-frame-value :slither (second key))))
-                                   p)))
-                   (setf local (serpent-model (mat4-identity) (game-time g) pose outfit sample)
-                         (gethash key *r16-serpent-poses*) local))))
+                 ;; The shared frame already includes stride and time;
+                 ;; keep the simulation player unchanged when sampling.
+                 (setf local (serpent-model (mat4-identity) (game-time g) pose outfit p)
+                       (gethash key *r16-serpent-poses*) local)))
       (r16-root-parts root local))))
 
 (in-package :leaf-gl)

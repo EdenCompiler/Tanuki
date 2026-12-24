@@ -149,8 +149,8 @@
   ;; and round the neck: a scarf with two tails that flutter, or a bell on a cord
   (part collar :surface :cloth :parent head :mesh :scarf :at (0 -0.33 -0.015) :rot (-0.22 0 0) :scale (0.285 0.42 0.255) :color +vermilion+ :corruptible 0.3 :when (eq neck :scarf))
   (part sc-1 :parent head :at (0.16 -0.21 -0.17) :rot (0.0 0.0 0.0) :when nil)
-  (part sc-2 :parent sc-1 :at (0.03 0.02 -0.15) :rot ((* 0.30 (sin (- (* 3.0 time) 0.8))) (* 0.45 (sin (- (* 2.3 time) 0.4))) 0.0) :when nil)
-  (part sc-3 :parent sc-2 :at (0.03 0.01 -0.16) :rot ((* 0.40 (sin (- (* 3.0 time) 1.7))) (* 0.55 (sin (- (* 2.3 time) 1.3))) 0.0) :when nil)
+  (part sc-2 :parent sc-1 :at (0.03 0.02 -0.15) :rot ((+ (* .30 (sin (- (* 3.0 time) .8))) (* -.30 pitch)) (+ (* .45 (sin (- (* 2.3 time) .4))) (* -.40 twist)) 0.0) :when nil)
+  (part sc-3 :parent sc-2 :at (0.03 0.01 -0.16) :rot ((+ (* .40 (sin (- (* 3.0 time) 1.7))) (* -.40 pitch)) (+ (* .55 (sin (- (* 2.3 time) 1.3))) (* -.50 twist)) 0.0) :when nil)
   (limb scarf-tail-1 :surface :cloth :from sc-1 :to sc-2 :radius 0.046 :radius-end 0.05 :color +vermilion+ :corruptible 0.3 :when (eq neck :scarf))
   (limb scarf-tail-2 :surface :cloth :from sc-2 :to sc-3 :radius 0.05 :radius-end 0.03 :color +vermilion+ :corruptible 0.3 :when (eq neck :scarf))
   (part cord :surface :silk :parent head :mesh :cord :at (0 -0.285 0.0) :rot (-0.25 0 0) :scale (0.27 0.45 0.235) :color (rgb 0.65 0.08 0.07) :corruptible 0.3 :when (eq neck :bell))
@@ -159,7 +159,7 @@
 
   ;; A single sculpted tail; the root swings, pitches and curls with the pose.
   (part tj1 :parent hips :at (0 0.10 -0.31)
-        :rot ((* 0.82 tp) (+ (* wag (sin tt)) (* 1.0 tc)) 0) :when nil)
+        :rot ((* 0.82 tp) (+ (* wag (sin tt)) (* 1.0 tc) (tpose-tail-yaw-offset pose)) 0) :when nil)
   (part tail :parent tj1 :surface :tanuki-coat :mesh (tanuki-tail-key tt wag tc)
         :scale (1.0 (+ 1.0 (* 0.15 tc)) (- 1.0 (* 0.18 tc)))
         :color (rgb 1 1 1) :corruptible 0.25 :emissive fl)

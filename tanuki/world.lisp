@@ -405,7 +405,7 @@ and saved world zones, not a screen filter or a global saturation slider."
 (defun lantern-pigment-group (e)
   "A stable authored cluster. Grouping by tag, not proximity, keeps nearby
 separate puzzles independent and survives a saved/reloaded district."
-  (loop for key in '(:shrine :campaign-object :adventure-object :adventure-secret :pilgrim-site :pilgrim)
+  (loop for key in '(:shrine :campaign-object :adventure-object :adventure-secret :regional-recovery :pilgrim-site :pilgrim)
         for tag = (entity-prop e key) when tag return (cons key tag)))
 (defun lantern-pigment-region (world)
   (if (fboundp 'campaign-atlas-region-id) (campaign-atlas-region-id world) :quoted-valley))

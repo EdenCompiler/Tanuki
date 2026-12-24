@@ -29,6 +29,294 @@
      "You've freed the quarry. The metal can rebuild our own workshop or help a human granary repair its mill. I can only pay for one shipment today."
      "Clear the ink creatures at Ironvale's abandoned quarry, then decide where the tools go.")))
 
+;;;; R49 — the surviving people's accounts. Each district owns an authored
+;;;; inquiry, two named speakers, a physical source, a meaningful decision and
+;;;; a lasting consequence. Existing witness arcs and archival dungeons remain.
+;;; id title sponsor-index witness-index site point task town other start
+;;; testimony proof decision [label hint answer consequence food tools trust other-trust accord] x2.
+(defparameter +regional-chapters+
+ '((:moonpetal-marches "An Orchard Between Two Homes" 2 1 "The Boundary Stone" (-92f0 78f0) :search :petalbrook :goldgrain
+    "Ren is being asked to uproot the orchard. The new road survey puts half the trees on someone else's land. I carried the old boundary record before the ink came; I can't remember whose names were on it."
+    "My grandmother didn't plant those trees alone. The miller's family watered them through a dry summer. The original stone stood above the southern bank. Find it before the surveyors arrive."
+    "Two families signed the old carving, in different inks. Neither granted the other ownership of the spring."
+    "The stone settles the old claim, but not tomorrow's work. How shall the orchard be tended?"
+    ("Hold the orchard in common" "Petalbrook gains food; both families gain trust." "Then we'll hang two names on the orchard gate, not one." "A shared orchard feeds Petalbrook and welcomes the mill families." 12 0 5 4 3)
+    ("Compensate the mill family" "Tools go to Petalbrook; stronger trust across the road." "I'll pay for their lost work from our pruning season, and put their name back." "The orchard remains local, with compensation and fair trade." 4 4 2 6 1))
+   (:amber-steppe "The Price of a Road" 2 1 "The Abandoned Toll Ledger" (118f0 76f0) :battle :sunreed :goldgrain
+    "My brother's last caravan never reached the mill. The charge sheet accuses his drivers of stealing grain, but there was an unmarked toll at the crossing. Can you find who collected it?"
+    "I drew water for them. They paid twice, once at the official gate and once to a patrol with no seal. The abandoned toll chest is east of the market road; ink creatures guard it now."
+    "The ledger lists the same cargo twice. Neither entry names the drivers as thieves. A confiscation order was added after the cargo vanished."
+    "The evidence clears my brother. We can spend it on restitution or build a safe crossing for everyone who follows."
+    ("Repay the caravan families" "Food and trust for Sunreed; moderate reconciliation." "My brother won't come home, but his children won't carry the debt." "The caravan families receive restitution rather than another unpaid promise." 13 1 6 2 2)
+    ("Establish a shared crossing" "Repair tools and stronger trust with Goldgrain." "A toll anyone can read, and two keepers who must agree before collecting it." "Sunreed and Goldgrain share responsibility for the repaired crossing." 4 7 3 5 4))
+   (:whitepine-crown "The Empty Winter Watch" 2 1 "The Frost Cairn Roll" (83f0 88f0) :light :whitepine :ironvale
+    "Three names are missing from the watch roll. Their families receive no winter allotment. Everybody says they deserted. I don't think a person should vanish from a book because a bell stops ringing."
+    "I found a frozen lantern near the cairn. The watch engraved names beneath its light so a traveler could read them at night. Restore it; the missing line may still be there."
+    "The names appear under the frost. They were ordered to escort refugees, not to abandon their posts. The seal of that order is still legible."
+    "The families know the truth. Should our first winter funds shelter travelers or repair the watch that failed them?"
+    ("Open a winter shelter" "Food and local trust; reconciliation with Ironvale." "We'll keep a place at the hearth for a stranger, not just a keeper." "The missing watchkeepers' families receive a winter allotment and travelers gain shelter." 14 2 5 3 3)
+    ("Repair the public watch" "Tools and trust; the watch roll remains public." "No names scratched away this time. Every order will be read before it is obeyed." "The renovated watch keeps a public roster and invests in road upkeep." 3 8 4 4 1))
+   (:lotus-fen "The Boats That Carried Names" 2 1 "The Reed Signal Lamp" (-92f0 93f0) :light :lotus-landing :petalbrook
+    "People ask why I won't write an ordinary passenger list. In the old raids, a name in a boat book could get an entire family hurt. Someone has started asking for those books again."
+    "We hid a copy in a reed signal, marked by a lamp on the inland bank. Bring back the light, not the book itself. The river should be allowed to hold its memories."
+    "The signal records the boats used to evacuate families. It contains a coded tally; the private names were intentionally kept elsewhere."
+    "A tally can prove what happened without naming the people. But perhaps some want their families' courage remembered."
+    ("Publish the anonymous tally" "More cross-town trust; provisions for the landing." "The boats will be counted. The children will not." "The evacuation is publicly acknowledged without releasing vulnerable names." 10 1 4 6 4)
+    ("Let each family choose" "Greater local trust and food for the landing." "I can bring the pages home privately. They can decide what goes on the wall." "The ferry families preserve their own accounts without forced disclosure." 13 1 6 2 2))
+   (:golden-basin "The Mill's Second Bell" 1 2 "The Empty Ration Basket" (-98f0 74f0) :relief :goldgrain :sunreed
+    "A second bell rings at the mill before dawn, but the children waiting by the back door receive nothing. The ration count says we're feeding twice as many people as we are."
+    "I left a basket at the old field marker for the families who can't stand in the queue. Two rice balls would feed the first group; look under the basket for the canceled ration slips."
+    "The slips reserve food for absent officials while workers' households are uncounted. The donated meal has reached people excluded from the list."
+    "If we amend the ledger, do we let the workers vote on distribution or publish a set of fair rations for every household?"
+    ("Give the workers a voice" "More food and strong household trust." "I can keep the stones turning, but I can't pretend the mill belongs only to the council." "A workers' committee shares responsibility for mill supplies." 18 1 6 2 3)
+    ("Publish equal household rations" "Food, trade tools and stronger cross-border trust." "We'll post the weights by the door. No more second list." "Public ration weights let travelers and families compare their treatment." 10 5 3 5 3))
+   (:ironwood-reach "The Apprentice's Mark" 2 1 "The Seized Tool Chest" (105f0 -78f0) :battle :ironvale :goldgrain
+    "The old forge has apprentices but no guild marks. A seized tool chest is gathering rust while the company argues that a worker's new name isn't valid."
+    "The chest still holds their apprenticeships, each signed by a smith. Ink scraps have made a nest around it. Bring back the signatures; a person isn't a forgery just because a clerk misfiled a page."
+    "The chest contains six completed apprenticeship marks. A later company stamp crossed out the signatures without hearing the smiths."
+    "Now the apprentices can have a forge or an exchange contract that gives them work in the grain towns. Either way, their names must remain theirs."
+    ("Reopen the apprentices' forge" "More tools and stronger local trust." "They'll hammer their own marks into the first finished tools." "Ironvale opens the apprentice workshop under the original smiths." 3 9 6 2 2)
+    ("Negotiate independent trade" "Repair supplies and trust with Goldgrain." "A contract with their own names, not a company stamp." "The apprentices establish a fair trade account with the mills." 7 5 3 6 4))
+   (:jade-coast "The Boat Without a Name" 2 1 "The Stranded Logbook" (112f0 90f0) :search :lotus-landing :goldgrain
+    "A mixed crew came ashore in a boat with its register scratched off. Both harbors call it a smuggler's ship. If they lose the right to land, they'll have nowhere to go."
+    "I helped the crew ashore. Their logbook washed up at the stone bank. The names were removed by a harbor order, but the tides and supplies are recorded. That book is evidence, not contraband."
+    "The dates prove the boat delivered rescue supplies before its name was struck out. Human and animal hands signed the same log."
+    "We can restore their right to dock immediately, or make the harbor order public so no other crew has to defend itself alone."
+    ("Give the crew a protected berth" "Harbor provisions and strong local trust." "I'll offer them a berth under my own seal. They'll sail when they're ready." "The unnamed crew gains a protected berth and a right to resume trade." 13 3 6 2 2)
+    ("Publish the harbor order" "Cross-road trust, repair materials, transparent rules." "Then no clerk will claim they never saw it. I'll read it at both harbors." "The harbor order becomes public evidence considered by the Witness Council." 6 6 3 6 4))
+   (:sable-reach "The Census of Ash" 2 1 "The Lantern of the Uncounted" (-104f0 78f0) :light :sunreed :whitepine
+    "There are families who won't answer when anyone takes a census. Their names were once used to decide which doors to close. Now people claim the uncounted don't exist."
+    "I carved a memorial with a hidden counting line. A dark lamp guards its reading stone. Restore the light and you'll find a record of houses, without the people being exposed."
+    "The count is larger than the official register. The names are preserved in the families' hands, but the total proves the omissions."
+    "We can set a memorial apart for the families, or use the count to make the salt road recognize their rights."
+    ("Protect the memorial" "Food and local trust for the uncounted." "They will not have to surrender a name to have a place here." "Families gain a protected memorial and assistance without forced registration." 12 2 6 2 2)
+    ("Demand equal road access" "Tools for the crossing and greater shared trust." "An uncounted person still has feet and a right to walk." "The salt road recognizes unregistered travelers under shared protection." 6 7 3 6 4))
+   (:crownlands "The Last Petition" 2 1 "The Unsealed Petition" (-110f0 -78f0) :search :whitepine :petalbrook
+    "The High Council displays the first Covenant as if everybody signed it. A petition was omitted from the display. People who were children at the time are grandparents now, and their objections are still missing."
+    "I copied the petition when my teacher was too afraid to sign it. I hid the duplicate at the stone marker below Moonwatch. The old handwriting is uncertain; the requests themselves are clear."
+    "The petition asks that a law never erase a name, that families be heard, and that magical restrictions be reviewed in public. The last reply is blank."
+    "The Witness Council can hear these demands as written. Shall the petition be kept in every settlement, or shall an independent scribe review complaints against the new law?"
+    ("Distribute copies to every town" "Local and cross-border trust; community record." "No single archive will be able to hide what was asked again." "The petition survives in distributed copies held by the settlements." 10 3 5 5 4)
+    ("Create an independent review" "Tools, strong public trust and a shared appeals process." "Let a frightened person challenge an order without first trusting its writer." "An independent scribe will hear complaints about the Covenant." 5 6 4 6 4))))
+
+(defvar +dungeon-sites+)
+(defparameter +regional-chapter-aftermath+
+  '((:moonpetal-marches "The miller's children came with pruning shears. I wasn't sure they'd return." "We can disagree about the trees and still share the water.")
+    (:amber-steppe "The caravan families finally stopped receiving collection notices." "Two keepers are harder to bribe than one. Let's see if the crossing stays honest.")
+    (:whitepine-crown "A stranger arrived after dark. We had a bed ready." "The first thing I engraved was the names the old watch had lost.")
+    (:lotus-fen "Nobody asked me for the passenger names after the tally went up." "One family brought me a page yesterday. They were ready.")
+    (:golden-basin "The workers showed up to the first meeting with flour on their sleeves." "I weighed the first basket while the children watched. Nothing was hidden.")
+    (:ironwood-reach "The apprentice who never spoke above a whisper signed her first tool." "The miller's order came with the makers' names written on it.")
+    (:jade-coast "The captain asked whether the harbor would remember her next winter. I said yes." "Two other crews came to read the order. They had the same story.")
+    (:sable-reach "A family left a cup of tea at the memorial. No census clerk followed them." "The first traveler without a registration passed the gate without being turned away.")
+    (:crownlands "A copy reached my old teacher. I think he cried when he read the signatures." "A complaint was submitted yesterday. This time it received a reply.")))
+(defun regional-chapter-aftermath-line (c choice)
+  (nth (if (eq choice :a) 1 2) (assoc (first c) +regional-chapter-aftermath+)))
+(defparameter +regional-chapter-main+ '(:jade-coast :sable-reach :crownlands))
+(defun regional-chapter (id) (assoc id +regional-chapters+))
+(defun regional-chapter-key (c key) (list :regional-chapter (first c) key))
+(defun regional-chapter-state (w c key) (world-flag w (regional-chapter-key c key)))
+(defun regional-chapter-set (w c key value) (world-set-flag w (regional-chapter-key c key) value))
+(defun regional-chapter-done-p (w c) (regional-chapter-state w c :decision))
+(defun regional-chapter-active (w)
+  (and (campaign-p w) (world-flag w :campaign-briefed) (world-flag w :campaign-light-restored)
+       (not (dungeon-active-p w)) (regional-chapter (campaign-atlas-region-id w))))
+(defun regional-chapter-sponsor (c) (campaign-atlas-npc-id (first c) (third c)))
+(defun regional-chapter-witness (c) (campaign-atlas-npc-id (first c) (fourth c)))
+(defun regional-chapter-options (c) (subseq c 13 15))
+(defun regional-chapter-ready-p (w c)
+  (and (regional-chapter-state w c :started) (regional-chapter-state w c :interview)
+       (regional-chapter-state w c :evidence) (not (regional-chapter-done-p w c))))
+(defun regional-chapter-option (c choice)
+  (nth (if (eq choice :a) 0 1) (regional-chapter-options c)))
+(defun campaign-council-ready-p (w)
+  (and (campaign-witness-ready-p w)
+       (or (not (world-flag w :campaign-extended-v1))
+           (every (lambda (id) (regional-chapter-done-p w (regional-chapter id))) +regional-chapter-main+))))
+(defun regional-chapter-alternative (w c)
+  (cond ((world-flag w (list :regional-recovery (first c) :restored)) :refuge)
+        ((let ((d (find (first c) +dungeon-sites+ :key #'second)))
+           (and d (dungeon-state w d :treasure))) :reliquary)))
+(defun regional-chapter-effect (w fx)
+  (let* ((kind (second fx)) (c (regional-chapter (third fx))))
+    (unless (and c (eq c (regional-chapter-active w))) (return-from regional-chapter-effect w))
+    (case kind
+      (:start (if (regional-chapter-state w c :started) w
+                  (campaign-log (regional-chapter-set w c :started t)
+                                (format nil "Opened inquiry: ~A." (second c)))))
+      (:interview (if (or (not (regional-chapter-state w c :started)) (regional-chapter-state w c :interview)) w
+                      (regional-chapter-set w c :interview t)))
+      (otherwise w))))
+(defun regional-chapter-dialogue (w nid)
+  "Append personal conversations without taking over the original regional
+   request or preventing the existing dialogue system's other options."
+  (let* ((c (regional-chapter-active w)) (info (and c (campaign-atlas-npc-info w nid)))
+         (name (first info)) (done (and c (regional-chapter-done-p w c))))
+    (unless info (return-from regional-chapter-dialogue (values nil nil)))
+    (cond
+      ((eq nid (regional-chapter-sponsor c))
+       (cond (done (values (list (list name (fourth (regional-chapter-option c done)))) nil))
+             ((not (regional-chapter-state w c :started))
+              (values (list (list name (nth 9 c))) (list (list :regional-chapter :start (first c)))))
+             ((regional-chapter-ready-p w c)
+              (values (list (list name (nth 12 c))) nil))
+             (t (values (list (list name (if (regional-chapter-state w c :interview)
+                                       (format nil "You can check ~A, or bring back a trusted record through the refuge or reliquary." (fifth c))
+                                       (format nil "Talk with ~A. They were there when the old record was lost."
+                                               (first (campaign-atlas-npc-info w (regional-chapter-witness c))))))) nil))))
+      ((eq nid (regional-chapter-witness c))
+       (cond (done (values (list (list name (regional-chapter-aftermath-line c done))) nil))
+             ((and (regional-chapter-state w c :started) (not (regional-chapter-state w c :interview)))
+              (values (list (list name (nth 10 c))) (list (list :regional-chapter :interview (first c)))))
+             ((regional-chapter-state w c :interview)
+              (values (list (list name (if (regional-chapter-state w c :evidence)
+                                          "You have the evidence. Tell them what you found." (nth 10 c)))) nil))))
+      (t (values nil nil)))))
+(defun regional-chapter-point (w c)
+  (or (regional-chapter-state w c :point) (sixth c)))
+(defun regional-chapter-targets (w c)
+  (remove-if-not (lambda (e) (eq (entity-prop e :regional-chapter) (first c))) (world-entity-list w)))
+(defun regional-chapter-prepare (g c)
+  (let* ((w (game-world g)) (point (sixth c)))
+    (unless (regional-chapter-state w c :point)
+      (let ((found (regional-recovery-point g (first point) (second point))))
+        (when found (setf w (regional-chapter-set w c :point found)))))
+    (setf point (regional-chapter-point w c))
+    (when (and (regional-chapter-state w c :point) (not (regional-chapter-state w c :spawned))
+               (< (xz-distance (player-pos (game-player g)) (v3 (first point) 0f0 (second point))) 55f0))
+      (destructuring-bind (x z) point
+        (case (seventh c)
+          (:light (setf w (world-add w :lantern (terrain-point (game-terrain g) x (+ z 2f0))
+                               :regional-chapter (first c))))
+          (:battle
+           (loop for kind in (adventure-region-foes (first c)) for off in '(-4f0 4f0) do
+             (setf w (apply-effects (game-registry g) w
+                       (list (foe-spawn-effect (game-registry g) kind (+ x off) (+ z 3f0) (world-clock w)
+                                               :regional-chapter (first c))))))))
+        (setf w (regional-chapter-set w c :spawned t))))
+    (if (eq w (game-world g)) g (game-with g :world w))))
+(defun regional-chapter-evidence (w c how)
+  (if (regional-chapter-state w c :evidence) w
+      (campaign-log (regional-chapter-set w c :evidence how)
+                    (format nil "~A: ~A" (second c)
+                            (if (and (eq (seventh c) :relief) (not (eq how :site)))
+                                "The recovered copy contains the ration slips that reserved food for absent officials while workers' households were uncounted."
+                                (nth 11 c))) (eighth c))))
+(defun regional-chapter-tick (g)
+  (let* ((w (game-world g)) (c (regional-chapter-active w)))
+    (unless (and c (regional-chapter-state w c :started) (regional-chapter-state w c :interview)
+                 (not (regional-chapter-state w c :evidence)) (eq (game-mode g) :explore)
+                 (not (side-trip-p g)))
+      (return-from regional-chapter-tick g))
+    (let ((alternate (regional-chapter-alternative w c)))
+      (if alternate
+          (let ((next (regional-chapter-evidence w c alternate)))
+            ;; A restored refuge or recovered archive supplies a trusted copy.
+            ;; Unneeded spawned hostiles are not removed from the living world.
+            (game-request (game-say (game-with g :world next)
+               (format nil "~A: ~A Return to the witness." (second c)
+                       (if (eq alternate :refuge) "The recovered refuge's keepers brought you the missing copy."
+                           "The reliquary contains a copy of the original account.")) 6f0) '(:save :auto)))
+          (regional-chapter-prepare g c)))))
+(defun regional-chapter-site-near (g &optional (radius 3.5f0))
+  (let* ((w (game-world g)) (c (regional-chapter-active w)) (p (and c (regional-chapter-point w c))))
+    (and c (regional-chapter-state w c :interview) (not (regional-chapter-state w c :evidence))
+         (regional-chapter-state w c :spawned) (not (side-trip-p g))
+         (< (xz-distance (player-pos (game-player g)) (v3 (first p) 0f0 (second p))) radius)
+         c)))
+(defun regional-chapter-proof-ready-p (w c)
+  (and (regional-chapter-state w c :spawned)
+       (case (seventh c)
+         (:search t)
+         (:light (some (lambda (e) (and (eq (entity-kind e) :lantern) (entity-prop e :lit))) (regional-chapter-targets w c)))
+         (:battle (notany #'foe-alive-p (regional-chapter-targets w c)))
+         (:relief (>= (hero-rice (world-hero w)) 2)))))
+(defun regional-chapter-prompt (g)
+  (let ((c (regional-chapter-site-near g)) (w (game-world g)))
+    (when c (if (regional-chapter-proof-ready-p w c)
+                (if (eq (seventh c) :relief) "Share 2 rice and read the ration slips" (format nil "Examine ~A" (fifth c)))
+                (case (seventh c) (:light "Restore the record's signal lamp") (:battle "Clear the ink creatures guarding the record")
+                  (:relief "Bring 2 rice balls to the basket"))))))
+(defun regional-chapter-interact (g)
+  (let* ((w (game-world g)) (c (regional-chapter-site-near g)))
+    (unless c (return-from regional-chapter-interact g))
+    (if (not (regional-chapter-proof-ready-p w c)) (game-say g (regional-chapter-prompt g) 4f0)
+        (let* ((w (if (eq (seventh c) :relief) (world-hero-update w (lambda (h) (hero-with h :rice (- (hero-rice h) 2)))) w))
+               (w (regional-chapter-evidence w c :site)))
+          (game-request (game-say (game-with g :world w) (nth 11 c) 8f0) '(:save :auto))))))
+(defun regional-chapter-choice-rows (g)
+  (let* ((w (game-world g)) (c (regional-chapter-active w)) (nid (getf (game-scene g) :npc)))
+    (when (and c (eq nid (regional-chapter-sponsor c)) (regional-chapter-ready-p w c))
+      (loop for option in (regional-chapter-options c) for action in '(:regional-chapter-a :regional-chapter-b)
+            collect (list action (first option) (second option) t)))))
+(defun regional-chapter-choice-select (g action)
+  (unless (find action (regional-chapter-choice-rows g) :key #'first)
+    (return-from regional-chapter-choice-select nil))
+  (let* ((w (game-world g)) (c (regional-chapter-active w))
+         (choice (if (eq action :regional-chapter-a) :a :b)) (option (regional-chapter-option c choice))
+         (town (eighth c)) (other (ninth c)))
+    (destructuring-bind (label hint response consequence food tools trust other-trust accord) option
+      (declare (ignore label hint))
+      (setf w (regional-chapter-set w c :decision choice)
+            w (regional-chapter-set w c :consequence consequence)
+            w (change-reputation (change-reputation w town trust) other other-trust)
+            w (if (civic-closed-p w town) w (civic-adjust-food w town food))
+            w (if (civic-closed-p w town) w
+                  (civic-update w town (lambda (ledger)
+                    (setf (getf ledger :tools) (max (getf ledger :tools) (min 120 (+ tools (getf ledger :tools))))) ledger)))
+            w (world-set-flag w (list :social-accord town) (min 24 (+ accord (social-accord w town))))
+            w (world-hero-update w (lambda (h) (hero-with h :mon (+ 12 (hero-mon h)) :praise (1+ (hero-praise h)))))
+            w (campaign-log w consequence town))
+      (game-request (social-response g w response) '(:save :auto)))))
+(defun regional-chapter-quest-id (c)
+  (intern (format nil "CHAPTER-~A" (symbol-name (first c))) :keyword))
+(defun regional-chapter-npc-point (w nid)
+  (let ((e (find nid (world-of-kind w :frontier-folk) :key (lambda (e) (entity-prop e :npc)))))
+    (if e (let ((p (entity-pos e))) (list (v3-x p) (v3-z p))) '(0f0 8f0))))
+(defun regional-chapter-quest-list (g)
+  (let ((w (game-world g)))
+    (when (campaign-open-p w (game-solved g))
+      (loop for c in +regional-chapters+
+            for id = (first c)
+            for main = (and (world-flag w :campaign-extended-v1) (member id +regional-chapter-main+))
+            for here = (eq id (campaign-atlas-region-id w))
+            for done = (regional-chapter-done-p w c)
+            collect
+            (multiple-value-bind (desc point)
+                (cond (done (values (regional-chapter-state w c :consequence) nil))
+                      ((not here) (values (format nil "Travel to ~A to continue the inquiry." (campaign-atlas-title id)) '(0f0 8f0)))
+                      ((not (regional-chapter-state w c :started))
+                       (values "Speak to the local road, trade or mill keeper." (regional-chapter-npc-point w (regional-chapter-sponsor c))))
+                      ((not (regional-chapter-state w c :interview))
+                       (values "Interview the second witness to find the original record." (regional-chapter-npc-point w (regional-chapter-witness c))))
+                      ((not (regional-chapter-state w c :evidence))
+                       (values (format nil "Investigate ~A. ~A; a restored refuge or recovered reliquary also yields a trusted copy."
+                                       (fifth c) (case (seventh c) (:search "Read the record") (:light "Light the lamp") (:battle "Clear the ink creatures") (:relief "Share two rice balls")))
+                               (regional-chapter-point w c)))
+                      (t (values "Return to the keeper. Choose how the evidence will be used." (regional-chapter-npc-point w (regional-chapter-sponsor c)))))
+              (cons (make-quest :id (regional-chapter-quest-id c) :title (second c) :text desc :at point :side (not main)) (not (null done))))))))
+(defvar *regional-chapter-batch-cache* (make-hash-table :test #'eq :weakness :key))
+(defun regional-chapter-batches (g)
+  (let* ((c (regional-chapter-site-near g 85f0)) (terrain (game-terrain g)))
+    (when c
+      (let* ((point (regional-chapter-point (game-world g) c)) (x (first point)) (z (second point))
+             (key (list (first c) point)) (old (gethash terrain *regional-chapter-batch-cache*)))
+        (when (equal (car old) key) (return-from regional-chapter-batches (cdr old)))
+        (let* ((h (terrain-height terrain x z)) (gold (rgb .8 .62 .33)) (stone (rgb .57 .54 .48))
+               (parts (list (dungeon-box x (+ h .19f0) z .75f0 .19f0 .6f0 stone)
+                            (dungeon-box x (+ h .65f0) z .56f0 .4f0 .35f0 stone)
+                            (dungeon-box x (+ h 1.09f0) z .68f0 .09f0 .43f0 gold)
+                            (dungeon-box x (+ h 1.21f0) z .50f0 .04f0 .32f0 (rgb .91 .82 .59) 0f0 :paper)
+                            (dungeon-box x (+ h 1.26f0) z .33f0 .02f0 .03f0 (rgb .28 .20 .24))
+                            (dungeon-box x (+ h 1.26f0) (+ z .15f0) .25f0 .02f0 .03f0 (rgb .28 .20 .24))))
+               (batches (model-parts->batches key (game-meshes g) parts :surfaces (game-surfaces g) :outline 1f0)))
+          (setf (gethash terrain *regional-chapter-batch-cache*) (cons key batches)) batches)))))
+(defun regional-chapter-epilogue (w)
+  (let ((pages (loop for c in +regional-chapters+ when (regional-chapter-done-p w c)
+                     collect (regional-chapter-state w c :consequence))))
+    (when pages
+      (cons "The Roads After the Moon" (cons "The Covenant is not only the words of a council. These were the choices made in the settlements." pages)))))
+
 (defparameter +campaign-primary-towns+ '(:petalbrook :whitepine :sunreed :lotus-landing))
 (defun campaign-p (w) (world-flag w :campaign-v1))
 (defun campaign-arc (id) (assoc id +campaign-arcs+))
@@ -171,7 +459,7 @@
                     (format nil "~A completed. The record remembers ~A." (campaign-title arc) choice) id))))
 
 (defun campaign-charter (w choice)
-  (unless (and (campaign-witness-ready-p w) (not (world-flag w :campaign-charter)) (member choice '(:open :regulated :local)))
+  (unless (and (campaign-council-ready-p w) (not (world-flag w :campaign-charter)) (member choice '(:open :regulated :local)))
     (return-from campaign-charter w))
   (let ((w (world-set-flag w :campaign-charter choice)))
     (dolist (v +frontier-villages+)
@@ -207,8 +495,9 @@
 (defun campaign-registry (registry)
   "Apply stable definitions on startup and load. Base encounters retain their
    old behavior outside campaign; the campaign's Kakko den adds a causal gate."
-  (let ((r (funcall (add-effect :adventure #'adventure-effect)
-                    (funcall (add-effect :campaign #'campaign-effect) registry))))
+  (let ((r (funcall (add-effect :regional-chapter #'regional-chapter-effect)
+                    (funcall (add-effect :adventure #'adventure-effect)
+                    (funcall (add-effect :campaign #'campaign-effect) registry)))))
     (dolist (id '(:whitepine :sunreed :ironvale))
       (let* ((arc (campaign-arc id)) (p (campaign-coordinates arc)))
         (setf r (funcall (add-encounter :id (campaign-encounter-id id) :title (campaign-title arc) :pos (v3 (first p) 0f0 (second p))
@@ -254,7 +543,7 @@
 
 (defun campaign-start (g &optional (difficulty :normal))
   (let* ((g (living-world-start g difficulty))
-         (w (progression-initialize (world-set-flag (game-world g) :campaign-v1 t) :fresh t))
+         (w (progression-initialize (world-set-flag (world-set-flag (game-world g) :campaign-v1 t) :campaign-extended-v1 t) :fresh t))
          (w (world-with w :zones nil))
          (w (if (serpent-p w) (world-set-flag (change-reputation (change-reputation w :lotus-landing 12) :sunreed -6)
                                               :race-origin :reed-exile) w))
@@ -272,7 +561,7 @@
     ((eq nid :bunbuku)
      (cond ((not (world-flag w :campaign-briefed))
             (values t (list (list "Bunbuku" "I found a torn courier ledger. Four town seals, and every witness's name scratched away. I think somebody tried to make a terrible command look like a natural disaster.")
-                            (list "Cho" "First, restore the Lantern Court. Then we can travel safely. Find the keepers in any order: Petalbrook, Whitepine, Sunreed and Lotus Landing.")
+                            (list "Cho" "First, restore the Lantern Court. Then we can travel safely. Find the four keepers in any order: Petalbrook, Whitepine, Sunreed and Lotus Landing. The people at Jade Coast, Sable Reach and Crownlands also hold testimony the Council must hear.")
                             (list "Bunbuku" (if (serpent-p w) "Reed-born, aren't you? Some elders will recognize your family's history. No one can tell you that your birth is a mistake." "You don't owe me a prophecy. Just listen to the people who live under this moon.")))
                     '((:campaign :brief)) nil))
            ((and (world-flag w (list :cleared :campaign-redactor)) (member :moon-pool solved) (not (world-flag w :ring-freed)))
@@ -286,9 +575,13 @@
     (t (let* ((arc (campaign-contact-arc w nid)) (id (and arc (first arc)))
               (name (and arc (campaign-witness-name w nid))) (state (and arc (campaign-arc-state w id))))
          (cond
-           ((and (eq id :petalbrook) (not (campaign-atlas-remote-p w)) (campaign-witness-ready-p w) (not (world-flag w :campaign-charter)))
-            (values t (list (list name "The four witnesses have sent their pages. They know that the Redactor's command was wrong. They disagree about what law should replace it.")
-                            (list "Cho" "Choose openly. The villages will change their rules and the border companies' truce will reflect your decision.")) nil t))
+           ((and (eq id :petalbrook) (not (campaign-atlas-remote-p w)) (campaign-council-ready-p w) (not (world-flag w :campaign-charter)))
+            (values t (append (list (list name "The four original witnesses have sent their pages. They know that the Redactor's command was wrong. They disagree about what law should replace it."))
+                              (loop for region in +regional-chapter-main+
+                                    for chapter = (regional-chapter region)
+                                    when (regional-chapter-done-p w chapter)
+                                      collect (list name (regional-chapter-state w chapter :consequence)))
+                              (list (list "Cho" "Choose openly. The villages will change their rules and the border companies' truce will reflect your decision."))) nil t))
            ((eq state :unheard) (values t (list (list name (campaign-opening-line arc))) (list (list :campaign :accept id)) t))
            ((eq state :accepted)
             (values t (list (list name (if (campaign-objective-ready-p w arc) (campaign-return-line arc) (campaign-task-line arc)))) nil t))
@@ -303,10 +596,11 @@
            (t (adventure-talk w nid)))))))
 
 (defun campaign-choice-rows (g)
+  (or (regional-chapter-choice-rows g)
   (let* ((w (game-world g)) (nid (getf (game-scene g) :npc)) (arc (and (campaign-p w) (campaign-contact-arc w nid))) (id (and arc (first arc))))
     (when arc
       (cond
-        ((and (eq id :petalbrook) (not (campaign-atlas-remote-p w)) (campaign-witness-ready-p w) (not (world-flag w :campaign-charter)))
+        ((and (eq id :petalbrook) (not (campaign-atlas-remote-p w)) (campaign-council-ready-p w) (not (world-flag w :campaign-charter)))
          '((:campaign-open "Equal schools" "Legalize fieldcraft; stronger animal trust, cautious human backlash, longer truce." t)
            (:campaign-regulated "A shared safety charter" "Permit natural fields; restrict manifested arcane fields, improve both villages' trust." t)
            (:campaign-local "Local self-rule" "Let local traditions set field law; shorter armistice, separate customs." t)))
@@ -317,9 +611,11 @@
            (:ironvale '((:campaign-local "Repair Ironvale's forge" "8 tools to the local economy; greater local trust." t)
                         (:campaign-trade "Send tools to Goldgrain" "8 tools to their mill; trust grows across the border." t)))
            (otherwise '((:campaign-public "Publish the record" "Give both villages the evidence, increase cross-border trust." t)
-                        (:campaign-protect "Let the families decide" "Protect the names while preserving the account, stronger local trust." t)))))))))
+                        (:campaign-protect "Let the families decide" "Protect the names while preserving the account, stronger local trust." t))))))))))
 
 (defun campaign-choice-select (g action)
+  (when (member action '(:regional-chapter-a :regional-chapter-b))
+    (return-from campaign-choice-select (regional-chapter-choice-select g action)))
   (let* ((w (game-world g)) (nid (getf (game-scene g) :npc))
          (arc (campaign-contact-arc w nid)) (id (and arc (first arc)))
          (chosen (find action (campaign-choice-rows g) :key #'first)))
@@ -328,7 +624,7 @@
                           (:campaign-families :families) (:campaign-companies :companies)
                           (:campaign-local :local) (:campaign-trade :trade) (:campaign-open :open)
                           (:campaign-regulated :regulated)))
-           (council (and (eq id :petalbrook) (not (campaign-atlas-remote-p w)) (campaign-witness-ready-p w) (not (world-flag w :campaign-charter))))
+           (council (and (eq id :petalbrook) (not (campaign-atlas-remote-p w)) (campaign-council-ready-p w) (not (world-flag w :campaign-charter))))
            (next (if council (campaign-charter w choice) (campaign-complete-arc w id choice))))
       (if (eq next w) (social-response g w "We need to finish what we agreed before deciding.")
           (game-request (social-response g next
@@ -383,7 +679,7 @@
       (row :campaign-first-light "A Light on the Road" "Restore all three lanterns of the Lantern Court. The brush edits radiance; stand within reach." '(-30f0 18f0) (member :lantern-court solved))
       (when (campaign-open-p w solved)
         (dolist (id +campaign-primary-towns+) (arc-row (campaign-arc id)))
-        (when (campaign-witness-ready-p w)
+        (when (campaign-council-ready-p w)
           (row :campaign-council "The Four Witnesses" "Return to Petalbrook's keeper. Choose what the Covenant will permit." (campaign-contact-point w :petalbrook) (world-flag w :campaign-charter)))
         (when (world-flag w :campaign-charter)
           (row :campaign-bell "The Bell Without Names" "Enter the Bell Court and overcome the Redactor. The ink ring seals until the fight ends." '(23f0 43f0) (world-flag w '(:cleared :campaign-redactor))))
@@ -398,7 +694,7 @@
           (when (and (world-flag w :ring-freed) (member :blight-heart solved))
             (row :campaign-last "The Eight Questions" "Enter Yamata-no-Kakko's den, wear down all eight heads and close their open mouths with SEAL." '(64f0 -60f0) (world-flag w :campaign-finished))))
         (dolist (id '(:goldgrain :ironvale)) (arc-row (campaign-arc id))))
-      (append (nreverse rows) (adventure-quest-list g)))))
+      (append (nreverse rows) (regional-chapter-quest-list g) (adventure-quest-list g) (regional-recovery-quest-list g)))))
 (defun campaign-current-quest (g)
   (let* ((rows (campaign-quest-list g)) (tracked (world-flag (game-world g) :campaign-tracked))
          (entry (and tracked (find-if (lambda (r) (and (not (cdr r)) (eq tracked (quest-id (car r))))) rows))))
@@ -429,7 +725,11 @@
         (setf w (campaign-log (campaign-restore-color (world-set-flag w :campaign-finished t) :quoted-valley 0f0 0f0 (if (game-terrain g) (+ (* 1.42f0 (world-radius (game-terrain g))) 20f0) 2600f0) :complete t)
                               "Poko closed the sentence. The charter remains in force; the world lives on."))
         (return-from campaign-tick
-          (game-request (open-story (game-with g :world w)
-                        (case (world-flag w :campaign-charter) (:open :campaign-ending-open)
-                          (:regulated :campaign-ending-regulated) (otherwise :campaign-ending-local))) '(:save :auto))))
+          (let* ((epilogue (regional-chapter-epilogue w))
+                 (registry (if epilogue (funcall (apply #'add-story :campaign-regional-epilogue epilogue) (game-registry g)) (game-registry g)))
+                 (next (game-with g :world w :registry registry
+                                      :queue (if epilogue (list :campaign-regional-epilogue) nil))))
+            (game-request (open-story next
+                          (case (world-flag w :campaign-charter) (:open :campaign-ending-open)
+                            (:regulated :campaign-ending-regulated) (otherwise :campaign-ending-local))) '(:save :auto)))))
       (if (eq old w) g (game-request (game-with g :world w) '(:save :auto))))))

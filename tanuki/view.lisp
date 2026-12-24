@@ -33,7 +33,8 @@ mandala is open, and with :talk when the tanuki is talking to it."
   (when (military-soldier-p e) (return-from entity-parts (military-entity-parts g e (entity-root g e))))
   (when (civic-destroyed-p e) (return-from entity-parts (civic-ruin-parts e (entity-root g e))))
   (unless (civic-resident-present-p (game-world g) e) (return-from entity-parts nil))
-  (when (and (eco-wild-p e) (world-flag (game-world g) :eco-initialized))
+  (when (and (eco-wild-p e) (or (world-flag (game-world g) :eco-initialized)
+                                  (eco-habitat (game-world g) (entity-prop e :eco-home))))
     (return-from entity-parts (eco-animal-model-parts g e (entity-root g e))))
   (when (eq (entity-kind e) :eco-forage)
     (return-from entity-parts (eco-forage-model (entity-root g e) (/ (eco-stock e) (eco-capacity e)))))
@@ -291,10 +292,17 @@ mandala is open, and with :talk when the tanuki is talking to it."
 (defun companion-batches (g)
   "Cho the ink-moth circles the tanuki, brighter while she is speaking."
   (let* ((p (game-player g)) (t0 (game-time g)) (a (* t0 1.25)) (pos (player-pos p))
-         (speaking (and (< t0 (game-toast-until g)) (eql 0 (search "Cho:" (game-toast g)))))
+         (speaking (or (and (< t0 (game-toast-until g)) (eql 0 (search "Cho:" (game-toast g))))
+                       (and (eq (game-mode g) :talk) (eq :cho (getf (game-scene g) :npc)))))
+         (marker (cho-marker g))
          (c (if (member (game-mode g) '(:draw :cast))
                 (v3 (+ (v3-x pos) 1.8) (+ (v3-y pos) 3.2) (v3-z pos))
                 (v3 (+ (v3-x pos) (* 1.3 (cos a))) (+ (v3-y pos) 2.3 (* 0.25 (sin (* 2.1 a)))) (+ (v3-z pos) (* 1.3 (sin a))))))
+         (c (if marker (let* ((dx (- (v3-x marker) (v3-x pos))) (dz (- (v3-z marker) (v3-z pos)))
+                               (distance (max .1f0 (sqrt (+ (* dx dx) (* dz dz)))))
+                               (fraction (min 1f0 (/ 5f0 distance))))
+                          (v3 (+ (v3-x pos) (* dx fraction)) (+ (v3-y pos) 2.2f0 (* .25f0 (sin a)))
+                              (+ (v3-z pos) (* dz fraction)))) c))
          (root (mat4-mul (mat4-translation c) (mat4-mul (mat4-rotation-y (- (/ +pi+ 2) a)) (mat4-scaling (v3 +cho-scale+ +cho-scale+ +cho-scale+))))))
     (model-parts->batches :cho (game-meshes g) (cho-model root t0 (* 0.9 (sin (* t0 24.0))) (if speaking 1.4 0.2)) :outline 1.0f0 :surfaces (game-surfaces g))))
 
@@ -993,7 +1001,7 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
 (defun game-vfx-items (g)
   "Magic is drawn near the player. A quality-dependent particle cap handles
    crowds of simultaneous casts while keeping the shape meshes and warnings."
-  (let* ((items (append (travel-items g) (vfx-items (game-registry g) (game-world g) (game-lens g) (game-time g) (player-pos (game-player g)) :range 85.0)))
+  (let* ((items (append (travel-items g) (calligraphy-live-items g) (vfx-items (game-registry g) (game-world g) (game-lens g) (game-time g) (player-pos (game-player g)) :range 85.0)))
          (cap (case (settings-graphics (game-settings g)) (:low-end 280) (:performance 650) (:balanced 1100) (t 1800)))
          (total (loop for item in items when (eq (first item) :spray) sum (emitter-count (second item)))))
     (if (<= total cap) items
@@ -1201,15 +1209,23 @@ support feet don't move when detail changes. Cached by source mesh identity."
   (let* ((mesh (batch-mesh batch)) (key (mesh-data-key mesh))
          (root (r40-actor-root (batch-key batch)))
          (kind (and (consp root) (eq (car root) :entity) (second root)))
-         (reg (game-registry g)))
+         (reg (game-registry g))
+         ;; Wing phases are already baked into each stock mesh. For low-end
+         ;; birds, simplify their posed geometry rather than submit the full
+         ;; skin (15k triangles per pair of nearby birds). Keep other skins,
+         ;; mod assets and quality mode untouched.
+         (baked-wing (and (member kind '(:frontier-bird :wild-hawk))
+                          (keywordp key)
+                          (= 0 (or (search "ORGANIC-WING-" (symbol-name key)) -1))
+                          (not (search "REST" (symbol-name key))))))
     (if (or (not (r40-actor-batch-p batch)) (< (mesh-triangle-count mesh) 200)
             ;; Mod meshes/model callbacks are never rewritten, and GPU
             ;; skins retain their vertex correspondence and palette.
-            (render-skin-for-mesh mesh) (pmap-has (registry-meshes reg) key)
+            (and (render-skin-for-mesh mesh) (not baked-wing)) (pmap-has (registry-meshes reg) key)
             (and kind (not (eq (registry-model reg kind) (registry-model (base-mod-registry) kind))))) batch
         (let* ((lite (and (keywordp key) (gethash key (lite-stock-meshes))))
                (base (if (and lite (< (mesh-triangle-count lite) (mesh-triangle-count mesh))) lite mesh))
-               (reduced (if (render-skin-for-mesh base) base (r40-actor-mesh base tier))))
+               (reduced (if (and (render-skin-for-mesh base) (not baked-wing)) base (r40-actor-mesh base tier))))
           (if (eq reduced mesh) batch (batch-with batch :key (list (batch-key batch) :r40-actor-lod tier) :mesh reduced))))))
 
 (defun r40-actor-lod-frame (frame g)
@@ -1287,6 +1303,9 @@ support feet don't move when detail changes. Cached by source mesh identity."
                                  (unless remote (when (civic-growth-p (game-world g)) (append (civic-built-road-batches g) (civic-road-project-batches g) (city-construction-batches g))))
                                  (entity-batches g)
                                  (campaign-ink-scenery-batches g (dungeon-portals-batches g))
+                                 (campaign-ink-scenery-batches g (opening-recovery-batches g))
+                                 (campaign-ink-scenery-batches g (regional-recovery-batches g))
+                                 (campaign-ink-scenery-batches g (regional-chapter-batches g))
                                  (campaign-ink-scenery-batches g (adventure-road-batches g))
                                  (unless remote (railway-train-batches g))
                                  (unless remote (ruin-dynamic-batches g))

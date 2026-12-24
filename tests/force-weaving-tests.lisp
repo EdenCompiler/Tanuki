@@ -120,5 +120,6 @@
     (check= :send-field (first (tk-call "SPELL-FORM" (tk-call "BOOK-SLOT" sw 3))))
     (check= :send-field (first (tk-call "SPELL-FORM" (tk-call "BOOK-SLOT" w 1))))
     (check= :manifest-field (first (tk-call "SPELL-FORM" (tk-call "BOOK-SLOT" w 3))))
-    (check= "Wind Needle" (first (first (tk-call "SCRIPT-PATTERNS" w))))
+    (check= 8 (length (tk-call "SCRIPT-PATTERNS" w)))
+    (check= "Wind Needle" (first (fifth (tk-call "SCRIPT-PATTERNS" w))))
     (check= :send-field (first (tk-call "SPELL-FORM" (first (tk-call "TRIAL-BOOK" :weaver)))))))

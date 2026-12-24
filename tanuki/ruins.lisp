@@ -98,7 +98,7 @@
 (defvar *ruin-gate-collider-cache* (make-hash-table :test #'eq :weakness :key))
 (defun ruin-colliders (g)
   (when (dungeon-active-p (game-world g)) (return-from ruin-colliders (dungeon-colliders g)))
-  (let ((d (ruin-near g 18.0)) (base (destructible-colliders g)))
+  (let ((d (ruin-near g 18.0)) (base (regional-recovery-colliders g (opening-recovery-colliders g (destructible-colliders g)))))
     (if (and d (not (side-trip-p g)) (not (ruin-unlocked-p (game-world g) d)))
         (let* ((cache (or (gethash base *ruin-gate-collider-cache*)
                           (setf (gethash base *ruin-gate-collider-cache*) (make-hash-table :test #'eq))))

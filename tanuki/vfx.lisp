@@ -142,6 +142,12 @@ grows with its length."
     (cond ((eq hue :fire) (art-fire v age lens))
           ((eq hue :tide) (art-water v age lens))
           ((eq hue :frost) (art-fracture v age lens))
+          ((eq hue :dust)
+           ;; Foot contact is dust, not another magical orb/firework.
+           (list (smoke-spray v o :count 6 :radius (* .55f0 s) :size (* .16f0 s)
+                                   :speed (* .8f0 s) :alpha .32f0)
+                 (spray :streak v o :count 5 :radius (* .55f0 s) :size .055f0
+                         :speed (* .75f0 s) :gravity -6f0 :hue :earth :alpha .40f0)))
           (t (append (list (shell-inst :fx-orb (at-scale o core core core) (hue-rgb hue :a) (* 1.4 (- 1.0 e) (- 1.0 e)) :melt (* 0.7 e e) :seed seed :rim 0.5)
                   (ribbon-inst :fx-rays (at-scale o reach reach reach) (hue-rgb hue :a) (* 2.6 (- 1.0 e)) (* 0.07 s (- 1.0 e)) :melt (* 0.8 e) :seed seed)
                   (spray :spark v o :count (round (+ 12 (* 10 s))) :radius (* 1.2 s) :size (* 0.08 (+ 0.6 s)) :speed (* 1.9 s) :gravity -3.0))
@@ -161,7 +167,7 @@ grows with its length."
                     (art-stroke :fx-comet-stroke (v3+ o (v3 0 .36 0)) (scaling r .4 r) (+ 2.1 (* age 4.6)) :leaf (* .75 fade) .05 8.0)
                     (spray :petal v o :count 14 :radius r :size .13 :speed -1.0 :hue :leaf))))))
 
-(defun paint-shock (v age lens)
+(defun paint-magical-shock (v age lens)
   "A shock wave: a dome of light rolling outward over two rings of light, a turning magic circle under them, dust thrown up, and streaks of light flung outward."
   (let* ((life (vfx-life v)) (e (saturate (/ age life))) (o (vfx-origin v lens)) (s (vfx-size v)) (hue (vfx-hue v)) (reach (* s (ease-out e))) (seed (vfx-seed v)))
     (list (shell-inst :fx-ring-thin (at-scale o reach 1.0 reach) (hue-rgb hue :a) (* 3.2 (- 1.0 e)) :melt (* 0.7 e) :seed seed)
@@ -171,6 +177,24 @@ grows with its length."
           (spray :spark v (v3+ o (v3 0.0 0.2 0.0)) :count 22 :radius s :size 0.12 :speed (* 1.5 s) :gravity -2.0 :alpha 0.9)
           (spray :streak v (v3+ o (v3 0.0 0.3 0.0)) :count 20 :radius 1.0 :size 0.06 :speed (* 2.2 s) :gravity -4.0)
           (smoke-spray v o :count 12 :radius (* 0.45 s) :size (* 0.18 (+ 1.0 s)) :speed 0.9 :alpha 0.4))))
+
+(defun paint-shock (v age lens)
+  "Physical earth impacts have a traveling ground wave, local soil and
+   a dissipating edge, distinct from magic's luminous dome."
+  (if (member (vfx-hue v) '(:earth :dust))
+      (let* ((e (art-progress v age)) (fade (art-fade e))
+             (s (min 8f0 (vfx-size v))) (r (* s (+ .08f0 (* .92f0 (ease-out e)))))
+             (o (art-ground v lens .10f0)) (seed (vfx-seed v)))
+        (append
+         (loop for i below 8 for a = (* +tau+ (/ i 8f0))
+               for b = (+ a (* .76f0 (/ +tau+ 8f0)))
+               for p = (lens-point lens (+ (vfx-x v) (* r (cos a))) (+ (vfx-z v) (* r (sin a))) .08f0)
+               for q = (lens-point lens (+ (vfx-x v) (* r (cos b))) (+ (vfx-z v) (* r (sin b))) .08f0)
+               collect (calligraphy-segment p q (* .04f0 (min s 3f0)) :earth (* .80f0 fade) (+ seed i)))
+         (list (smoke-spray v o :count 12 :radius (* r .75f0) :size (* .12f0 s) :speed .8f0 :alpha (* .35f0 fade))
+               (spray :streak v o :count 12 :radius (* .7f0 r) :size .09f0 :speed (* 1.1f0 s)
+                       :gravity -8f0 :hue :earth :alpha .68f0))))
+      (paint-magical-shock v age lens)))
 
 (defun paint-pillar (v age lens)
   "A column of light that shoots up, then thins away: a glassy shaft round a white-hot core, two ribbons of light spiralling up it, a magic circle at its foot, stars rising round it."
@@ -339,8 +363,11 @@ The tail finisher traces a full circle; the other two sweep opposite ways."
   (declare (ignore v age lens))
   '())
 
+(defun paint-calligraphy-release (v age lens)
+  (art-calligraphy-release v age lens))
+
 (defparameter +vfx-painters+
-  '((:burst . paint-burst) (:ring . paint-ring) (:shock . paint-shock) (:pillar . paint-pillar) (:bolt . paint-bolt)
+  '((:calligraphy-release . paint-calligraphy-release) (:burst . paint-burst) (:ring . paint-ring) (:shock . paint-shock) (:pillar . paint-pillar) (:bolt . paint-bolt)
     (:beam . paint-beam) (:slash . paint-slash) (:claw-trail . paint-claw-trail) (:text . paint-text) (:embers . paint-embers) (:heal . paint-heal)
     (:sigil . paint-sigil) (:fissure . paint-fissure) (:dome . paint-dome) (:flash . paint-flash) (:runes . paint-runes))
   "The effect kinds the base game draws, each with the name of its painter.")
@@ -437,7 +464,7 @@ A foe whose brain wrote a :tele-kind (:circle :line :ring :fan) is shown that sh
                   when (and painter (<= 0.0 age (vfx-life v))
                             (or (null range) (< (xz-distance pp (v3 (vfx-x v) 0.0 (vfx-z v))) range)
                                 (< (xz-distance pp (v3 (vfx-to-x v) 0.0 (vfx-to-z v))) range))) append (append (funcall painter v age lens) (shader-effect-items v age lens)))
-            (loop for e in (world-entity-list world)
+            (loop for e in (living-foes registry world)
                   when (and (entity-foe registry e) (foe-alive-p e) (or (null range) (< (xz-distance pp (entity-pos e)) range))) append (append (foe-auras registry e clock time lens) (physics-aura-items world e (ground-pos lens e 0.0) time)))
             (player-auras world clock time pp)
             (physics-aura-items world nil pp time)
