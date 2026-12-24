@@ -137,7 +137,7 @@ static void place_monument(Game *g,int town){
     for(int i=0;i<24;i++){
         float angle=hall->yaw+i*LEAF_TAU/24;Vec3 p=vadd(hall->pos,V3(radius*sinf(angle),0,radius*cosf(angle)));
         p.y=terrain_height(g->terrain,p.x,p.z);
-        if(site_clear(g,p)){*m=(HistoryMonument){p,hall->yaw,20,true};char text[144];snprintf(text,sizeof text,"%s raised a memorial to its recorded history.",town_name(town));if(!g->terrain->reference_grid)write_event(g,CH_CONSTRUCTION,town,0,0,text,true);return;}
+        if(site_clear(g,p)){*m=(HistoryMonument){p,hall->yaw,20,true};g->source_monument_ids[town]=source_entity_create(g);char text[144];snprintf(text,sizeof text,"%s raised a memorial to its recorded history.",town_name(town));if(!g->terrain->reference_grid)write_event(g,CH_CONSTRUCTION,town,0,0,text,true);return;}
     }
 }
 void chronicle_tick(Game *g){

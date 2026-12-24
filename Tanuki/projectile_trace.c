@@ -197,6 +197,8 @@ static uint32_t original_civic_id(const Game *g,ShotKind kind,int i){
     case SHOT_SOLDIER:{const Creature *c=g->creatures+i;unsigned last=0;
         for(size_t j=0;j<n;j++)if(p[j].town==c->town&&p[j].role==CIVIC_PLOT_STALL&&p[j].id>last)last=p[j].id;
         return last+1+c->role;}
+    case SHOT_OBJECT:return g->source_object_ids[i]?g->source_object_ids[i]:20000u+kind*1000u+i;
+    case SHOT_MONUMENT:return g->source_monument_ids[i]?g->source_monument_ids[i]:20000u+kind*1000u+i;
     default:return 20000u+kind*1000u+i;
     }
 }

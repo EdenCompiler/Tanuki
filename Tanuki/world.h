@@ -549,6 +549,12 @@ typedef struct {
     ResidentRoute cold_routes[COLD_CITIZEN_LIMIT];
     uint16_t source_immigrants[TOWN_COUNT];
     uint32_t source_migration_starts;
+    /* R39's world-add registry: persistent IDs are independent of pooled slots. */
+    _Alignas(8) uint32_t source_wild_citizen_target[MAX_CREATURES];
+    struct {uint32_t id,seed;} source_actor_ids[MAX_CREATURES];
+    uint32_t source_building_ids[MAX_BUILDINGS],source_object_ids[MAX_OBJECTS];
+    uint32_t source_shot_ids[MAX_PROJECTILES],source_loot_ids[MAX_LOOT],source_reward_ids[MAX_SOURCE_REWARDS];
+    uint32_t source_monument_ids[TOWN_COUNT];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -586,6 +592,9 @@ void game_notice_for(Game *g,const char *text,float seconds);
 float game_notice_alpha(const Game *g);
 void game_history(Game *g, const char *text);
 Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int town);
+Creature *game_spawn_existing(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int town);
+uint32_t source_entity_create(Game *g);
+uint32_t source_actor_identity(const Game *g,const Creature *c);
 void game_damage(Game *g, Creature *c, float amount);
 enum { DAMAGE_GUARD=1, DAMAGE_PIERCE=2, DAMAGE_DOT=4, DAMAGE_FIELD=8, DAMAGE_WEAVE=16, DAMAGE_BREAK=32, DAMAGE_STORM=64, DAMAGE_SHATTER=128 };
 float game_damage_status(Game *g,Creature *c,float amount,unsigned flags);

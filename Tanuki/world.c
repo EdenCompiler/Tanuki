@@ -89,7 +89,13 @@ static float species_health(Species s) {
     const BeastSpec *b = beast_spec(s);
     return b ? b->hp : s == WOLF ? 24 : s == WISP ? 18 : 16;
 }
-Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int town) {
+uint32_t source_entity_create(Game *g){
+    /* Authored initial entities already own IDs. The allocator becomes live
+       after ecology_init; simulation-only fixtures can use the native rules. */
+    if(!g||!g->terrain||!g->terrain->reference_grid||!g->source_living_next)return 0;
+    return source_living_allocate(g);
+}
+Creature *game_spawn_existing(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int town) {
     int i;
     for (i = 0; i < g->creature_count; i++)
         if (!g->creatures[i].alive&&!g->life_journey[i]&&source_foe_dying_age(g,g->creatures+i)<0)
@@ -121,6 +127,8 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
                     .age = 200,
                     .breed = 120 + random01(g) * 120,
                     .last_chat_day = -1};
+    g->source_actor_ids[i].id=0;g->source_actor_ids[i].seed=c->seed;
+    g->source_wild_citizen_target[i]=0;
     g->source_foe_life[i]=(SourceFoeLife){0};g->source_boss[i]=(SourceBossRuntime){0};g->source_foe_difficulty[i]=g->source_adventure_difficulty;
     memset(&g->source_kinetic_foe[i],0,sizeof g->source_kinetic_foe[i]);g->source_kinetic_foe[i].seed=c->seed;
     if(hostile&&source_foe_hit_hearts(g,s)>0){
@@ -133,6 +141,73 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
         if(s==SHELL||s==ARCHIVE_WARDEN)c->shield=true;
     }
     return c;
+}
+Creature *game_spawn(Game *g,Species s,Vec3 p,bool hostile,bool sapient,int town){
+    Creature *c=game_spawn_existing(g,s,p,hostile,sapient,town);
+    if(c){int i=c-g->creatures;g->source_actor_ids[i].id=source_entity_create(g);}
+    return c;
+}
+uint32_t source_actor_identity(const Game *g,const Creature *c){
+    if(!c||!g)return 0;
+    uintptr_t p=(uintptr_t)c,base=(uintptr_t)g->creatures;
+    if(p<base||p>=base+(size_t)g->creature_count*sizeof *c||(p-base)%sizeof *c)return 0;
+    int i=(int)((p-base)/sizeof *c);
+    const ResidentLife *l=life_record(g,c);
+    if(l)return resident_reference_identity(g,c,l);
+    if(c->soldier&&c->town>=0&&c->town<TOWN_COUNT&&c->role>=0&&c->role<10){
+        size_t count;const SourceCivicPlot *plots=civic_source_plots(&count);uint32_t last=0;
+        for(size_t j=0;j<count;j++)if(plots[j].town==c->town&&plots[j].role==CIVIC_PLOT_STALL&&plots[j].id>last)last=plots[j].id;
+        if(last)return last+1+c->role;
+    }
+    if(c->habitat&&g->source_wild_ids[i].seed==c->seed&&g->source_wild_ids[i].id)return g->source_wild_ids[i].id;
+    if(g->source_actor_ids[i].seed==c->seed)return g->source_actor_ids[i].id;
+    return 0;
+}
+typedef struct {uint16_t id;uint8_t kind;float x,z;} SourceInitialIdentity;
+#include "r39_initial_identity.h"
+static unsigned initial_identity_kind(const WorldObject *o){
+    if(o->kind==OBJECT_WITHERED)return 2;
+    if(o->kind==OBJECT_LANTERN)return 3;
+    if(o->kind==OBJECT_SPROUT)return 4;
+    if(o->shrine&&o->kind==OBJECT_STONE)return o->role==SHRINE_PLINTH?6:5;
+    if(o->kind==OBJECT_WATER)return 7;
+    if(o->kind==OBJECT_STONE||o->kind==OBJECT_CRATE||o->kind==OBJECT_BARREL||o->kind==OBJECT_POT)return 1;
+    return 0;
+}
+static uint32_t initial_entity_at(unsigned kind,Vec3 p){
+    for(unsigned j=0;j<sizeof source_initial_identity/sizeof *source_initial_identity;j++){
+        const SourceInitialIdentity *a=source_initial_identity+j;
+        if(a->kind==kind&&fabsf(a->x-p.x)<.06f&&fabsf(a->z-p.z)<.06f)return a->id;
+    }
+    return 0;
+}
+static void source_initial_registry(Game *g,bool old_save){
+    if(!g->terrain->reference_grid||!g->source_living_next)return;
+    unsigned body=774;
+    for(int i=0;i<g->object_count;i++){
+        const WorldObject *o=g->objects+i;unsigned kind=initial_identity_kind(o);
+        if(!g->source_object_ids[i]){
+            uint32_t id=initial_entity_at(kind,o->body.pos);
+            /* Static bodies may have moved in a legacy save, but retain
+               their original construction order and identity. */
+            if(kind==1&&!o->shrine&&!o->creative_spawn&&body<792)id=body++;
+            if(!id&&old_save&&o->active)id=source_entity_create(g);
+            g->source_object_ids[i]=id;
+        }
+    }
+    for(int i=0;i<g->creature_count;i++){
+        const Creature *c=g->creatures+i;if(!c->alive||c->citizen||c->habitat||g->source_actor_ids[i].id)continue;
+        uint32_t id=c->species==WISP&&c->shrine?initial_entity_at(8,c->body.pos):0;
+        if(!id&&old_save)id=source_entity_create(g);
+        g->source_actor_ids[i].id=id;g->source_actor_ids[i].seed=c->seed;
+    }
+    if(old_save){
+        for(int i=0;i<g->building_count;i++)if(g->city_lots[i].assigned&&g->buildings[i].built)g->source_building_ids[i]=source_entity_create(g);
+        for(int i=0;i<MAX_PROJECTILES;i++)if(g->shots[i].active)g->source_shot_ids[i]=source_entity_create(g);
+        for(int i=0;i<MAX_LOOT;i++)if(g->loot[i].active)g->source_loot_ids[i]=source_entity_create(g);
+        for(int i=0;i<MAX_SOURCE_REWARDS;i++)if(g->source_rewards[i].active)g->source_reward_ids[i]=source_entity_create(g);
+        for(int i=0;i<TOWN_COUNT;i++)if(g->chronicle.monuments[i].placed)g->source_monument_ids[i]=source_entity_create(g);
+    }
 }
 typedef struct { float x,z,yaw,scale; BuildingKind role; bool cottage; } VillageLot;
 static VillageLot village_lot(int town,int index) {
@@ -390,6 +465,7 @@ void game_init(Game *g, Terrain *t, uint32_t seed, Species s, PlayMode mode) {
         landmarks_init(g);
         if(t->reference_grid)matter_install_world(g);
         ecology_init(g);
+        source_initial_registry(g,false);
         resources_init(g);
         if(!t->reference_grid)matter_install_world(g);
     }
@@ -879,11 +955,12 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
             v->trust -= 12;
         }
         if (c->hostile && (g->mode == STORY || g->mode == SANDBOX)) {
-            gear_loot(g, c);
             if(source){
                 gear_source_rewards(g,c);
+                gear_loot(g,c);
                 g->combat.hitstop=fmaxf(g->combat.hitstop,.07f);
             }else{
+                gear_loot(g,c);
                 g->hero.xp += beast_is_boss(c->species) ? 35 : 12;
                 g->hero.coins += beast_is_boss(c->species) ? 12 : 2;
                 if (beast_is_boss(c->species)) {
@@ -914,6 +991,7 @@ void game_shoot(Game *g, Element e, float power, float speed) {
                                        e,
                                        true,
                                        false};
+            g->source_shot_ids[i]=source_entity_create(g);
             g->shots[i].power+=source_might_bonus(g);
             if(e!=NONE)sound_emit(g,sound_element(e),g->hero.body.pos,.19f,false);
             return;
@@ -925,7 +1003,7 @@ bool game_source_lay(Game *g,Element e,bool launch){
             Vec3 d=V3(sinf(g->hero.yaw),0,cosf(g->hero.yaw));
             g->shots[i]=(Projectile){.pos=vadd(g->hero.body.pos,vadd(V3(0,.85f,0),vmul(d,.45f))),.vel=vmul(d,13.5f),
                 .life=2.4f/13.5f,.power=4,.element=e,.active=true};
-            g->source_ground_shot[i]=1;}
+            g->source_shot_ids[i]=source_entity_create(g);g->source_ground_shot[i]=1;}
         return true;
     }return false;
 }
@@ -1694,7 +1772,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 60 };
+enum { C_SAVE_VERSION = 61 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1719,6 +1797,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 60 && h.size == offsetof(Game,source_wild_citizen_target)) ||
                (h.version == 59 && h.size == offsetof(Game,source_living_next)) ||
                (h.version == 58 && h.size == offsetof(Game,source_boss)) ||
                (h.version == 57 && h.size == offsetof(Game,source_plot_damage)) ||
@@ -1950,6 +2029,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
             uint32_t serial=resident_source_serial(&c);if(serial&&serial<16384)g->source_citizen_ids[serial]=1000+serial;
         }
     }
+    if(h.version<61)source_initial_registry(g,true);
     if(g->citizen_injury_count>MAX_CREATURES+COLD_CITIZEN_LIMIT)g->citizen_injury_count=0;
     if(h.version<43){
         for(int k=0;k<g->chronicle.recent_count;k++)g->chronicle_recent_clock[k]=g->chronicle.recent[k].day?120*(g->chronicle.recent[k].day-1):0;

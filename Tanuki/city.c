@@ -258,6 +258,7 @@ void city_growth_tick(Game *g){
             int slot=p->slot-1;
             if(slot<0||slot>=g->building_count||g->buildings[slot].built){p->active=false;continue;}
             g->buildings[slot]=p->building;g->buildings[slot].built=true;
+            g->source_building_ids[slot]=source_entity_create(g);
             g->city_lots[slot]=(CityLot){p->anchor,p->district,true};g->room_doors[slot]=(RoomDoorState){0};
             char msg[96];snprintf(msg,sizeof msg,"%s opened a new %s district building.",town_defs[t].name,city_district_name(p->district));
             community_record(g,CIVIC_REPAIR,t,msg);p->active=false;changed=true;

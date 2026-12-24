@@ -91,6 +91,7 @@ typedef struct {const CivicRoad *blueprints;size_t blueprint_count;const RoadDes
 uint32_t civic_source_building_id(const Game *g,int slot){
     if(slot<0||slot>=g->building_count)return UINT32_MAX;
     const Building *b=&g->buildings[slot];if(b->town<0||b->town>=TOWN_COUNT)return UINT32_MAX;
+    if(g->source_building_ids[slot])return g->source_building_ids[slot];
     const SourceRoadTown *src=&r39_roads[b->town];
     if(!g->city_lots[slot].assigned)for(size_t i=0;i<src->destination_count;i++){
         const RoadDestination *d=&src->destinations[i];

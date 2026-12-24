@@ -316,7 +316,7 @@ Creature *community_spawn_resident_kind(Game *g,int town,int index,bool child){
     if(town<0||town>=TOWN_COUNT||index<0)return NULL;
     Creature profile=g->terrain->reference_grid&&g->towns[town].turns>0?
         community_source_citizen_profile(g,town,index,g->source_life_serial+1):community_resident_profile(g,town,index);
-    Creature *c=game_spawn(g,profile.species,profile.body.pos,false,true,town);
+    Creature *c=game_spawn_existing(g,profile.species,profile.body.pos,false,true,town);
     if(!c)return NULL;
     c->citizen=true;c->seed=profile.seed;c->name_key=profile.name_key;c->role=index;c->job=profile.job;c->temperament=profile.temperament;
     c->appearance=profile.appearance;c->handborn=profile.handborn;c->relation=profile.relation;
@@ -1249,7 +1249,7 @@ static void reference_soldiers(Game *g){
         for(int role=0;role<count;role++)if(!present[role]&&g->source_soldier_damage[t][role]<8){
             float x=(role%2?1.f:-1.f)*(role<4?3.9f:8.5f);
             float z=-47.f+3.4f*(role/2);
-            Creature *c=game_spawn(g,town_defs[t].human?HUMAN:FOX,
+            Creature *c=game_spawn_existing(g,town_defs[t].human?HUMAN:FOX,
                                    land(g,village_world(t,x,z)),false,true,t);
             if(!c)break;
             c->citizen=c->soldier=c->handborn=true;c->role=role;
@@ -1798,6 +1798,7 @@ static uint8_t prototype_place(Game *g, const Building *site, int town, int inde
             .kind = OBJECT_INVENTION, .active = true,
             .integrity = 24, .role = (uint8_t)(224+town*2+index)
         };
+        g->source_object_ids[slot]=source_entity_create(g);
         return (uint8_t)(slot+1);
     }
     return 0;

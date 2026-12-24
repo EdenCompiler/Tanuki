@@ -166,6 +166,7 @@ static void stage_props(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
         float angle = LEAF_TAU * i / PILGRIMAGE_PROP_COUNT;
         static const float offsets[3][2]={{-3,-2},{4,1.5f},{1,5}};
         Vec3 p = source_route(g,run)?ground_at(g,target.x+offsets[i][0],target.z+offsets[i][1]):dry_ground(g, target.x + 2.8f*cosf(angle), target.z + 2.8f*sinf(angle));
+        g->source_object_ids[slot]=source_entity_create(g);
         g->objects[slot] = (WorldObject){
             .body = {.pos = p, .mass = 5, .radius = .23f, .friction = 9, .gravity_scale = 1},
             .kind = s->action == PILGRIM_LIGHT ? OBJECT_LANTERN : OBJECT_SPROUT,
@@ -426,7 +427,8 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
             int slot = reserve_object(g);
             if (slot >= 0) {
                 Vec3 p = dry_ground(g, run->last_safe_x + 2, run->last_safe_z);
-                g->objects[slot] = (WorldObject){.body = {.pos = p, .mass = 5, .radius = .23f},
+                g->source_object_ids[slot]=source_entity_create(g);
+        g->objects[slot] = (WorldObject){.body = {.pos = p, .mass = 5, .radius = .23f},
                                                .kind = OBJECT_LANTERN, .radiance = 1,
                                                .integrity = 30, .active = true};
             }

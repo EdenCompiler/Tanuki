@@ -802,6 +802,7 @@ void mod_apply(const ModRegistry *r, Game *g) {
             if(g->object_count>=MAX_OBJECTS)break;
             const ModObject *d=&r->objects[m->object_first+k];
             WorldObject *o=&g->objects[g->object_count++];
+            g->source_object_ids[o-g->objects]=source_entity_create(g);
             *o=(WorldObject){.body={.pos=V3(d->at.x,terrain_height(g->terrain,d->at.x,d->at.z)+d->at.y,d->at.z),
                .mass=d->mass,.friction=d->movable?2:9,.radius=.3f,.gravity_scale=1},.kind=d->kind,
                .active=true,.movable=d->movable,.integrity=20,.radiance=d->radiance,.growth=d->growth};

@@ -108,7 +108,7 @@ static int hash_name(const char *s) {
 }
 uint32_t ecology_source_identity(const Game *g,const Creature *c);
 static Creature *wild_spawn(Game *g, Species s, Vec3 p, unsigned home, bool female, Creature *parent) {
-    Creature *c = game_spawn(g,s,p,false,false,-1);
+    Creature *c = game_spawn_existing(g,s,p,false,false,-1);
     if (c) {
         c->habitat = (uint8_t)home;
         c->eco_female = female;
@@ -257,33 +257,78 @@ void ecology_reference_recover_citizens(Game *g){
         CitizenInjury *r=&g->citizen_injury[i];if(r->id&&r->until<g->time&&r->hp>0&&r->hp<3)r->hp++;
     }
 }
-static void citizen_panic(Game *g,Creature *c,CitizenInjury *r){
-    const ResidentLife *l=life_record(g,c);if(!l)return;
-    ResidentMind *m=&g->resident_minds[c-g->creatures];
+/* Living identity, rather than the render slot, is the ecology target.
+   A view can point to a resident actor or to the dormant census record. */
+typedef struct {Creature *active;ColdCitizen *cold;} EcoTarget;
+static bool target_present(EcoTarget v){return v.active||v.cold;}
+static Vec3 target_pos(EcoTarget v){return v.active?v.active->body.pos:v.cold->pos;}
+static const ResidentLife *target_life(const Game *g,EcoTarget v){return v.active?life_record(g,v.active):v.cold?&v.cold->life:NULL;}
+static int target_town(EcoTarget v){return v.active?v.active->town:v.cold->town;}
+static bool cold_present(const ColdCitizen *p){return p->life.live&&!p->journey&&p->town<TOWN_COUNT&&p->life.id;}
+static uint32_t target_order(const Game *g,EcoTarget v){
+    if(v.active)return ecology_source_identity(g,v.active);
+    Creature c;if(!life_cold_snapshot(v.cold,&c))return UINT32_MAX;
+    return resident_reference_identity(g,&c,&v.cold->life);
+}
+static EcoTarget citizen_target(Game *g,uint32_t id,int hint){
+    /* Prefer the existing slot, but resolve through the census on a swap. */
+    if(hint>=0&&hint<g->creature_count){
+        Creature *c=&g->creatures[hint];const ResidentLife *l=life_record(g,c);
+        if(l&&l->id==id)return (EcoTarget){.active=c};
+    }
+    for(int i=0;i<g->creature_count;i++){
+        Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
+        if(l&&l->id==id)return (EcoTarget){.active=c};
+    }
+    for(int i=0;i<g->cold_count;i++){
+        ColdCitizen *p=&g->cold_people[i];
+        if(cold_present(p)&&p->life.id==id)return (EcoTarget){.cold=p};
+    }
+    return (EcoTarget){0};
+}
+static void citizen_panic(Game *g,EcoTarget v,CitizenInjury *r){
+    const ResidentLife *l=target_life(g,v);if(!l)return;
+    ResidentMind *m=v.active?&g->resident_minds[v.active-g->creatures]:&v.cold->mind;
     if(m->id!=l->id)*m=(ResidentMind){.id=l->id,.last_alarm=-100};
     m->panic_until=r->until;m->direct_until=r->derived?0:r->until;m->derived=r->derived;
     m->panic_goal=r->threat;m->detour=false;
+    if(r->derived){
+        /* Source warning carries a spatial danger memory for 85 seconds. */
+        int slot=0;float oldest=1e20f;
+        for(int i=0;i<3;i++){
+            ResidentDanger *d=&m->dangers[i];
+            if(d->until>g->time&&xzdist(d->point,r->threat)<5){slot=i;break;}
+            if(d->until<oldest){slot=i;oldest=d->until;}
+        }
+        ResidentDanger *d=&m->dangers[slot];float prior=d->until>g->time&&xzdist(d->point,r->threat)<5?d->confidence:0;
+        *d=(ResidentDanger){.point=r->threat,.confidence=fminf(4,1+.65f*prior),.until=g->time+85};
+    }
+}
+typedef struct {Vec3 pos,threat;int town;uint32_t id;} EcoWarning;
+static void hear_warnings(Game *g,EcoTarget v,const EcoWarning *warnings,unsigned n){
+    const ResidentLife *l=target_life(g,v);if(!l||l->room)return;
+    const CitizenInjury *old=ecology_citizen_injury(g,l->id);if(old&&old->until>=g->time)return;
+    const EcoWarning *warning=NULL;uint32_t order=UINT32_MAX;
+    for(unsigned j=0;j<n;j++)if(warnings[j].town==target_town(v)&&warnings[j].id<order&&xzdist(target_pos(v),warnings[j].pos)<9){
+        warning=&warnings[j];order=warning->id;
+    }
+    if(warning){CitizenInjury *r=injury(g,l->id);if(r){r->threat=warning->threat;r->until=g->time+5;r->derived=true;citizen_panic(g,v,r);}}
 }
 void ecology_reference_warnings(Game *g){
-    /* The source uses direct living victims as the only alarm emitters.
-       No injured victim means no actor sweep. */
-    bool direct=false;for(unsigned i=0;i<g->citizen_injury_count;i++)
-        if(g->citizen_injury[i].id&&!g->citizen_injury[i].derived&&g->citizen_injury[i].until>g->time){direct=true;break;}
-    if(!direct)return;
-    for(int i=0;i<g->creature_count;i++){
-        Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);if(!l||l->room)continue;
-        const CitizenInjury *old=ecology_citizen_injury(g,l->id);if(old&&old->until>=g->time)continue;
-        const CitizenInjury *warning=NULL;uint32_t order=UINT32_MAX;
-        for(int j=0;j<g->creature_count;j++){
-            Creature *q=&g->creatures[j];const ResidentLife *ql=life_record(g,q);
-            if(!ql||ql->room||c->town!=q->town||xzdist(c->body.pos,q->body.pos)>=9)continue;
-            const CitizenInjury *r=ecology_citizen_injury(g,ql->id);if(!r||r->derived||r->until<=g->time)continue;
-            uint32_t rank=resident_reference_identity(g,q,ql);if(rank<order){warning=r;order=rank;}
-        }
-        if(warning){Vec3 threat=warning->threat;CitizenInjury *r=injury(g,l->id);if(r){
-            r->threat=threat;r->until=g->time+5;r->derived=true;citizen_panic(g,c,r);
-        }}
+    /* Snapshot only direct outdoor victims. Active and cold recipients hear
+       the same source-ordered signal; relays cannot emit another alarm. */
+    EcoWarning warnings[MAX_CREATURES+COLD_CITIZEN_LIMIT];unsigned n=0;
+    for(unsigned i=0;i<g->citizen_injury_count;i++){
+        const CitizenInjury *r=&g->citizen_injury[i];
+        if(!r->id||r->derived||r->until<=g->time)continue;
+        EcoTarget v=citizen_target(g,r->id,-1);if(!target_present(v))continue;
+        const ResidentLife *l=target_life(g,v);if(!l||l->room)continue;
+        warnings[n++]=(EcoWarning){target_pos(v),r->threat,target_town(v),target_order(g,v)};
     }
+    if(!n)return;
+    for(int i=0;i<g->creature_count;i++)hear_warnings(g,(EcoTarget){.active=&g->creatures[i]},warnings,n);
+    for(int i=0;i<g->cold_count;i++)if(cold_present(&g->cold_people[i]))
+        hear_warnings(g,(EcoTarget){.cold=&g->cold_people[i]},warnings,n);
 }
 float ecology_reference_hit(Game *g,Creature *c,float amount,Vec3 origin){
     if(!wildlife_active(c)||amount<=0)return 0;
@@ -440,7 +485,7 @@ static Creature *indexed_creature(Game *g, int which, uint32_t seed) {
    The seed check prevents a recycled creature slot inheriting old alarms. */
 static WildlifeMind *mind_of(Game *g,const Creature *c) {
     WildlifeMind *m=&g->wildlife_minds[c-g->creatures];
-    if(m->seed!=c->seed) {*m=(WildlifeMind){0};m->seed=c->seed;}
+    if(m->seed!=c->seed) {*m=(WildlifeMind){0};m->seed=c->seed;g->source_wild_citizen_target[c-g->creatures]=0;}
     return m;
 }
 unsigned ecology_memory_count(const Game *g,const Creature *c,float now) {
@@ -483,31 +528,66 @@ uint32_t ecology_source_identity(const Game *g,const Creature *c){
         const WildlifeMind *m=&g->wildlife_minds[i];if(m->seed==c->seed&&m->source_id)return m->source_id;
     }
     const ResidentLife *l=life_record(g,c);
-    return l?resident_reference_identity(g,c,l):2000u+(unsigned)(c-g->creatures);
+    uint32_t id=source_actor_identity(g,c);
+    return l?resident_reference_identity(g,c,l):id?id:2000u+(unsigned)(c-g->creatures);
 }
 static bool source_prey(const Game *g,const Creature *pred,const Creature *prey){
+    if(!prey)return false;
     const ResidentLife *l=life_record(g,prey);
     if(prey->citizen&&(!l||l->room))return false;
     return eligible_prey(pred,prey);
 }
-bool ecology_reference_feed(Game *g,Creature *pred,Creature *prey){
-    if(!wildlife_active(pred)||!source_prey(g,pred,prey))return false;
-    if(g->time<pred->eco_attack)return false;
-    remember(mind_of(g,pred),WILD_HUNT_SITE,prey->body.pos,g->time,1,180);
-    pred->eco_target=-1;pred->eco_target_seed=0;pred->eco_state=ECO_FEED;pred->eco_attack=g->time+3;
-    if(wildlife_active(prey)){
-        pred->hunger=fmaxf(0,pred->hunger-7);prey->alive=false;
-        wildlife_event(g,&g->ecology.predation,pred,"caught",ecology_species_name(prey->species),false);return true;
+static bool target_prey(const Game *g,const Creature *pred,EcoTarget v){
+    if(v.active)return source_prey(g,pred,v.active);
+    return v.cold&&cold_present(v.cold)&&!v.cold->life.room&&pred->species==WOLF&&pred->hunger>7;
+}
+static EcoTarget find_eco_target(Game *g,Creature *pred){
+    unsigned i=pred-g->creatures;
+    /* A reused wildlife slot must not inherit another wolf's target. */
+    uint32_t id=g->wildlife_minds[i].seed==pred->seed?g->source_wild_citizen_target[i]:0;
+    if(id){
+        EcoTarget v=citizen_target(g,id,pred->eco_target);
+        if(v.active){pred->eco_target=(int16_t)(v.active-g->creatures);pred->eco_target_seed=v.active->seed;}
+        else if(v.cold){pred->eco_target=-1;pred->eco_target_seed=v.cold->life.seed;}
+        return v;
     }
-    const ResidentLife *l=life_record(g,prey);if(!l)return false;
-    CitizenInjury *r=injury(g,l->id);if(!r)return false;
+    Creature *active=indexed_creature(g,pred->eco_target,pred->eco_target_seed);
+    const ResidentLife *l=active?life_record(g,active):NULL;
+    if(l)g->source_wild_citizen_target[i]=l->id; /* migrate older saves */
+    return (EcoTarget){.active=active};
+}
+static bool same_target(EcoTarget a,EcoTarget b){return target_present(a)&&(a.active==b.active&&a.cold==b.cold);}
+static void set_eco_target(Game *g,Creature *pred,EcoTarget v){
+    const ResidentLife *l=target_life(g,v);g->source_wild_citizen_target[pred-g->creatures]=l?l->id:0;
+    pred->eco_target=v.active?(int16_t)(v.active-g->creatures):-1;
+    pred->eco_target_seed=v.active?v.active->seed:v.cold?v.cold->life.seed:0;
+}
+static bool reference_feed_target(Game *g,Creature *pred,EcoTarget v){
+    if(!wildlife_active(pred)||!target_prey(g,pred,v)||g->time<pred->eco_attack)return false;
+    const ResidentLife *l=target_life(g,v);
+    CitizenInjury *r=l?injury(g,l->id):NULL;
+    if(l&&!r)return false;
+    remember(mind_of(g,pred),WILD_HUNT_SITE,target_pos(v),g->time,1,180);
+    set_eco_target(g,pred,(EcoTarget){0});pred->eco_state=ECO_FEED;pred->eco_attack=g->time+3;
+    if(v.active&&wildlife_active(v.active)){
+        pred->hunger=fmaxf(0,pred->hunger-7);v.active->alive=false;
+        wildlife_event(g,&g->ecology.predation,pred,"caught",ecology_species_name(v.active->species),false);return true;
+    }
+    if(!r)return false;
     if(r->hp>0)r->hp--;
-    if(r->hp){r->threat=pred->body.pos;r->until=g->time+12;r->derived=false;citizen_panic(g,prey,r);return true;}
-    r->until=0;r->id=0;life_depart(g,prey,true);prey->alive=false;
-    if(g->towns[prey->town].population>0)g->towns[prey->town].population--;
-    g->economy[prey->town].deaths++;
+    if(r->hp){r->threat=pred->body.pos;r->until=g->time+12;r->derived=false;citizen_panic(g,v,r);return true;}
+    int town=target_town(v);r->until=0;r->id=0;
+    if(v.active){life_depart(g,v.active,true);v.active->alive=false;}
+    else life_cold_depart(g,v.cold,true);
+    if(g->towns[town].population>0)g->towns[town].population--;
+    g->economy[town].deaths++;
     pred->hunger=fmaxf(0,pred->hunger-8);
     wildlife_event(g,&g->ecology.citizen_predation,pred,"killed","a sapient traveler",true);return true;
+}
+bool ecology_reference_feed(Game *g,Creature *pred,Creature *prey){return reference_feed_target(g,pred,(EcoTarget){.active=prey});}
+bool ecology_reference_feed_citizen(Game *g,Creature *pred,uint32_t life_id){
+    if(!life_id)return false;
+    return reference_feed_target(g,pred,citizen_target(g,life_id,-1));
 }
 static Vec3 source_away(Vec3 p,Vec3 q,uint32_t id,float distance){
     Vec3 d=vsub(p,q);d.y=0;return vadd(p,vmul(vlen(d)>.05f?vunit(d):V3(id%2?-1:1,0,0),distance));
@@ -520,12 +600,14 @@ void ecology_reference_decide(Game *g,Creature *c,bool near){
     WildlifeCandidate list[MAX_CREATURES];unsigned n=0;
     for(int i=0;i<g->creature_count;i++){
         Creature *q=&g->creatures[i];if(q==c||!q->alive)continue;
+        if(q->soldier&&!source_soldier_active(g,q))continue;
         float dx=q->body.pos.x-p.x,dz=q->body.pos.z-p.z,ds=dx*dx+dz*dz;
         if(ds>=33.f*33.f)continue;
         WildlifeCandidate item={q,ecology_source_identity(g,q),sqrtf(ds)};
         unsigned j=n++;while(j&&list[j-1].id>item.id){list[j]=list[j-1];j--;}list[j]=item;
     }
-    Creature *leader=NULL,*danger=NULL,*prey=NULL,*shared=NULL,*parent=indexed_creature(g,c->eco_parent,c->eco_parent_seed);
+    Creature *leader=NULL,*danger=NULL,*parent=indexed_creature(g,c->eco_parent,c->eco_parent_seed);
+    EcoTarget prey={0},shared={0};uint32_t prey_order=UINT32_MAX;
     const WildlifeMind *alarm=NULL;float alarm_d=12,danger_d=9,best=-1000;
     bool social_species=c->species==WOLF||c->species==DEER||c->species==SONGBIRD||c->species==HARE;
     bool kin_exists=false;uint32_t leader_id=UINT32_MAX;
@@ -539,9 +621,9 @@ void ecology_reference_decide(Game *g,Creature *c,bool near){
             if(social_species&&!(leader==parent&&parent&&!ecology_adult(c))&&ecology_adult(q)&&list[i].id<leader_id){leader=q;leader_id=list[i].id;}
             WildlifeMind *qm=mind_of(g,q);
             if(dist<alarm_d&&qm->alarm_until>g->time){alarm=qm;alarm_d=dist;}
-            if(!shared&&c->species==WOLF&&c->hunger>3.5f&&q->eco_state==ECO_HUNT){
-                Creature *a=indexed_creature(g,q->eco_target,q->eco_target_seed);
-                if(a&&source_prey(g,c,a)&&xzdist(p,a->body.pos)<24)shared=a;
+            if(!target_present(shared)&&c->species==WOLF&&c->hunger>3.5f&&q->eco_state==ECO_HUNT){
+                EcoTarget a=find_eco_target(g,q);
+                if(target_prey(g,c,a)&&xzdist(p,target_pos(a))<24)shared=a;
             }
         }
         if(d->predator&&c->hunger>3.5f&&dist<(d->flies?33:24)&&source_prey(g,c,q)){
@@ -551,14 +633,33 @@ void ecology_reference_decide(Game *g,Creature *c,bool near){
             float score=.9f*injury+(ecology_adult(c)?.4f:0)-.32f*dist;
             if(near_memory(m,WILD_FAILED_HUNT,q->body.pos,g->time,7))score-=2.5f;
             if(q->citizen)for(unsigned j=0;j<n;j++)if(list[j].c->soldier&&xzdist(q->body.pos,list[j].c->body.pos)<9)score-=4;
-            if(score>best){prey=q;best=score;}
+            /* The Lisp candidate list places wildlife before citizens;
+               equal scores retain that order, then the stable entity ID. */
+            bool wild=wildlife_active(q),old_wild=prey.active&&wildlife_active(prey.active);
+            if(score>best||(score==best&&((wild&&!old_wild)||(wild==old_wild&&list[i].id<prey_order)))){
+                prey=(EcoTarget){.active=q};best=score;prey_order=list[i].id;
+            }
         }
     }
-    if(shared)prey=shared;
+    /* The source considers every living outdoor citizen regardless of where
+       it is rendered. Compare with active prey using identical scoring. */
+    if(c->species==WOLF&&c->hunger>7)for(int i=0;i<g->cold_count;i++){
+        ColdCitizen *q=&g->cold_people[i];EcoTarget v={.cold=q};
+        if(!target_prey(g,c,v))continue;
+        float dx=q->pos.x-p.x,dz=q->pos.z-p.z,ds=dx*dx+dz*dz;
+        if(ds>=24.f*24.f)continue;
+        const CitizenInjury *ci=ecology_citizen_injury(g,q->life.id);
+        float score=.9f*(ci?3-ci->hp:0)+(ecology_adult(c)?.4f:0)-.32f*sqrtf(ds);
+        if(near_memory(m,WILD_FAILED_HUNT,q->pos,g->time,7))score-=2.5f;
+        for(unsigned j=0;j<n;j++)if(list[j].c->soldier&&xzdist(q->pos,list[j].c->body.pos)<9)score-=4;
+        uint32_t rank=target_order(g,v);
+        if(score>best||(score==best&&(!prey.active||!wildlife_active(prey.active))&&rank<prey_order)){prey=v;best=score;prey_order=rank;}
+    }
+    if(target_present(shared))prey=shared;
     const WildlifeMemory *r=near_memory(m,WILD_ATTACK,p,g->time,8);
     if(!r)r=near_memory(m,WILD_DANGER,p,g->time,6);
     if(!r)r=near_memory(m,WILD_ALARM,p,g->time,6);
-    unsigned state=ECO_WANDER;Creature *target=NULL;Vec3 goal=p;
+    unsigned state=ECO_WANDER;EcoTarget target={0};Vec3 goal=p;
     m->social=WILD_SOCIAL_NONE;
     WildlifeExperience *x=experience(g,c);
     if(g->time<x->flee_until){state=ECO_FLEE;goal=source_away(p,x->threat,id,12);}
@@ -568,10 +669,10 @@ void ecology_reference_decide(Game *g,Creature *c,bool near){
     else if(r&&(!d->predator||c->hunger<10)){state=ECO_FLEE;goal=source_away(p,r->point,id,10);m->social=WILD_SOCIAL_REMEMBERED;}
     else if(near&&!d->predator&&xzdist(p,pp)<3.2f+.6f*x->fear){state=ECO_FLEE;goal=source_away(p,pp,id,8);}
     else if(c->thirst>5&&h->water>0){state=ECO_DRINK;goal=vadd(h->water_pos,V3(1.1f*sinf((float)id),0,1.1f*cosf((float)id)));}
-    else if(prey){state=ECO_HUNT;target=prey;goal=prey->body.pos;
+    else if(target_present(prey)){state=ECO_HUNT;target=prey;goal=target_pos(prey);
         if(c->species==WOLF){
             Creature *lead=c;uint32_t lid=id;
-            for(unsigned i=0;i<n;i++){Creature *q=list[i].c;if(list[i].id<lid&&list[i].dist<15&&wildlife_active(q)&&q->species==WOLF&&q->eco_state==ECO_HUNT&&indexed_creature(g,q->eco_target,q->eco_target_seed)==prey){lead=q;lid=list[i].id;}}
+            for(unsigned i=0;i<n;i++){Creature *q=list[i].c;if(list[i].id<lid&&list[i].dist<15&&wildlife_active(q)&&q->species==WOLF&&q->eco_state==ECO_HUNT&&same_target(find_eco_target(g,q),prey)){lead=q;lid=list[i].id;}}
             if(lead!=c&&xzdist(p,goal)>3.6f){Vec3 delta=vunit(vsub(goal,lead->body.pos));float side=id%2?-1:1;
                 goal=vadd(goal,V3(-.6f*delta.x+side*2.8f*delta.z,0,-.6f*delta.z-side*2.8f*delta.x));state=ECO_FLANK;m->social=WILD_SOCIAL_PACK_FLANK;}
             else if(kin_exists)m->social=WILD_SOCIAL_PACK_LEAD;
@@ -579,14 +680,14 @@ void ecology_reference_decide(Game *g,Creature *c,bool near){
     else if(near&&c->species==WOLF&&c->hunger>8&&xzdist(p,pp)<13){state=ECO_HUNT_PLAYER;goal=pp;}
     else if(c->migration){state=ECO_MIGRATE;goal=g->ecology.habitats[c->migration-1].center;}
     else if(!d->predator&&c->hunger>3&&h->food>0){state=ECO_FORAGE;goal=vadd(h->center,V3(2.3f*sinf((float)id),0,2.3f*cosf((float)id)));}
-    else if(leader&&leader!=c&&xzdist(p,leader->body.pos)>3.2f){state=ECO_FOLLOW;target=leader;goal=vadd(leader->body.pos,V3(1.8f*sinf((float)id),0,1.8f*cosf((float)id)));m->social=ecology_adult(c)?WILD_SOCIAL_GROUP:WILD_SOCIAL_PARENT;}
+    else if(leader&&leader!=c&&xzdist(p,leader->body.pos)>3.2f){state=ECO_FOLLOW;target=(EcoTarget){.active=leader};goal=vadd(leader->body.pos,V3(1.8f*sinf((float)id),0,1.8f*cosf((float)id)));m->social=ecology_adult(c)?WILD_SOCIAL_GROUP:WILD_SOCIAL_PARENT;}
     else{
         float phase=fmodf(g->time+2.5f*(id%5),120)/120;
         if((phase<.15f||phase>.86f)&&c->species!=FOX&&c->species!=WOLF){state=ECO_REST;goal=h->center;}
         else{bool search=false;if(d->predator&&c->hunger>4)for(int i=0;i<6;i++)if(m->memories[i].kind==WILD_HUNT_SITE&&m->memories[i].expires>g->time){goal=m->memories[i].point;state=ECO_SEARCH;search=true;break;}
             if(!search){float radius=6+2*(id%5),angle=g->time*.027f+(float)id;goal=vadd(h->center,V3(radius*cosf(angle),0,radius*sinf(angle)));}}
     }
-    c->eco_state=state;c->eco_goal=goal;c->eco_target=target?(int16_t)(target-g->creatures):-1;c->eco_target_seed=target?target->seed:0;
+    c->eco_state=state;c->eco_goal=goal;set_eco_target(g,c,target);
     c->eco_decide=g->time+(near?.45f:1.4f);
 }
 static void wildlife_decide(Game *g, Creature *c, const WildlifeDef *d, bool near) {
@@ -789,17 +890,18 @@ bool ecology_move(Game *g, Creature *c, float dt) {
         wildlife_decide(g,c,d,near);
     Vec3 p = c->body.pos, goal = c->eco_goal;
     unsigned motion_state=c->eco_state;
-    Creature *target = indexed_creature(g,c->eco_target,c->eco_target_seed);
+    EcoTarget v=source?find_eco_target(g,c):(EcoTarget){.active=indexed_creature(g,c->eco_target,c->eco_target_seed)};
+    Creature *target=v.active;
     if (c->eco_state == ECO_HUNT_PLAYER)
         goal = g->hero.body.pos;
-    else if (target && c->eco_state == ECO_HUNT)
-        goal = target->body.pos;
+    else if (target_present(v) && c->eco_state == ECO_HUNT)
+        goal = target_pos(v);
     else if (target && c->eco_state==ECO_FOLLOW) {
         float noise=source?(float)ecology_source_identity(g,c):(float)(c-g->creatures);
         goal=vadd(target->body.pos,V3(1.8f*sinf(noise),0,1.8f*cosf(noise)));
-    } else if (!target && (c->eco_state==ECO_HUNT||c->eco_state==ECO_FLANK||c->eco_state==ECO_FOLLOW)) {
+    } else if (!target_present(v) && (c->eco_state==ECO_HUNT||c->eco_state==ECO_FLANK||c->eco_state==ECO_FOLLOW)) {
         if(c->eco_state!=ECO_FOLLOW)remember(mind_of(g,c),WILD_FAILED_HUNT,goal,g->time,.7f,65);
-        c->eco_state=ECO_WANDER;c->eco_target=-1;c->eco_target_seed=0;c->eco_decide=source?-1:0;
+        c->eco_state=ECO_WANDER;set_eco_target(g,c,(EcoTarget){0});c->eco_decide=source?-1:0;
     }
     unsigned state=source?motion_state:c->eco_state;
     float factor = state == ECO_HUNT || state == ECO_HUNT_PLAYER ||
@@ -866,10 +968,12 @@ bool ecology_move(Game *g, Creature *c, float dt) {
     }
     if (g->time < c->eco_attack || !c->alive)
         return true;
-    if(g->terrain->reference_grid&&c->eco_state==ECO_HUNT&&target&&
-       xzdist(moved,target->body.pos)<1.35f&&fabsf((moved.y-terrain_height(g->terrain,moved.x,moved.z))-
-       (target->body.pos.y-terrain_height(g->terrain,target->body.pos.x,target->body.pos.z)))<1.8f){
-        ecology_reference_feed(g,c,target);return true;
+    if(source&&c->eco_state==ECO_HUNT&&target_present(v)){
+        Vec3 q=target_pos(v);
+        if(xzdist(moved,q)<1.35f&&fabsf((moved.y-terrain_height(g->terrain,moved.x,moved.z))-
+           (q.y-terrain_height(g->terrain,q.x,q.z)))<1.8f){
+            reference_feed_target(g,c,v);return true;
+        }
     }
     if ((!g->terrain->reference_grid&&(c->eco_state == ECO_HUNT || c->eco_state==ECO_FLANK)) && target && (g->terrain->reference_grid?source_prey(g,c,target):eligible_prey(c,target)) &&
         xzdist(moved,target->body.pos) < 1.35f && fabsf(moved.y-target->body.pos.y) < 1.8f) {

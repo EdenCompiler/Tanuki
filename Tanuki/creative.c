@@ -217,6 +217,7 @@ bool creative_place_object(Game *g, ObjectKind kind) {
                        .creative_spawn = 1};
     const MatterShape *spec=matter_shape(kind);
     if(spec){matter_configure(o,kind,p);o->creative_spawn=1;}
+    g->source_object_ids[i]=source_entity_create(g);
     g->object_rotation[i]=(Quat){0,0,0,1};
     if (kind == OBJECT_EMBER || kind == OBJECT_WATER) {
         o->element = kind == OBJECT_WATER ? WATER : FIRE;

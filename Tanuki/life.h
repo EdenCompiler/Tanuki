@@ -19,6 +19,8 @@ void life_reference_outgoing(Game *g,int town);
 void life_cold_step(Game *g,float dt);
 void life_reconcile_town(Game *g,int town);
 void life_depart(Game *g,Creature *c,bool dead);
+bool life_cold_snapshot(const ColdCitizen *p,Creature *out);
+void life_cold_depart(Game *g,ColdCitizen *p,bool dead);
 void life_reference_needs(ResidentLife *l,float now,int civic_status,int activity);
 void life_needs_tick(Game *g);
 void life_restore(Game *g);

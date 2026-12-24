@@ -7,6 +7,7 @@ uint32_t ecology_source_identity(const Game *g,const Creature *c);
 float ecology_reference_delta(float distance,bool critical,float elapsed,float dt,unsigned id,bool mobile);
 float ecology_reference_hit(Game *g,Creature *c,float amount,Vec3 origin);
 bool ecology_reference_feed(Game *g,Creature *pred,Creature *prey);
+bool ecology_reference_feed_citizen(Game *g,Creature *pred,uint32_t life_id);
 void ecology_reference_recover_citizens(Game *g);
 void ecology_reference_warnings(Game *g);
 const CitizenInjury *ecology_citizen_injury(const Game *g,uint32_t id);

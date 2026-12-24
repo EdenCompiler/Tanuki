@@ -314,6 +314,7 @@ void object_conjure_boulder(Game *g) {
                  .mass = 1.6f, .friction = .50f, .radius = .68f, .gravity_scale = 1},
         .kind = OBJECT_ARCANE_STONE, .active = true, .movable = true, .lifetime = 8
     };
+    g->source_object_ids[slot-g->objects]=source_entity_create(g);
     g->source_arcane_pending[slot-g->objects]=source;
     g->object_rotation[slot-g->objects]=(Quat){0,0,0,1};
     game_burst(g, pos, RGB(.67f, .48f, .97f), 10);

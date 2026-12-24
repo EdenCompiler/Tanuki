@@ -259,6 +259,7 @@ void gear_loot(Game *g,const Creature *c){
         Vec3 p=c->body.pos;if(src){
             p.x+=.75f;p.z-=.70f;p.y=terrain_height(g->terrain,p.x,p.z);g->source_loot_born[i]=g->time;
         }
+        g->source_loot_ids[i]=source_entity_create(g);
         g->loot[i]=(Loot){.pos=p,.material=mat,.amount=amount,.active=true};break;
     }
     g->hero.gear_xp+=xp;if(src&&g->hero.gear_xp>10000)g->hero.gear_xp=10000;
@@ -272,17 +273,20 @@ static void source_reward_add(Game *g,const Creature *c,int kind,int amount){
         if(!g->source_rewards[i].active||g->time-g->source_rewards[i].born>40.f){slot=i;break;}
     }
     if(slot==MAX_SOURCE_REWARDS)return;
-    float a=6.28f*leaf_unit(leaf_hash2((int32_t)c->seed,70+kind));
+    uint32_t id=source_actor_identity(g,c);if(!id)id=c->seed;
+    float a=6.28f*leaf_unit(leaf_hash2((int32_t)id,70+kind));
     Vec3 p=vadd(c->body.pos,V3(1.3f*cosf(a),0,1.3f*sinf(a)));
     p.y=terrain_height(g->terrain,p.x,p.z);
+    g->source_reward_ids[slot]=source_entity_create(g);
     g->source_rewards[slot]=(SourceReward){.pos=p,.born=g->time,.kind=kind,.amount=amount,.active=true};
 }
 void gear_source_rewards(Game *g,const Creature *c){
     if(!source_gear(g)||!c||(unsigned)c->species>FROG||source_foe_hit_hearts(g,c->species)<=0)return;
     const SourceRewardDef *d=source_reward_defs+c->species;
     source_reward_add(g,c,REWARD_MON,source_foe_reward_mon(g,c,d->mon));
-    if(leaf_unit(leaf_hash2((int32_t)c->seed,81))<d->ink_chance)source_reward_add(g,c,REWARD_INK,2);
-    if(leaf_unit(leaf_hash2((int32_t)c->seed,82))<d->heart_chance)source_reward_add(g,c,REWARD_HEART,2);
+    uint32_t id=source_actor_identity(g,c);if(!id)id=c->seed;
+    if(leaf_unit(leaf_hash2((int32_t)id,81))<d->ink_chance)source_reward_add(g,c,REWARD_INK,2);
+    if(leaf_unit(leaf_hash2((int32_t)id,82))<d->heart_chance)source_reward_add(g,c,REWARD_HEART,2);
 }
 void gear_source_collect(Game *g,float dt){
     if(!source_gear(g))return;

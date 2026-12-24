@@ -314,6 +314,7 @@ static void enemy_shot(Game *g, Creature *owner,uint32_t token,Vec3 p, Vec3 dir,
                                        .element = ink_blob?NONE:e,
                                        .active = true,
                                        .enemy = true};
+            g->source_shot_ids[k]=source_entity_create(g);
             if(owner)foe_ai_tag_shot(g,k,owner,token);
             return;
         }
@@ -961,7 +962,7 @@ bool beast_source_encounter(const Game *g,const Creature *c){
 }
 static SourceBossRuntime *boss_state(Game *g,Creature *c){
     int i=(int)(c-g->creatures);SourceBossRuntime *b=g->source_boss+i;
-    if(b->seed!=c->seed||!b->id){*b=(SourceBossRuntime){.seed=c->seed,.id=++g->source_boss_serial,.at=g->time,.called_at=-10};}
+    if(b->seed!=c->seed||!b->id){*b=(SourceBossRuntime){.seed=c->seed,.id=source_actor_identity(g,c)?source_actor_identity(g,c):++g->source_boss_serial,.at=g->time,.called_at=-10};}
     if(!b->phase){
         if(c->attack>0){b->phase=BOSS_WINDUP;b->at=g->trial_phase_at[i];}
         else if(c->attack<0){b->phase=BOSS_STRIKE;b->at=g->trial_phase_at[i];}
@@ -1037,7 +1038,7 @@ static void boss_blob(Game*g,Creature*c,Vec3 direction,float speed,float hearts,
     for(int i=0;i<MAX_PROJECTILES;i++)if(!g->shots[i].active){
         foe_ai_shot_done(g,i,FOE_IGNORED);g->source_ground_shot[i]=0;
         g->shots[i]=(Projectile){.pos=vadd(c->body.pos,vadd(V3(0,1,0),vmul(direction,.9f))),.vel=vmul(direction,speed),.life=3.5f-age,.power=hearts*10,.element=NONE,.active=true,.enemy=true};
-        foe_ai_tag_shot(g,i,c,token);return;
+        g->source_shot_ids[i]=source_entity_create(g);foe_ai_tag_shot(g,i,c,token);return;
     }
 }
 static void boss_summon(Game*g,Creature*c,SourceBossRuntime*b,bool beast){

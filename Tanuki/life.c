@@ -51,6 +51,11 @@ static void cold_apply(const ColdCitizen *p,Creature *c){
     c->favor_baseline=p->favor_baseline;c->social_stance=p->social_stance;c->yaw=p->yaw;c->body.pos=p->pos;
     if(p->hp>0)c->hp=fminf(c->max_hp,p->hp);
 }
+/* A cold record is a resident just like an actor, not a second person. */
+bool life_cold_snapshot(const ColdCitizen *p,Creature *out){
+    if(!p||!p->life.live||p->journey||p->town>=TOWN_COUNT||!p->life.id)return false;
+    *out=(Creature){0};cold_apply(p,out);return true;
+}
 /* Merge the census in original entity order, independent of slot reuse or
    whether a citizen is currently represented by a rendered actor. */
 typedef struct {uint32_t order,seed;ResidentLife *life;uint16_t *home;Creature *active;ColdCitizen *cold;} CensusPerson;
@@ -236,6 +241,13 @@ void life_depart(Game *g,Creature *c,bool dead){
     g->life_journey[c-g->creatures]=0;
     g->households[c-g->creatures]=(Household){0};
 }
+void life_cold_depart(Game *g,ColdCitizen *p,bool dead){
+    Creature c;if(!life_cold_snapshot(p,&c))return;
+    if(dead)memorial(g,&c,&p->life);
+    else g->life_census[p->town].departures++;
+    p->life.live=false;p->life.room=p->life.door=p->life.work=0;p->home=0;p->journey=0;
+    g->cold_routes[p-g->cold_people]=(ResidentRoute){0};
+}
 /* Offstage refugees occupy their existing actor slot, so a moving
  * family cannot be overwritten by a wildlife or enemy spawn. */
 static void exile(Game *g,int i){
@@ -262,7 +274,7 @@ void life_remove_people(Game *g,int town,int fleeing,int deaths){
         }
         if(cold>=0){
             ColdCitizen *p=&g->cold_people[cold];
-            if(k<deaths){Creature c={0};cold_apply(p,&c);memorial(g,&c,&p->life);p->life.live=false;}
+            if(k<deaths)life_cold_depart(g,p,true);
             else {p->journey=UINT32_MAX;p->home=0;p->life.room=p->life.door=p->life.work=0;g->life_census[town].departures++;}
             continue;
         }
@@ -398,13 +410,13 @@ void life_stream(Game *g){
         g->cold_routes[candidate]=g->resident_routes[far];
         *p=cold_pack(c,g->life[far],g->resident_minds[far],g->households[far].home,0);
         c->alive=false;g->life[far]=(ResidentLife){0};g->households[far]=(Household){0};
-        Creature *active=game_spawn(g,(Species)incoming.species,incoming.pos,false,true,incoming.town);
+        Creature *active=game_spawn_existing(g,(Species)incoming.species,incoming.pos,false,true,incoming.town);
         if(!active){*p=incoming;return;} /* slot was just released */
         int i=(int)(active-g->creatures);cold_apply(&incoming,active);
         g->life[i]=incoming.life;g->resident_routes[i]=incoming_route;g->resident_minds[i]=incoming.mind;g->households[i]=(Household){active->seed,incoming.home};
         if(incoming.life.stage==LIFE_CHILD){active->body.radius*=.68f;active->body.mass*=.65f;}
     }else{
-        Creature *active=game_spawn(g,(Species)p->species,p->pos,false,true,p->town);if(!active)return;
+        Creature *active=game_spawn_existing(g,(Species)p->species,p->pos,false,true,p->town);if(!active)return;
         int i=(int)(active-g->creatures);cold_apply(p,active);
         g->life[i]=p->life;g->resident_routes[i]=g->cold_routes[candidate];g->resident_minds[i]=p->mind;g->households[i]=(Household){active->seed,p->home};
         if(p->life.stage==LIFE_CHILD){active->body.radius*=.68f;active->body.mass*=.65f;}
@@ -650,16 +662,22 @@ void life_cold_step(Game *g,float dt){
         ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
         ResidentLife *l=&p->life;ResidentRoute *r=&g->cold_routes[i];
         if(r->life_id!=l->id||r->count>5||r->next>r->count)*r=(ResidentRoute){.life_id=l->id,.last_update=g->time-1};
-        if(g->time-r->last_update<.75f)continue;
         Creature c={0};cold_apply(p,&c);c.body.radius=.24f;c.body.grounded=true;
         uint32_t id=resident_reference_identity(g,&c,l);
-        float span=life_reference_delta(100,false,g->time-r->last_update,dt,id,true);if(span<=0)continue;
+        const CitizenInjury *inj=ecology_citizen_injury(g,l->id);
+        bool fleeing=inj&&inj->until>g->time&&!l->room;
+#ifdef __ANDROID__
+        bool mobile=true;
+#else
+        bool mobile=false;
+#endif
+        float distance_to_hero=xzdist(p->pos,g->hero.body.pos);
+        float span=life_reference_delta(distance_to_hero,fleeing,g->time-r->last_update,dt,id,mobile);
+        if(span<=0)continue;
         r->last_update=g->time;
         ResidentMind *m=&p->mind;
         if(m->id!=l->id)*m=(ResidentMind){.id=l->id,.last_alarm=-100};
         int activity=resident_reference_activity(g,&c,l);
-        const CitizenInjury *inj=ecology_citizen_injury(g,l->id);
-        bool fleeing=inj&&inj->until>g->time&&!l->room;
         m->activity=(uint8_t)(fleeing?4:activity);m->activity_valid=1;
         Vec3 local=resident_reference_local_target(&c,activity),goal=village_world(c.town,local.x,local.z);
         if(activity==1&&valid_work(g,l->work,&c)){
