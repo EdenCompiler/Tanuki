@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.124 R39 architecture and mobile controls)
+# Tanuki and the Quoted Moon — Leaf native C port (0.125 R39 city frontage placement parity)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -548,3 +548,7 @@ See [R39 resident navigation parity](docs/R39-RESIDENT-NAVIGATION-PARITY.md) for
 ## 0.124 — Architecture and touch-first Android
 
 See [R39 architecture and mobile controls](docs/R39-ARCHITECTURE-AND-MOBILE.md) for source room plans, scaled furniture, collision, and shared touch layout.
+
+## 0.125 — City frontage placement
+
+See [R39 city lot parity](docs/R39-CITY-LOT-PARITY.md) for original obstacle data, source street-frontage placement, precise radius and tie rules, and sequential city growth tests.

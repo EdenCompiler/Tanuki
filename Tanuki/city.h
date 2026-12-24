@@ -6,6 +6,8 @@ const char *city_tier(int population);
 const char *city_district_name(int district);
 int city_district_count(const Game *g,int town,int district);
 int city_demand_kind(const Game *g,int town);
+float city_reference_lot_radius(const Building *b);
+bool city_reference_search(const Game *g,int town,int district,uint32_t seed,Building *out,Vec3 *anchor);
 void city_growth_tick(Game *g);
 void city_households(Game *g);
 bool city_worker_goal(const Game *g,const Creature *c,Vec3 *goal);
