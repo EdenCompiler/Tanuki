@@ -66,6 +66,9 @@ typedef enum {
     GREAT_ASTERISK, KAKKO_BODY, COMMA, TILDE, DAGGER, AMPERSAND, MOTH_SPIRIT, FROG
 } Species;
 typedef enum { HOME, SHOP, FARM, WORKSHOP, HALL, SHRINE, STOREHOUSE } BuildingKind;
+/* Source civic decorations are independent of residential building slots. */
+enum { CIVIC_PLOT_STALL=7,CIVIC_PLOT_GARDEN,CIVIC_PLOT_GATE,CIVIC_PLOT_LANTERN,CIVIC_PLOT_BENCH };
+typedef struct {uint16_t id,seed;uint8_t town,role,cottage,initial,bit;float x,z,yaw,sx,sy,sz;} SourceCivicPlot;
 typedef enum { STORY, SANDBOX, ARENA, TRAINING, WAVES } PlayMode;
 typedef enum { MANDALA, LOOM } School;
 typedef enum { NATURAL, ARCANE } Energy;
@@ -509,6 +512,7 @@ typedef struct {
     CitizenInjury citizen_injury[MAX_CREATURES+COLD_CITIZEN_LIMIT];
     uint16_t citizen_injury_count;
     _Alignas(8) ResidentRoute resident_routes[MAX_CREATURES];
+    _Alignas(8) uint32_t civic_plot_mask[TOWN_COUNT]; /* built source streetscape blueprints */
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -534,6 +538,10 @@ size_t game_building_candidates(const Game *game, RectXZ rect, uint32_t *out, si
 void game_step(Game *g, MoveInput input, float dt);
 void game_economy(Game *g);
 void game_civic_reference_turn(Game *g);
+uint16_t game_civic_growth_step(Game *g,int town);
+const SourceCivicPlot *civic_source_plots(size_t *count);
+bool civic_source_plot_built(const Game *g,const SourceCivicPlot *plot);
+bool civic_source_prop_at(const Game *g,int town,int role,float x,float z);
 void game_notice(Game *g, const char *text);
 void game_notice_for(Game *g,const char *text,float seconds);
 float game_notice_alpha(const Game *g);

@@ -3017,7 +3017,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         const CityProject *project=&g->city_projects[j];
         if(project->active)signature=leaf_hash(signature+project->building.seed*13+project->work);
         const CivicRoadPlan *p=&g->civic_roads[j];
-        signature=leaf_hash(signature+p->count+g->towns[j].road_level+g->civic_stalls[j]*103u+(p->active?p->project.key*19+1:0));
+        signature=leaf_hash(signature+p->count+g->towns[j].road_level+g->civic_stalls[j]*103u+g->civic_plot_mask[j]*109u+(p->active?p->project.key*19+1:0));
         for(int k=0;k<p->count;k++)signature=leaf_hash(signature+p->built[k].key*7+p->built[k].stage);
     }
     for (int j = 0; j < 3; j++)
@@ -3058,7 +3058,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             for (int t = 0; t < TOWN_COUNT; t++) {
                 Town *v = &g->towns[t];
                 Vec3 p = town_defs[t].pos;
-                if ((!g->civic_roads[t].count&&!g->civic_roads[t].active&&!g->civic_stalls[t]) || xzdist(focus, p) > render_range + 90)
+                if ((!g->terrain->reference_grid&&!g->civic_roads[t].count&&!g->civic_roads[t].active&&!g->civic_stalls[t]) || xzdist(focus, p) > render_range + 90)
                     continue;
                 village_streetscape(m,g,t,focus,render_range);
                 civic_roads_model(m,g,t,focus,render_range,a->low_end);

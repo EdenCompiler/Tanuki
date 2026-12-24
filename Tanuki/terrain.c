@@ -558,7 +558,49 @@ void terrain_tile(const Terrain *t, Mesh *m, int gx, int gz, int cells) {
    The iron posts deliberately differ in silhouette from paper lanterns. */
 void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) {
     if (town<0 || town>=TOWN_COUNT || g->towns[town].destroyed)return;
-    if(g->civic_stalls[town]){
+    bool source=g->terrain->reference_grid;
+    /* Built source stalls, gardens, and gates are stored independently of
+       the housing/project pool. Only visible completed plots emit geometry. */
+    if(source){
+        size_t n;const SourceCivicPlot *plots=civic_source_plots(&n);
+        for(size_t j=0;j<n;j++){
+            const SourceCivicPlot *q=plots+j;
+            if(q->town!=town||q->bit>=32||q->role==CIVIC_PLOT_LANTERN||q->role==CIVIC_PLOT_BENCH||
+               !civic_source_plot_built(g,q))continue;
+            Vec3 p=V3(q->x,0,q->z);if(xzdist(focus,p)>range)continue;
+            p.y=terrain_height(g->terrain,p.x,p.z);ModelRoot root={p,q->yaw,1};
+            Color wood=RGB(.40f,.26f,.16f),leaf=RGB(.38f,.66f,.29f),paint=RGB(.62f,.32f,.28f);
+            if(q->role==CIVIC_PLOT_STALL){
+                mesh_box(m,model_point(root,V3(0,.72f,0)),V3(1.75f,.65f,.85f),root.yaw,wood);
+                for(int x=-1;x<=1;x+=2)model_bone(m,root,V3(x*1.55f,.03f,.65f),V3(x*1.55f,2.75f,.65f),.10f,.10f,wood);
+                mesh_profile_roof(m,(ModelRoot){model_point(root,V3(0,2.75f,0)),root.yaw,1},2.08f,1.4f,.55f,ROOF_GABLE,paint);
+                for(int k=-1;k<=1;k++){
+                    mesh_box(m,model_point(root,V3(k*.52f,1.35f,-.28f)),V3(.23f,.15f,.28f),root.yaw,RGB(.56f,.39f,.24f));
+                    model_ellipsoid(m,root,V3(k*.52f,1.56f,-.28f),V3(.18f,.16f,.19f),8,RGB(.94f,.63f,.30f));
+                }
+            }else if(q->role==CIVIC_PLOT_GARDEN){
+                mesh_box(m,model_point(root,V3(0,.06f,0)),V3(3.3f,.08f,2.6f),root.yaw,RGB(.40f,.28f,.20f));
+                for(int k=-1;k<=1;k++){
+                    mesh_box(m,model_point(root,V3(k*1.55f,.20f,0)),V3(.32f,.14f,2.1f),root.yaw,leaf);
+                    for(int z=-1;z<=1;z++)model_ellipsoid(m,root,V3(k*1.55f,.35f,z*1.3f),V3(.43f,.25f,.42f),8,leaf);
+                }
+                for(int k=-1;k<=1;k+=2){
+                    mesh_box(m,model_point(root,V3(k*3.2f,.16f,0)),V3(.12f,.12f,2.6f),root.yaw,wood);
+                    mesh_box(m,model_point(root,V3(0,.16f,k*2.55f)),V3(3.3f,.12f,.12f),root.yaw,wood);
+                }
+                model_bone(m,root,V3(0,.18f,-1.1f),V3(.15f,2.65f,-1.08f),.23f,.10f,wood);
+                for(int k=-1;k<=1;k++)model_ellipsoid(m,root,V3(k*.95f,2.58f+.35f*(k==0),-1.05f),V3(.81f,.48f,.72f),10,leaf);
+            }else if(q->role==CIVIC_PLOT_GATE){
+                for(int k=-1;k<=1;k+=2){
+                    mesh_box(m,model_point(root,V3(k*4.02f,.2f,0)),V3(.86f,.22f,.58f),root.yaw,RGB(.57f,.50f,.45f));
+                    mesh_box(m,model_point(root,V3(k*4.02f,2.8f,0)),V3(.43f,2.6f,.41f),root.yaw,wood);
+                    model_ellipsoid(m,root,V3(k*4.f,3.45f,.63f),V3(.28f,.36f,.28f),10,RGB(1,.67f,.35f));
+                }
+                mesh_arch(m,root,V3(0,5.2f,0),4.02f,2.5f,.43f,.82f,16,paint);
+                model_ellipsoid(m,root,V3(0,7.73f,.50f),V3(.45f,.43f,.12f),12,RGB(.78f,.60f,.37f));
+            }
+        }
+    }else if(g->civic_stalls[town]){
         Vec3 p=village_world(town,-6.5f,-4.f);
         if(xzdist(p,focus)<range){
             p.y=terrain_height(g->terrain,p.x,p.z);
@@ -571,7 +613,7 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
                               1.5f,.8f,.28f,ROOF_GABLE,RGB(.62f,.32f,.28f));
         }
     }
-    if(!g->towns[town].road_level)return;
+    if(!source&&!g->towns[town].road_level)return;
     bool human=town_defs[town].human;
     float yaw=village_yaw(town);
     Color iron=RGB(.20f,.23f,.26f), wood=RGB(.34f,.22f,.15f);
@@ -579,7 +621,7 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
     for(int side=-1;side<=1;side+=2)
         for(unsigned j=0;j<sizeof row/sizeof row[0];++j) {
             Vec3 p=village_world(town,4.7f*side,row[j]);
-            if(xzdist(p,focus)>range||!civic_road_near(g,town,p,8)) continue;
+            if(xzdist(p,focus)>range||(source?!civic_source_prop_at(g,town,CIVIC_PLOT_LANTERN,p.x,p.z):!civic_road_near(g,town,p,8))) continue;
             p.y=terrain_height(g->terrain,p.x,p.z);
             ModelRoot r={p,yaw+(side>0?LEAF_PI:0),1};
             if(human) {
@@ -604,7 +646,7 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
             }
         }
     Vec3 p=village_world(town,7,0);
-    if(xzdist(p,focus)>range||!civic_road_near(g,town,p,10)) return;
+    if(xzdist(p,focus)>range||(!source&&!civic_road_near(g,town,p,10))) return;
     p.y=terrain_height(g->terrain,p.x,p.z);
     ModelRoot r={p,yaw,1};
     Color stone=RGB(.55f,.46f,.43f);

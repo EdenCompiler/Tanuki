@@ -433,49 +433,95 @@ static void build_next(Game *g, int i) {
 /* R39 civic-growth-step runs AFTER all villages produce and dispatch.
  * Its health check sees the actual post-export stores. The existing city,
  * military, research and population modules are later independent phases. */
-static void reference_growth(Game *g,int i){
+#include "r39_construction.h"
+const SourceCivicPlot *civic_source_plots(size_t *count){
+    if(count)*count=sizeof source_civic_plots/sizeof *source_civic_plots;
+    return source_civic_plots;
+}
+static bool plot_matches(const Game *g,int slot,const SourceCivicPlot *p){
+    const Building *b=&g->buildings[slot];
+    if(b->town!=p->town||b->role!=p->role||g->city_lots[slot].assigned)return false;
+    return p->role==FARM?xzdist(b->pos,V3(p->x,0,p->z))<.1f:p->role==HALL||b->seed==p->seed;
+}
+bool civic_source_plot_built(const Game *g,const SourceCivicPlot *p){
+    if(p->bit<32)return (g->civic_plot_mask[p->town]&(1u<<p->bit))!=0;
+    for(int k=0;k<g->building_count;k++)if(g->buildings[k].built&&plot_matches(g,k,p))return true;
+    return false;
+}
+bool civic_source_prop_at(const Game *g,int town,int role,float x,float z){
+    size_t n;const SourceCivicPlot *p=civic_source_plots(&n);
+    for(size_t k=0;k<n;k++)if(p[k].town==town&&p[k].role==role&&
+       fabsf(p[k].x-x)<.1f&&fabsf(p[k].z-z)<.1f)return civic_source_plot_built(g,p+k);
+    return false;
+}
+static const SourceCivicPlot *next_plot(const Game *g,int town,int role){
+    size_t n;const SourceCivicPlot *p=civic_source_plots(&n);
+    for(size_t k=0;k<n;k++)if(p[k].town==town&&p[k].role==role&&!civic_source_plot_built(g,p+k))return p+k;
+    return NULL;
+}
+static bool materialize_plot(Game *g,const SourceCivicPlot *p){
+    int town=p->town;
+    if(p->bit<32){
+        g->civic_plot_mask[town]|=1u<<p->bit;
+        if(p->role==CIVIC_PLOT_STALL)g->civic_stalls[town]=1;
+        if(p->role==CIVIC_PLOT_BENCH)g->civic_workbenches[town]=1;
+        return true;
+    }
+    int best=-1,score=-1;
+    for(int k=0;k<g->building_count;k++){
+        const Building *b=&g->buildings[k];
+        if(b->town!=town||b->built||g->city_lots[k].assigned||
+           (g->city_projects[town].active&&g->city_projects[town].slot==k+1))continue;
+        if(plot_matches(g,k,p)){best=k;break;}
+        /* Preserve reserved halls and farm slots, and use unassigned house
+           capacity before taking an unrelated planned residential slot. */
+        if(b->role==HALL||b->role==FARM)continue;
+        int v=(b->role==p->role?4:0)+(k%24<12?2:0);
+        if(v>score){best=k;score=v;}
+    }
+    if(best<0)return false;
+    Building b={.pos=on_land(g,p->x,p->z),.yaw=p->yaw,.town=p->town,.role=p->role,
+        .seed=p->seed,.built=true,.source_room=p->role==FARM?0:0xA7,.source_cottage=p->cottage};
+    Vec3 raw=room_blueprint(&b);
+    b.width=raw.x*p->sx;b.height=raw.y*p->sy;b.length=raw.z*p->sz;
+    b.hp=b.max_hp=p->role==HALL?40:p->role==FARM?18:28;
+    g->buildings[best]=b;g->room_doors[best]=(RoomDoorState){0};
+    game_reindex_buildings(g);
+    return true;
+}
+uint16_t game_civic_growth_step(Game *g,int i){
     Town *v=&g->towns[i];TownResearch *r=&g->polity.research[i];
-    if(v->destroyed||v->population<2||v->hunger||v->food<3+2*economy_demand(v->population))return;
-    int pop=v->population,homes=count_buildings(g,i,HOME);
+    if(v->destroyed||v->population<2||v->hunger||v->food<3+2*economy_demand(v->population))return 0;
+    int pop=v->population,homes=count_buildings(g,i,HOME),cap=4*homes;
     int wood=(int)r->wood+(pop/4>0?pop/4:1),stone=(int)r->stone+(pop/6>0?pop/6:1);
     int desired=(int)fminf(economy_farm_capacity(i),fmaxf(1,(pop+6)/7));
-    int role=-1;
-    if(count_buildings(g,i,FARM)<desired)role=FARM;
-    else if(pop>=4*homes-2)role=HOME;
-    else if(pop>=10&&!count_buildings(g,i,SHOP))role=SHOP;
-    else if(pop>=16&&!count_buildings(g,i,WORKSHOP))role=WORKSHOP;
-    else if(pop>=20&&!count_buildings(g,i,STOREHOUSE))role=STOREHOUSE;
-    else if(pop>=12&&!g->civic_stalls[i])role=-2; /* distinct market stall */
-    else if(pop>=18&&!count_buildings(g,i,HALL))role=HALL;
-    else if(pop>=15&&town_defs[i].human&&g->civic_workbenches[i]==0)role=-3;
-    /* Later garden/gate/lantern stages remain separate. */
-    int best=-1;float dmin=1e20f;
-    if(role==-3&&wood>=5&&stone>=3&&v->tools){
-        g->civic_workbenches[i]=1;wood-=5;stone-=3;v->tools--;
-        community_record(g,CIVIC_REPAIR,i,"A human artifact workbench was completed.");
-    }else if(role==-2&&wood>=5&&stone>=3&&v->tools){
-        g->civic_stalls[i]=1;wood-=5;stone-=3;v->tools--;
-        community_record(g,CIVIC_REPAIR,i,"The village completed its first market stall.");
-    }else if(role>=0&&wood>=5&&stone>=3&&v->tools){
-        for(int k=0;k<g->building_count;k++){
-            const Building *b=&g->buildings[k];
-            if(b->town!=i||b->role!=role||b->built||b->hp<=0)continue;
-            if(g->city_projects[i].active&&g->city_projects[i].slot==k+1)continue;
-            float d=xzdist(b->pos,town_defs[i].pos);
-            if(d<dmin){dmin=d;best=k;}
-        }
-        if(best>=0){
-            g->buildings[best].built=true;wood-=5;stone-=3;v->tools--;
-            if(role==HOME)homes++;
-            char event[96];snprintf(event,sizeof event,"%s completed a civic blueprint.",town_defs[i].name);
-            community_record(g,CIVIC_REPAIR,i,event);
-        }
+    const SourceCivicPlot *p=NULL;
+    if(count_buildings(g,i,FARM)<desired)p=next_plot(g,i,FARM);
+    else if(pop>=cap-2&&(p=next_plot(g,i,HOME))){}
+    else if(pop>=10&&!count_buildings(g,i,SHOP)&&(p=next_plot(g,i,SHOP))){}
+    else if(pop>=16&&!count_buildings(g,i,WORKSHOP)&&(p=next_plot(g,i,WORKSHOP))){}
+    else if(pop>=20&&!count_buildings(g,i,STOREHOUSE)&&(p=next_plot(g,i,STOREHOUSE))){}
+    else if(pop>=12&&!g->civic_stalls[i])p=next_plot(g,i,CIVIC_PLOT_STALL);
+    else if(pop>=18&&!count_buildings(g,i,HALL))p=next_plot(g,i,HALL);
+    else if(pop>=15&&town_defs[i].human&&g->civic_workbenches[i]==0)p=next_plot(g,i,CIVIC_PLOT_BENCH);
+    else if(pop>=24){
+        const int roles[]={CIVIC_PLOT_STALL,CIVIC_PLOT_GARDEN,CIVIC_PLOT_GATE,CIVIC_PLOT_LANTERN};
+        for(unsigned k=0;k<sizeof roles/sizeof *roles&&!p;k++)p=next_plot(g,i,roles[k]);
     }
-    if(v->turns%2==0&&pop<4*homes&&pop<96){
+    uint16_t built=0;
+    if(p&&wood>=5&&stone>=3&&v->tools&&materialize_plot(g,p)){
+        wood-=5;stone-=3;v->tools--;built=p->id;
+        if(p->role==HOME)cap+=4;
+        static const char *name[]={"residence","shop","farm","workshop","village-hall","shrine","storehouse","frontier-stall","village-garden","village-gate","frontier-lantern","artifact-workbench"};
+        char msg[96];snprintf(msg,sizeof msg,"%s constructed a %s.",town_defs[i].name,name[p->role]);
+        community_record(g,CIVIC_REPAIR,i,msg);
+    }
+    if(v->turns%2==0&&pop<cap&&pop<96){
         v->population++;v->food-=2;
         if(v->turns%6==0&&g->civic_birth_due[i]<96)g->civic_birth_due[i]++;
     }
     r->wood=(uint8_t)(wood>250?250:wood);r->stone=(uint8_t)(stone>250?250:stone);
+    return built;
 }
 void game_civic_reference_turn(Game *g){
     economy_begin(g);
@@ -500,7 +546,7 @@ void game_civic_reference_turn(Game *g){
         if(v->suspicion>0)v->suspicion--;
     }
     economy_dispatch(g);
-    for(int i=0;i<TOWN_COUNT;i++)reference_growth(g,i);
+    for(int i=0;i<TOWN_COUNT;i++)game_civic_growth_step(g,i);
     economy_reference_resettle(g);
 }
 void game_economy(Game *g) {
@@ -1388,7 +1434,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 46 };
+enum { C_SAVE_VERSION = 47 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1413,6 +1459,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 46 && h.size == offsetof(Game,civic_plot_mask)) ||
                (h.version == 45 && h.size == offsetof(Game,resident_routes)) ||
                (h.version == 44 && h.size == offsetof(Game,wildlife_experience)) ||
                (h.version == 43 && h.size == offsetof(Game,source_life_serial)) ||
@@ -1563,6 +1610,12 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(h.version<47){
+        size_t n;const SourceCivicPlot *p=civic_source_plots(&n);
+        for(size_t j=0;j<n;j++)if((p[j].role==CIVIC_PLOT_STALL&&p[j].bit==0&&g->civic_stalls[p[j].town])||
+             (p[j].role==CIVIC_PLOT_BENCH&&g->civic_workbenches[p[j].town]))
+             g->civic_plot_mask[p[j].town]|=1u<<p[j].bit;
+    }
     if(h.version<44){
         g->source_life_serial=24;
         for(int i=0;i<TOWN_COUNT;i++)g->source_life_serial+=g->life_census[i].births+g->life_census[i].settlers;

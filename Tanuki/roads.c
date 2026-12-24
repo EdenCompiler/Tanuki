@@ -114,8 +114,7 @@ static bool destination_exists(const Game *g,int town,const RoadDestination *d){
     if(d->kind==3)return true; /* source village well */
     if(d->kind==4){
         if(!g->civic_stalls[town])return false;
-        Vec3 first=village_world(town,-6.5f,-4.f);
-        return xzdist(first,V3(d->x,0,d->z))<.05f;
+        return civic_source_prop_at(g,town,CIVIC_PLOT_STALL,d->x,d->z);
     }
     for(int i=0;i<g->building_count;i++){
         const Building *b=&g->buildings[i];
