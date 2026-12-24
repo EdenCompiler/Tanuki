@@ -101,6 +101,11 @@ typedef struct {
     bool human;
 } TownDef;
 extern const TownDef town_defs[TOWN_COUNT];
+/* R39 civic foundation: seed zero is the authored census. */
+static inline unsigned world_founder_variation(uint32_t seed,unsigned town) {
+    return seed ? (unsigned)(((uint64_t)seed*(town+2u)+97u*town)%7u) : 0u;
+}
+
 typedef struct {
     const char *name;
     Vec3 pos;

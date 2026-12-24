@@ -73,7 +73,8 @@ bool ecology_flying(const Creature *c) {
 static bool world_mode(const Game *g) { return g->mode == STORY || g->mode == SANDBOX; }
 static bool wildlife_active(const Creature *c) { return c->alive && c->habitat && !c->sapient; }
 static bool dry(const Game *g, float x, float z) {
-    return x*x+z*z < 1792.f*1792.f && terrain_height(g->terrain,x,z) > WATER_LEVEL+.25f;
+    float radius=g->terrain->reference_grid?1774.f:1792.f;
+    return x*x+z*z < radius*radius && terrain_height(g->terrain,x,z) > WATER_LEVEL+.25f;
 }
 static bool land_point(const Game *g, float x, float z, float radius, Vec3 *out) {
     for (float r = 0; r <= radius; r += 5)
@@ -124,6 +125,9 @@ static Creature *wild_spawn(Game *g, Species s, Vec3 p, unsigned home, bool fema
 void ecology_init(Game *g) {
     if (!world_mode(g))
         return;
+    /* R39 registry IDs: body slots end at 791, then
+       each viable habitat contributes food, water and 12 wildlife. */
+    int source_id=792;
     for (int i = 0; i < HABITAT_COUNT; ++i) {
         const HabitatDef *d = &sites[i];
         Habitat *h = &g->ecology.habitats[i];
@@ -136,6 +140,7 @@ void ecology_init(Game *g) {
         h->food = h->food_cap = (i == 2 || i == 5 || i == 8) ? 22 : 38;
         h->water = h->water_cap = h->shore ? 40 : 25;
         int salt = hash_name(d->key);
+        source_id += 2;
         for (unsigned k = 0; k < sizeof wildlife / sizeof *wildlife; ++k) {
             Species s = wildlife[k].species;
             int count = s == HARE ? 4 : s == SONGBIRD || s == DEER ? 3 : s == d->predator ? 2 : 0;
@@ -145,7 +150,14 @@ void ecology_init(Game *g) {
                 Vec3 p;
                 if (!land_point(g,h->center.x+r*cosf(a),h->center.z+r*sinf(a),20,&p))
                     p = h->center;
+                if(g->terrain->reference_grid && g->seed){
+                    float angle=LEAF_TAU*leaf_unit(leaf_hash2((int32_t)g->seed,source_id));
+                    float radius=2+5*leaf_unit(leaf_hash2(source_id,(int32_t)g->seed));
+                    Vec3 seeded;
+                    if(land_point(g,p.x+radius*cosf(angle),p.z+radius*sinf(angle),10,&seeded))p=seeded;
+                }
                 wild_spawn(g,s,p,(unsigned)i+1,(j&1)==0,NULL);
+                ++source_id;
             }
         }
     }

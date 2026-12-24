@@ -37,7 +37,7 @@ static void add(Game *g, ObjectKind type, float x, float z, bool mobile, float m
     }
 }
 void objects_init(Game *g) {
-    if(!g->seed&&(g->mode==STORY||g->mode==SANDBOX)){
+    if((!g->seed||g->terrain->reference_grid)&&(g->mode==STORY||g->mode==SANDBOX)){
         /* Canonical source world has no spellable lanterns in the opening
            garden: those eight lights are architecture, not game entities.
            The 22 authored withered trees are actual world-edit subjects. */

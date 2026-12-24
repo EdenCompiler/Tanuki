@@ -187,7 +187,7 @@ void community_found(Game *g) {
     for (int i = 0; i < BORDER_FRONT_COUNT; ++i)
         g->polity.fronts[i].tension = fronts[i].tension;
     for (int i = 0; i < TOWN_COUNT; i++) {
-        g->polity.research[i].wood = 8;
+        g->polity.research[i].wood = 8 + (g->terrain->reference_grid?world_founder_variation(g->seed,(unsigned)i)%3:0);
         g->polity.research[i].stone = 6;
         g->towns[i].artifacts = (ArtifactWorkshop){
             .parts = town_defs[i].human ? 6 : 4, .seals = town_defs[i].human ? 2 : 5

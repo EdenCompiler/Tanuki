@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.112 R38 sustained mobile performance)
+# Tanuki and the Quoted Moon — Leaf native C port (0.113 R39 dynamic world parity)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -500,3 +500,7 @@ Mobile retained rendering and code optimization: [R38 mobile hot path](docs/R38-
 The previous Common Lisp R39 implementation remains available in the Git history at [b51d466](https://github.com/EdenCompiler/Tanuki/tree/b51d466a7d8e13ed8ec464525c4c6b92e66ca2a6). The native C port is now the repository's main version.
 
 The two large reference assets are stored in losslessly compressed archive parts to make source distribution reliable. Make, CMake, and the Android/Windows build scripts automatically restore them locally; they can also be restored with `sh assets/prepare.sh`. Their original hashes are recorded in `docs/R38-ASSET-SHA256.txt`.
+
+## 0.113 — Dynamic world start parity
+
+See [R39 differential world start](docs/R39-DYNAMIC-WORLD-PARITY.md) for the independently executed Lisp oracle and native regression tests.

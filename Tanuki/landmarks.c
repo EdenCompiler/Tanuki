@@ -102,13 +102,13 @@ void landmarks_init(Game *g){
     for(size_t i=0;i<sizeof placements/sizeof *placements;i++){
         Placement p=placements[i];const ShrineDef *s=&shrine_defs[p.shrine-1];
         float x=s->x+p.x,z=s->z+p.z;Vec3 at=V3(x,terrain_height(g->terrain,x,z),z);
-        if(p.kind==255){Creature *c=game_spawn(g,WISP,at,g->seed!=0,false,-1);if(c){c->shrine=p.shrine;if(!g->seed)c->body.pos=at;}continue;}
+        if(p.kind==255){Creature *c=game_spawn(g,WISP,at,g->seed!=0&&!g->terrain->reference_grid,false,-1);if(c){c->shrine=p.shrine;if(!g->seed||g->terrain->reference_grid)c->body.pos=at;}continue;}
         if(g->object_count>=MAX_OBJECTS)break;
         bool mobile=p.kind==OBJECT_STONE&&p.role==0;
         WorldObject *o=&g->objects[g->object_count++];
         *o=(WorldObject){.body={.pos=at,.mass=mobile?2:10,.friction=mobile?2.5f:9,.radius=.3f,.gravity_scale=1},
              .kind=p.kind,.active=true,.movable=mobile,.integrity=30,.shrine=p.shrine,.role=p.role};
-        if(p.kind==OBJECT_WATER){if(!g->seed)o->body.pos.y=WATER_LEVEL;o->element=WATER;o->element_time=1e6f;}
+        if(p.kind==OBJECT_WATER){if(!g->seed||g->terrain->reference_grid)o->body.pos.y=WATER_LEVEL;o->element=WATER;o->element_time=1e6f;}
     }
 }
 int landmarks_lore_count(const Game *g){int count=0;for(int i=0;i<LORE_COUNT;i++)count+=(g->lore_found>>i)&1u;return count;}
@@ -132,7 +132,7 @@ static bool shrine_done(Game const *g,int idx){
             if(!on)return false;
         }
     }
-    for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];if(c->shrine==idx+1&&c->alive&&(g->seed?c->hostile:c->harmony<1))return false;}
+    for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];if(c->shrine==idx+1&&c->alive&&((g->seed&&!g->terrain->reference_grid)?c->hostile:c->harmony<1))return false;}
     return n>0;
 }
 void landmarks_tick(Game *g){

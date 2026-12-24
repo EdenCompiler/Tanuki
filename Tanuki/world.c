@@ -306,8 +306,9 @@ void game_init(Game *g, Terrain *t, uint32_t seed, Species s, PlayMode mode) {
     for (int i = 0; i < TOWN_COUNT; i++) {
         Town *v = &g->towns[i];
         /* Keep the original founding census and provisions. */
-        v->population = 4 + i%3;
-        v->food = 18;
+        unsigned variation=t->reference_grid?world_founder_variation(seed,(unsigned)i):0;
+        v->population = 4 + (i+variation)%3;
+        v->food = 18 + variation;
         v->tools = 5;
         v->trust = town_defs[i].human ? -8 : 12;
         v->wealth = 16;
@@ -328,18 +329,21 @@ void game_init(Game *g, Terrain *t, uint32_t seed, Species s, PlayMode mode) {
     } else {
         /* The opening circle is a social area, not a combat spawn. The
            first roaming moth guards the approach beyond the garden. */
+        if(!t->reference_grid){
         game_spawn(g, LANTERN_MOTH, on_land(g, 35, 55), true, false, -1);
         game_spawn(g, WOLF, on_land(g, -14, 27), true, false, -1);
         game_spawn(g, GUARDIAN, on_land(g, 0, 68), true, false, -1);
         game_spawn(g, FOX, on_land(g, 5, -10), false, true, -1);
         game_spawn(g, DEER, on_land(g, -9, 12), false, false, -1);
+        }
         community_found(g);
         city_households(g);
         chronicle_initialize(g,true);
         landmarks_init(g);
+        if(t->reference_grid)matter_install_world(g);
         ecology_init(g);
         resources_init(g);
-        matter_install_world(g);
+        if(!t->reference_grid)matter_install_world(g);
     }
     if (mode == STORY)
         community_record(g, CIVIC_PLAYER, -1,
