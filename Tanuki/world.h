@@ -530,6 +530,8 @@ typedef struct {
     float source_glide_time;
     _Alignas(8) SourceReward source_rewards[MAX_SOURCE_REWARDS];
     _Alignas(8) SourceFoeLife source_foe_life[MAX_CREATURES];
+    _Alignas(8) uint8_t source_adventure_difficulty; /* 0 Normal, 1 Gentle, 2 Fierce; zero migrates old saves. */
+    uint8_t source_foe_difficulty[MAX_CREATURES]; /* Each spawn captures HP and mon difficulty. */
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -568,6 +570,13 @@ void game_damage(Game *g, Creature *c, float amount);
 enum { DAMAGE_GUARD=1, DAMAGE_PIERCE=2, DAMAGE_DOT=4, DAMAGE_FIELD=8, DAMAGE_WEAVE=16, DAMAGE_BREAK=32, DAMAGE_STORM=64, DAMAGE_SHATTER=128 };
 float game_damage_status(Game *g,Creature *c,float amount,unsigned flags);
 float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,float max_dealt);
+typedef enum {ADVENTURE_HP,ADVENTURE_DAMAGE,ADVENTURE_REGEN,ADVENTURE_MON} AdventureFactor;
+void game_set_adventure_difficulty(Game *g,unsigned menu_choice);
+unsigned game_adventure_difficulty(const Game *g);
+float source_difficulty_factor(const Game *g,AdventureFactor factor);
+int source_difficulty_count(const Game *g,float amount,AdventureFactor factor);
+float source_foe_max_hearts(const Game *g,Species species);
+int source_foe_reward_mon(const Game *g,const Creature *c,int base_mon);
 float source_foe_scale(const Game *g,const Creature *c);
 float source_foe_hit_hearts(const Game *g,Species species);
 bool source_foe_poise(const Game *g,const Creature *c);

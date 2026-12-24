@@ -164,9 +164,11 @@ void app_destroy(App *a) {
     renderer_destroy(&a->renderer);
 }
 void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
+    unsigned difficulty=a->screen==CHARACTER_SELECT?a->launch_difficulty:a->settings.difficulty;
     reset_cache(a);
     a->classic_visual_reference=false;a->legacy_test_controls=false;
     game_init(&a->game, &a->terrain, seed, species, mode);
+    if(mode==STORY)game_set_adventure_difficulty(&a->game,difficulty);
     railway_generate(&a->railway, &a->terrain);
     if (mode == STORY || mode == SANDBOX)
         mod_apply(a->mods, &a->game);
@@ -205,6 +207,7 @@ static bool loadout_equip(Game *g,int row){
     return id<0?gear_equip_default(g,(GearSlot)(-1-id)):gear_equip(g,(GearId)id);
 }
 static void screen(App *a, Screen s) {
+    if(s==CHARACTER_SELECT)a->launch_difficulty=(uint8_t)a->settings.difficulty;
     if(s==SPELL_ARCHIVE && a->screen==PLAY) a->book_back=PLAY;
     else if(s==GRIMOIRE) {
         a->book_back=GRIMOIRE;
@@ -1081,6 +1084,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         return;
     }
     if (a->screen == CHARACTER_SELECT) {
+        if(a->mode==STORY)for(int k=0;k<3;k++)if(click_at(a,i,48+134*k,216,130,38)||i->pressed[KEY_1+k])a->launch_difficulty=(uint8_t)k;
         if (i->pressed[KEY_ESC]) {
             a->launch_story_kind = 0;
             screen(a, a->menu_back);
@@ -2375,7 +2379,12 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             if (current == OPTIONS) {
                 switch (row) {
                 case 0:
-                    t->difficulty = (t->difficulty + 3 + dir) % 3;
+                    if(a->options_back==PAUSE&&g->mode==STORY){
+                        game_set_adventure_difficulty(g,(game_adventure_difficulty(g)+3+dir)%3);
+                        game_save(g,a->save_path);
+                        game_notice(g,"Adventure difficulty updated; existing foes retain their original health.");
+                    }else if(a->options_back==PAUSE&&trial_active(g))game_notice(g,"Difficulty is locked for this scored trial.");
+                    else t->difficulty=(t->difficulty+3+dir)%3;
                     break;
                 case 1:
                     t->shake = !t->shake;
@@ -6738,7 +6747,8 @@ void app_render(App *a, int width, int height) {
         folio(a, 18, 31, 446, 144, plum, 11);
         txt(a, 48, 54, 24, "THE HALL OF TRAVELERS", cream);
         script_text(a, 48, 99, 37, "CHOOSE YOUR HERO", cream);
-        txt(a, 48, 185, 21, "Two paths through the same world.", brush_ink);
+        txt(a,48,185,21,"Two paths through the same world.",brush_ink);
+        if(a->mode==STORY){const char *names[]={"Gentle","Normal","Fierce"};for(int k=0;k<3;k++)button(a,48+134*k,216,130,38,names[k],a->launch_difficulty==k);}
         menu_row(a, 48, 260, 400, 61, "Tanuki / Poko", NULL, a->selection == 0);
         menu_row(a, 48, 321, 400, 61, "Serpent / Handborn", NULL, a->selection == 1);
         menu_row(a, 48, 382, 400, 61, "Begin journey", ">", false);
@@ -6947,7 +6957,7 @@ void app_render(App *a, int width, int height) {
         if (a->screen == OPTIONS) {
             count = 11;
             snprintf(items[0], 90, OPT("Difficulty: %s"),
-                     OPT((const char *[]){"Gentle", "Normal", "Fierce"}[t->difficulty]));
+                     OPT((const char *[]){"Gentle", "Normal", "Fierce"}[a->options_back==PAUSE&&g->mode==STORY?game_adventure_difficulty(g):a->options_back==PAUSE&&trial_active(g)?g->trial.difficulty:t->difficulty]));
             snprintf(items[1], 90, OPT("Screen shake: %s"), OPT(t->shake ? "On" : "Off"));
             snprintf(items[2], 90, OPT("Dialogue speed: %s"),
                      OPT((const char *[]){"Slow", "Normal", "Fast", "Instant"}[t->dialogue_speed]));

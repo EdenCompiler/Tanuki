@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.142 native advanced Mandala and Loom)
+# Tanuki and the Quoted Moon — Leaf native C port (0.143 R39 difficulty parity)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -637,3 +637,7 @@ Interoperable TQ1 source tokens and native Android clipboard; see [R39 postcard 
 Retains the C-port spell languages and Android clipboard; removes the experimental Lisp-language parser.
 
 Native advanced constructs: [stable bindings, filters, ordered iteration and Loom repeats](docs/NATIVE-ADVANCED-GLYPHCRAFT.md).
+
+## 0.143 — R39 adventure difficulty
+
+Original adventure difficulty rules, persistent world choice, and per-foe spawn scaling. See [difficulty parity](docs/R39-DIFFICULTY-PARITY.md).

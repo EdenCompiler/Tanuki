@@ -280,7 +280,7 @@ static void source_reward_add(Game *g,const Creature *c,int kind,int amount){
 void gear_source_rewards(Game *g,const Creature *c){
     if(!source_gear(g)||!c||(unsigned)c->species>FROG||source_foe_hit_hearts(g,c->species)<=0)return;
     const SourceRewardDef *d=source_reward_defs+c->species;
-    source_reward_add(g,c,REWARD_MON,d->mon);
+    source_reward_add(g,c,REWARD_MON,source_foe_reward_mon(g,c,d->mon));
     if(leaf_unit(leaf_hash2((int32_t)c->seed,81))<d->ink_chance)source_reward_add(g,c,REWARD_INK,2);
     if(leaf_unit(leaf_hash2((int32_t)c->seed,82))<d->heart_chance)source_reward_add(g,c,REWARD_HEART,2);
 }

@@ -138,7 +138,7 @@ typedef struct {
     char training_cast_source[SPELL_MAX_SOURCE];
     int training_lesson;
     bool training_sequence, training_talk;
-    uint8_t launch_story_kind;
+    uint8_t launch_story_kind,launch_difficulty;
     uint8_t cho_asks[8];
     int visiting_front, creative_spawn_group;
     const ModDialogue *mod_dialogue;

@@ -70,7 +70,7 @@ static bool receive(Game *g,Creature *attacker,Vec3 source,float power,bool hear
     bool source_mode=g->terrain&&g->terrain->reference_grid&&g->mode==STORY;
     bool source_hit=source_mode&&(hearts||(attacker&&source_foe_hit_hearts(g,attacker->species)>0));
     if(source_hit)
-        hurt=100.f*fmaxf(1,roundf(power*.1f)-gear_stats(h).guard)/source_hero_hearts(g);
+        hurt=100.f*fmaxf(1,source_difficulty_count(g,roundf(power*.1f),ADVENTURE_DAMAGE)-gear_stats(h).guard)/source_hero_hearts(g);
     /* Purchased hearts increase actual survival, not just the displayed cap. */
     if(!source_hit&&g->terrain&&g->terrain->reference_grid&&g->source_shop_bought[0])
         hurt*=((8.f+clampf(h->rank-1,0,4))/source_hero_hearts(g));

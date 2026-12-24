@@ -82,6 +82,7 @@ Creature *game_nearest_foe(Game *g, float reach) {
     }
     return best;
 }
+static float source_foe_base_hearts(const Game *g,Species s);
 static float species_health(Species s) {
     const BeastSpec *b = beast_spec(s);
     return b ? b->hp : s == WOLF ? 24 : s == WISP ? 18 : 16;
@@ -118,8 +119,12 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
                     .age = 200,
                     .breed = 120 + random01(g) * 120,
                     .last_chat_day = -1};
-    g->source_foe_life[i]=(SourceFoeLife){0};
+    g->source_foe_life[i]=(SourceFoeLife){0};g->source_foe_difficulty[i]=g->source_adventure_difficulty;
     if(hostile&&source_foe_hit_hearts(g,s)>0){
+        float factor=source_difficulty_factor(g,ADVENTURE_HP);
+        if(factor!=1){float scaled=source_foe_max_hearts(g,s),normal=source_foe_base_hearts(g,s);
+            /* The maximum is kept in native model-health units. */
+            if(normal>0)c->hp=c->max_hp=c->max_hp*(scaled/normal);}
         g->source_foe_life[i]=(SourceFoeLife){.seed=c->seed,.born=g->time,.born_valid=true};
         if(s==SHELL||s==ARCHIVE_WARDEN||s==OPEN_PARENTHESIS)c->shield=true;
     }
@@ -724,9 +729,33 @@ static const SourceCombatFoe *source_foe(const Game *g,Species s){
     if(!g->terrain||!g->terrain->reference_grid||g->mode!=STORY||(unsigned)s>FROG||source_combat_foes[s].hp<=0)return NULL;
     return source_combat_foes+s;
 }
+void game_set_adventure_difficulty(Game *g,unsigned choice){g->source_adventure_difficulty=choice==0?1:choice==2?2:0;}
+unsigned game_adventure_difficulty(const Game *g){return g->source_adventure_difficulty==1?0:g->source_adventure_difficulty==2?2:1;}
+static float difficulty_value(unsigned code,AdventureFactor factor){
+    static const float values[3][4]={{1,1,1,1},{.75f,.5f,1.5f,1},{1.5f,1.5f,.7f,1.3f}};
+    return code<3&&(unsigned)factor<4?values[code][factor]:1.f;
+}
+float source_difficulty_factor(const Game *g,AdventureFactor factor){
+    return g&&g->terrain&&g->terrain->reference_grid&&g->mode==STORY?difficulty_value(g->source_adventure_difficulty,factor):1.f;
+}
+int source_difficulty_count(const Game *g,float amount,AdventureFactor factor){
+    return amount>0?(int)fmaxf(1,ceilf(amount*source_difficulty_factor(g,factor)-.001f)):0;
+}
+static float source_foe_base_hearts(const Game *g,Species s){const SourceCombatFoe *f=source_foe(g,s);return f?f->hp:0;}
+float source_foe_max_hearts(const Game *g,Species s){return source_difficulty_count(g,source_foe_base_hearts(g,s),ADVENTURE_HP);}
+static unsigned source_spawn_difficulty(const Game *g,const Creature *c){
+    return c>=g->creatures&&c<g->creatures+g->creature_count?g->source_foe_difficulty[c-g->creatures]:g->source_adventure_difficulty;
+}
+static float source_spawn_hearts(const Game *g,const Creature *c){
+    float base=source_foe_base_hearts(g,c->species);
+    return base>0?fmaxf(1,ceilf(base*difficulty_value(source_spawn_difficulty(g,c),ADVENTURE_HP)-.001f)):0;
+}
+int source_foe_reward_mon(const Game *g,const Creature *c,int base){
+    return base>0?(int)fmaxf(1,ceilf(base*difficulty_value(source_spawn_difficulty(g,c),ADVENTURE_MON)-.001f)):0;
+}
 float source_foe_scale(const Game *g,const Creature *c){
-    const SourceCombatFoe *f=source_foe(g,c->species);
-    return f&&c->max_hp>0?c->max_hp/f->hp:4.f;
+    float hearts=source_spawn_hearts(g,c);
+    return hearts>0&&c->max_hp>0?c->max_hp/hearts:4.f;
 }
 float source_foe_hit_hearts(const Game *g,Species s){const SourceCombatFoe *f=source_foe(g,s);return f?f->damage:0;}
 bool source_foe_poise(const Game *g,const Creature *c){const SourceCombatFoe *f=source_foe(g,c->species);return f&&f->poise;}
@@ -791,7 +820,7 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
     float before_hp=c->hp;
     c->hp = fmaxf(0, c->hp - amount);
     if(source&&c->species==REDACTOR&&c->combat_stage<2){
-        float floor=floorf(source->hp*(c->combat_stage==0?.60f:.25f))*source_foe_scale(g,c);
+        float floor=floorf(source_spawn_hearts(g,c)*(c->combat_stage==0?.60f:.25f))*source_foe_scale(g,c);
         c->hp=fminf(before_hp,fmaxf(c->hp,floor));
     }
     float dealt=before_hp-c->hp;
@@ -1457,7 +1486,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         game_interact(g);
     {
         float phase_rate = moon_ink_factor(g->time);
-        float regen = magic_ink_regen_rate(g,magic_combat_threat(g))*phase_rate*trial_ink_regen(g);
+        float regen = magic_ink_regen_rate(g,magic_combat_threat(g))*phase_rate*trial_ink_regen(g)*source_difficulty_factor(g,ADVENTURE_REGEN);
         h->ink = fminf(h->max_ink, h->ink + dt * regen);
     }
     gear_collect(g,dt);
@@ -1542,7 +1571,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 54 };
+enum { C_SAVE_VERSION = 55 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1567,6 +1596,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 54 && h.size == offsetof(Game,source_adventure_difficulty)) ||
                (h.version == 53 && h.size == offsetof(Game,source_foe_life)) ||
                (h.version == 52 && h.size == offsetof(Game,source_rewards)) ||
                (h.version == 51 && h.size == offsetof(Game,source_defeated)) ||
@@ -1645,9 +1675,10 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         if(p->active&&(p->kind>REWARD_HEART||!p->amount||!isfinite(p->born)||p->born<0||p->born>tmp.time||
                        !isfinite(p->pos.x)||!isfinite(p->pos.y)||!isfinite(p->pos.z)))return false;
     }
-    for(unsigned i=0;i<MAX_CREATURES;i++){const SourceFoeLife *p=tmp.source_foe_life+i;
+    for(unsigned i=0;i<MAX_CREATURES;i++){const SourceFoeLife *p=tmp.source_foe_life+i;if(tmp.source_foe_difficulty[i]>2)return false;
         if((p->born_valid||p->dying)&&(!isfinite(p->born)||!isfinite(p->dead_at)||!isfinite(p->gape_until)||p->born<0||p->born>tmp.time||p->dead_at>tmp.time||p->gape_until<0))return false;
     }
+    if(tmp.source_adventure_difficulty>2)return false;
     if(tmp.source_story_flags>3||tmp.source_folk_flags>63||tmp.source_shop_bought[0]>3||tmp.source_shop_bought[1]>3||tmp.source_shop_bought[2]>2||tmp.source_shop_bought[3]>99||tmp.source_shop_bought[4]>99)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
