@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.140 R39 railways)
+# Tanuki and the Quoted Moon — Leaf native C port (0.141 R39 glyph postcards)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -627,3 +627,7 @@ Source-aligned route progression, battle placements, rewards, and persistent wit
 ## 0.140 — Source railways
 
 Exact R39 train routes, timetable and destination permissions; see [R39 railway parity](docs/R39-RAILWAY-PARITY.md).
+
+## 0.141 — Original glyph postcards
+
+Interoperable TQ1 source tokens and native Android clipboard; see [R39 postcard parity](docs/R39-POSTCARD-PARITY.md).

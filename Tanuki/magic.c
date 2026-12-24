@@ -248,6 +248,8 @@ bool spell_loom_preview_spec(const char *source,Field *preview) {
     memset(preview,0,sizeof *preview);
     if(!source||strlen(source)>=SPELL_MAX_SOURCE)return false;
     Spell scratch={.school=LOOM};SpellError error={0};
+    while(isspace((unsigned char)*source))source++;
+    if((source[0]=='T'||source[0]=='t')&&(source[1]=='Q'||source[1]=='q')&&source[2]=='1'&&isspace((unsigned char)source[3]))source+=4;
     Lexer l={.p=source,.line=1,.col=1,.err=&error};
     next(&l);(void)compile_loom(&l,&scratch,preview);
     return preview->active;
@@ -784,10 +786,16 @@ static bool compile_seal_or_loom(School school, const char *src, Spell *out, Spe
     return mandala_block(&l, out, 0) && (!l.word[0] || fail(&l, "Unexpected text after seal")) &&
            (out->count > 0 || fail(&l, "The seal is empty"));
 }
+#include "glyph_postcard.inc"
 bool spell_compile(School school,const char *src,Spell *out,SpellError *err) {
     if(!src||strlen(src)>=SPELL_MAX_SOURCE) {
         *out=(Spell){.school=school};*err=(SpellError){0};
         snprintf(err->message,sizeof err->message,"Source exceeds 2047 bytes or is absent");return false;
+    }
+    if(tq_header(src)||*tq_skip(src)=='('){
+        char lowered[MANDALA_LOWER_CAP];int rank;*err=(SpellError){0};*out=(Spell){.school=school};
+        if(!tq_lower(src,school,lowered,sizeof lowered,&rank,err))return false;
+        bool ok=compile_seal_or_loom(school,lowered,out,err);if(ok)out->source_rank=(uint8_t)rank;return ok;
     }
     if(school!=MANDALA||mandala_legacy(src))return compile_seal_or_loom(school,src,out,err);
     MandalaLowered lowered;
@@ -2483,6 +2491,7 @@ static bool cast_transaction(const Game *game, Game *destination, const Spell *s
         *preview = (SpellPreview){0};
     if (!s || !school_valid(s->school) || s->count < 1 || s->count > SPELL_MAX_OPS)
         return runtime_error(e, "Invalid spell program");
+    if(s->source_rank>spell_rank(game))return runtime_error(e,"Glyph locked at current rank");
     /* Transactional cast: no partial Ink charge or field mutation on failure. */
     Game trial = *game;
     trial.hero.school = s->school;
@@ -2691,11 +2700,17 @@ static uint32_t share_hash(const char *s) {
 bool spell_share_encode(School school, const char *source, char out[SPELL_MAX_SOURCE + 32]) {
     if (strlen(source) >= SPELL_MAX_SOURCE)
         return false;
+    if(tq_header(source)||*tq_skip(source)=='('){
+        TqPage p;if(!tq_parse(source,tq_header(source),&p)||((school==LOOM)!=p.loom))return false;
+        return tq_write_page(&p,out,SPELL_MAX_SOURCE+32,true);
+    }
     snprintf(out, SPELL_MAX_SOURCE + 32, "%s%08x:%s",
              school == LOOM ? "LOOM1:" : "ASL1:", share_hash(source), source);
     return true;
 }
 bool spell_share_decode(const char *code, School *school, char out[SPELL_MAX_SOURCE]) {
+    if(!code||!school||!out)return false;
+    if(tq_header(code)){TqPage page;if(!tq_parse(code,true,&page)||!tq_write_page(&page,out,SPELL_MAX_SOURCE,true))return false;*school=page.loom?LOOM:MANDALA;return true;}
     const char *p;
     if (!strncmp(code, "LOOM1:", 6)) {
         *school = LOOM;
@@ -2717,4 +2732,28 @@ bool spell_share_decode(const char *code, School *school, char out[SPELL_MAX_SOU
         return false;
     snprintf(out, SPELL_MAX_SOURCE, "%s", p + 9);
     return true;
+}
+
+bool spell_share_import(const Game *g,const char *code,School *school,char out[SPELL_MAX_SOURCE],SpellError *err){
+    *err=(SpellError){0};if(!spell_share_decode(code,school,out)){snprintf(err->message,sizeof err->message,"Invalid or oversized spell code");return false;}
+    Spell spell;if(!spell_compile(*school,out,&spell,err))return false;
+    if(tq_header(out)){
+        char lowered[MANDALA_LOWER_CAP];int rank;
+        if(!tq_lower(out,*school,lowered,sizeof lowered,&rank,err))return false;
+        if(*school==LOOM){int r=spell_rank(g);for(int j=0;j<spell.count;j++){
+            Instruction *i=spell.ops+j;if(i->op!=OP_BIND)continue;Field f=i->field;bool ink=f.source==ARCANE;
+            if((ink||f.shape!=DISC)&&r<3){snprintf(err->message,sizeof err->message,"Pure ink, rings and beams unlock at rank 3");return false;}
+            float max_power=ink?(r==3?3:r==4?5:8):fminf(4,r);
+            if(f.pos.z>fminf(ink?8:6,r+(ink?3:1))||f.radius>fminf(ink?6:5,r+1)||f.height>fminf(6,r+1)||f.power>max_power||f.life>fminf(ink?5:4,r)||f.speed>(ink?16:fminf(12,7+r))||f.pos.z+f.radius>glyph_rank(g)->reach){snprintf(err->message,sizeof err->message,"Warp parameters exceed current rank");return false;}
+        }}
+        if(rank>spell_rank(g)){snprintf(err->message,sizeof err->message,"Glyph locked until rank %d",rank);return false;}
+    }return true;
+}
+
+bool spell_share_portable(School school,const char *source,char out[SPELL_MAX_SOURCE+32]){
+    if(!source)return false;Spell check;SpellError diagnostics;if(!spell_compile(school,source,&check,&diagnostics))return false;
+    const char *forms[][2]={{"inscribe Lantern\nradiance of nearest-lantern becomes 1","( rewrite nearest-lantern radiance 1 )"},{"inscribe Sprout\ngrowth of nearest-sprout becomes 1","( rewrite nearest-sprout growth 1 )"},{"inscribe Mending\nmending of self becomes 1","( rewrite self mending 1 )"}};
+    if(school==MANDALA)for(size_t i=0;i<sizeof forms/sizeof *forms;i++)if(!strcmp(source,forms[i][0]))return spell_share_encode(school,forms[i][1],out);
+    if(school==LOOM&&!tq_header(source)){TqPage p;Spell program;SpellError error;if(tq_parse(source,false,&p)&&p.loom&&spell_compile(school,source,&program,&error))return tq_write_page(&p,out,SPELL_MAX_SOURCE+32,true);}
+    return spell_share_encode(school,source,out);
 }

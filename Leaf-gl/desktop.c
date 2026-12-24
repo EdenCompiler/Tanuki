@@ -1073,20 +1073,16 @@ int main(int argc, char **argv) {
                 School school = a->editor_school;
                 const char *source = app_spell_clipboard_source(a, &school);
                 if (source && *source) {
-                    spell_share_encode(school, source, share);
-                    SDL_SetClipboardText(share);
-                    snprintf(a->status, sizeof a->status, "Spell copied to clipboard.");
+                    if(spell_share_portable(school,source,share)&&SDL_SetClipboardText(share)==0)
+                        snprintf(a->status,sizeof a->status,"Spell copied to clipboard.");
+                    else snprintf(a->status,sizeof a->status,"Cannot copy this spell.");
                 }
             }
             if (in.pressed[KEY_V] || clipboard_request == 2) {
                 char *p = SDL_GetClipboardText();
                 if (p) {
                     School school = a->editor_school;
-                    char decoded[SPELL_MAX_SOURCE];
-                    if (spell_share_decode(p, &school, decoded))
-                        app_spell_clipboard_paste(a, school, decoded);
-                    else
-                        app_spell_clipboard_paste(a, a->editor_school, p);
+                    app_spell_clipboard_paste(a,school,p);
                     SDL_free(p);
                 }
                 in.text[0] = 0;

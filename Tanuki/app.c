@@ -338,6 +338,15 @@ const char *app_spell_clipboard_source(const App *a, School *school) {
     return book_source(a, school);
 }
 void app_spell_clipboard_paste(App *a, School school, const char *source) {
+    if(!source)return;
+    const char *begin=source;while(*begin==' '||*begin=='\n'||*begin=='\t'||*begin=='\r')begin++;
+    bool shared=(toupper((unsigned char)begin[0])=='T'&&toupper((unsigned char)begin[1])=='Q')||!strncmp(begin,"ASL1:",5)||!strncmp(begin,"LOOM1:",6);
+    if(shared){
+        char decoded[SPELL_MAX_SOURCE];SpellError error;
+        if(!spell_share_import(&a->game,begin,&school,decoded,&error)){snprintf(a->status,sizeof a->status,"Import blocked: %.125s",error.message);return;}
+        app_editor_paste(a,school,decoded);screen(a,GRIMOIRE);snprintf(a->status,sizeof a->status,"Shared spell imported. Review or inscribe it.");return;
+    }
+    if(strlen(source)>=SPELL_MAX_SOURCE){snprintf(a->status,sizeof a->status,"Import blocked: page exceeds editor capacity.");return;}
     app_editor_paste(a, school, source);
     screen(a, GRIMOIRE);
 }

@@ -137,6 +137,7 @@ typedef struct {
 } Instruction;
 typedef struct {
     School school;
+    uint8_t source_rank; /* Source TQ1 requirements survive direct editing. */
     int count;
     Instruction ops[SPELL_MAX_OPS];
     char name[48];
@@ -210,4 +211,7 @@ bool spell_preview(const Game *game, const Spell *spell, SpellPreview *preview, 
 const char *spell_recipe(School school, int index);
 bool spell_share_encode(School school, const char *source, char out[SPELL_MAX_SOURCE + 32]);
 bool spell_share_decode(const char *code, School *school, char out[SPELL_MAX_SOURCE]);
+bool spell_tq1_validate(const char *code);
+bool spell_share_portable(School school,const char *source,char out[SPELL_MAX_SOURCE+32]);
+bool spell_share_import(const Game *g,const char *code,School *school,char out[SPELL_MAX_SOURCE],SpellError *err);
 #endif

@@ -45,6 +45,55 @@ typedef struct {
 
 
 } Mobile;
+/* Only an explicit grimoire Copy/Paste requests OS clipboard access.
+   NativeActivity gives the underlying Android Context; no Java app code. */
+static void mobile_spell_clipboard(Mobile *m){
+    int request=m->app->spell_clipboard_request;if(!request)return;
+    m->app->spell_clipboard_request=0;
+    ANativeActivity *activity=m->os->activity;JavaVM *vm=activity->vm;JNIEnv *e=NULL;
+    bool attached=(*vm)->GetEnv(vm,(void **)&e,JNI_VERSION_1_6)==JNI_EDETACHED;
+    if(attached&&(*vm)->AttachCurrentThread(vm,&e,NULL)!=JNI_OK)e=NULL;
+    if(!e){snprintf(m->app->status,sizeof m->app->status,"Clipboard unavailable.");return;}
+    bool ok=false;if((*e)->PushLocalFrame(e,24)<0)goto finish;
+    jclass context=(*e)->GetObjectClass(e,activity->clazz);
+    jmethodID get=(*e)->GetMethodID(e,context,"getSystemService","(Ljava/lang/String;)Ljava/lang/Object;");
+    if(!get)goto pop;
+    jstring key=(*e)->NewStringUTF(e,"clipboard");jobject manager=(*e)->CallObjectMethod(e,activity->clazz,get,key);
+    if(!manager||(*e)->ExceptionCheck(e))goto pop;
+    jclass cls=(*e)->GetObjectClass(e,manager);
+    if(request==1){
+        School school;const char *source=app_spell_clipboard_source(m->app,&school);char out[SPELL_MAX_SOURCE+32];
+        if(!source||!*source||!spell_share_portable(school,source,out))goto pop;
+        jclass clip=(*e)->FindClass(e,"android/content/ClipData");if(!clip)goto pop;
+        jmethodID make=(*e)->GetStaticMethodID(e,clip,"newPlainText","(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;");
+        jmethodID set=(*e)->GetMethodID(e,cls,"setPrimaryClip","(Landroid/content/ClipData;)V");
+        if(!make||!set)goto pop;
+        jstring label=(*e)->NewStringUTF(e,"Tanuki spell"),text=(*e)->NewStringUTF(e,out);
+        jobject data=(*e)->CallStaticObjectMethod(e,clip,make,label,text);if(!data||(*e)->ExceptionCheck(e))goto pop;
+        (*e)->CallVoidMethod(e,manager,set,data);ok=!(*e)->ExceptionCheck(e);
+        if(ok)snprintf(m->app->status,sizeof m->app->status,"Spell copied to clipboard.");
+    }else if(request==2){
+        jmethodID read=(*e)->GetMethodID(e,cls,"getPrimaryClip","()Landroid/content/ClipData;");
+        if(!read)goto pop;jobject data=(*e)->CallObjectMethod(e,manager,read);if(!data||(*e)->ExceptionCheck(e))goto pop;
+        jclass clip=(*e)->GetObjectClass(e,data);
+        jmethodID count=(*e)->GetMethodID(e,clip,"getItemCount","()I"),item=(*e)->GetMethodID(e,clip,"getItemAt","(I)Landroid/content/ClipData$Item;");
+        if(!count||!item||(*e)->CallIntMethod(e,data,count)<1||(*e)->ExceptionCheck(e))goto pop;
+        jobject entry=(*e)->CallObjectMethod(e,data,item,0);if(!entry||(*e)->ExceptionCheck(e))goto pop;
+        jclass ec=(*e)->GetObjectClass(e,entry);jmethodID text=(*e)->GetMethodID(e,ec,"getText","()Ljava/lang/CharSequence;");
+        if(!text)goto pop;jobject chars=(*e)->CallObjectMethod(e,entry,text);if(!chars||(*e)->ExceptionCheck(e))goto pop;
+        jclass cc=(*e)->GetObjectClass(e,chars);jmethodID stringify=(*e)->GetMethodID(e,cc,"toString","()Ljava/lang/String;");
+        if(!stringify)goto pop;jstring value=(jstring)(*e)->CallObjectMethod(e,chars,stringify);if(!value||(*e)->ExceptionCheck(e))goto pop;
+        if((*e)->GetStringUTFLength(e,value)>8192){snprintf(m->app->status,sizeof m->app->status,"Import blocked: clipboard code is too long.");ok=true;goto pop;}
+        const char *str=(*e)->GetStringUTFChars(e,value,NULL);if(!str)goto pop;
+        app_spell_clipboard_paste(m->app,m->app->editor_school,str);(*e)->ReleaseStringUTFChars(e,value,str);ok=true;
+    }
+pop:
+    (*e)->PopLocalFrame(e,NULL);
+finish:
+    if((*e)->ExceptionCheck(e)){(*e)->ExceptionClear(e);ok=false;}
+    if(!ok)snprintf(m->app->status,sizeof m->app->status,request==1?"Cannot copy this spell.":"Clipboard has no readable spell text.");
+    if(attached)(*vm)->DetachCurrentThread(vm);
+}
 static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -335,6 +384,7 @@ void android_main(struct android_app *os) {
         while(leaf_fixed_take(&m.step,&step_input,&dt)){
             Screen previous=m.app->screen;
             app_update(m.app,&step_input,dt);
+            mobile_spell_clipboard(&m);
             if((previous==PLAY)!=(m.app->screen==PLAY)){
                 /* A finger captured before opening a modal must never steer
                    the hero after that modal has closed. */
