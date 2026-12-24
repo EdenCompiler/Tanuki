@@ -15,19 +15,20 @@
 (defun magic-balanced-p (w) (and w (world-flag w :earned-glyphcraft)))
 (defun magic-rank (w) (min 5 (max 1 (world-flag w :glyph-rank 1))))
 (defun magic-rank-data (w) (assoc (magic-rank w) +magic-ranks+))
+(defun magic-active-rank-data (w) (assoc (progression-current-rank w) +magic-ranks+))
 (defun magic-rank-name (w) (second (magic-rank-data w)))
 (defun magic-capacity (w)
-  (+ (third (magic-rank-data w))
+  (+ (third (magic-rank-data w)) (progression-attribute w :reserve)
      (if (and (>= (magic-rank w) 4) (world-flag w :elemental-master-reward)) 1 0)
      (if (= (magic-rank w) 5) (* 2 (world-flag w '(:bought :inkwell) 0)) 0)))
-(defun magic-budget (w) (if (creative-world-p w) 64 (fourth (magic-rank-data w))))
-(defun magic-shot-cap (w) (fifth (magic-rank-data w)))
-(defun magic-damage-cap (w) (sixth (magic-rank-data w)))
-(defun magic-heal-cap (w) (seventh (magic-rank-data w)))
-(defun magic-windup (w) (* (eighth (magic-rank-data w)) (if (and (skill-tree-p w) (eq (mastery-discipline w) :storm)) (- 1.0 (* .04 (mastery-rank w :storm))) 1.0)))
-(defun magic-recovery (w) (ninth (magic-rank-data w)))
+(defun magic-budget (w) (if (creative-world-p w) 64 (fourth (magic-active-rank-data w))))
+(defun magic-shot-cap (w) (+ (fifth (magic-active-rank-data w)) (if (progression-active-p w) (min 2 (gear-bonus w :spell)) 0)))
+(defun magic-damage-cap (w) (+ (sixth (magic-active-rank-data w)) (if (progression-active-p w) (min 2 (gear-bonus w :spell)) 0)))
+(defun magic-heal-cap (w) (seventh (magic-active-rank-data w)))
+(defun magic-windup (w) (max .20f0 (- (* (eighth (magic-active-rank-data w)) (if (and (skill-tree-p w) (eq (mastery-discipline w) :storm)) (- 1.0 (* .04 (mastery-rank w :storm))) 1.0)) (+ (gear-bonus w :windup) (* .025f0 (progression-attribute w :focus))))))
+(defun magic-recovery (w) (max .28f0 (- (ninth (magic-active-rank-data w)) (+ (gear-bonus w :recovery) (* .035f0 (progression-attribute w :focus))))))
 (defun magic-combat-regen (w) (tenth (magic-rank-data w)))
-(defun magic-reach (w) (nth 10 (magic-rank-data w)))
+(defun magic-reach (w) (+ (nth 10 (magic-active-rank-data w)) (gear-bonus w :reach)))
 
 (defparameter +magic-locked-verbs+
   '((:borrow-field . 1) (:send-field . 1) (:manifest-field . 3) (:launch-field . 2) (:feed-field . 2) (:ink-field . 3) (:turn-field . 2) (:move-field . 2) (:release-field . 1) (:field-state . 1) (:nearest-field . 1) (:lay . 2) (:throw . 2) (:fire . 2) (:water . 2) (:cold . 4) (:charge . 4) (:burst . 2) (:mend . 2) (:bloom . 2)
@@ -48,7 +49,9 @@
   (max (or (cdr (assoc word +magic-locked-verbs+)) 1) (script-field-rank word)
        (or (programming-lesson-rank word) 1)))
 (defun magic-rank-allows-p (w name)
-  (or (not (magic-balanced-p w)) (>= (magic-rank w) (magic-required-rank name))))
+  (or (not (magic-balanced-p w))
+      (and (or (not (eq name :seal-clause)) (progression-cross-master-p w))
+           (>= (progression-school-rank w (progression-word-school name)) (magic-required-rank name)))))
 
 (defun magic-allowance (registry solved world)
   "One predicate for UI, checker, live VM, preview, closures and echoes.
@@ -143,7 +146,7 @@
    pages and multi-target source forms from bypassing starting rank limits."
   (let ((w (spell-ctx-world ctx)))
     (if (or (not (magic-balanced-p w)) (zerop (magic-paid-count effects))) effects
-        (let* ((rank (magic-rank w))
+        (let* ((rank (progression-current-rank w))
                (cost-override (magic-special-price w word))
                (effects
                  (loop for fx in effects collect

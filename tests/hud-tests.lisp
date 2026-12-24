@@ -291,10 +291,10 @@
     (check= :cast (mode-of (click-at tried 420 695)))))
 
 (deftest journal-footer-close-is-mouse-accessible
-  (let* ((g (click-at (fresh-game) 190 685))
-         (line "LEFT / RIGHT tab     UP / DOWN browse     J or ESC close")
-         (x (+ 640 (* 0.5 (ui-text-width line 1.6)) -25)))
-    (check= :explore (mode-of (click-at g x 648)))))
+  (let ((g (click-at (fresh-game) 190 685)))
+    ;; The pointer follows the visible Back button rather than a hidden
+    ;; desktop shortcut in the text footer.
+    (check= :explore (mode-of (click-at g 1066 648)))))
 
 ;;; --- Moon Atlas --------------------------------------------------------------
 (deftest compass-map-cardinals-and-continuous-projection

@@ -349,6 +349,11 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
     (when action (return-from hud-prompt
                    (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25)
                            (list (ui-text 480 579 1.65 (third action) +ui-paper+))))))
+  (let ((prompt (adventure-prompt g)))
+    (when prompt
+      (return-from hud-prompt (append (folio-card 394 568 492 38 :r 9)
+                                      (keycap 407 576 "ENTER" 1.25)
+                                      (list (ui-text 480 579 1.55 (clip-text prompt 41) +ui-paper+))))))
   (when (ocean-near g) (return-from hud-prompt (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25) (list (ui-text 480 579 1.65 "Ferry to another continent" +ui-paper+)))))
   (when (cavern-near g) (return-from hud-prompt (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25) (list (ui-text 480 579 1.65 "Collect cavern crystals" +ui-paper+)))))
   (when (history-near g) (return-from hud-prompt (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25) (list (ui-text 480 579 1.65 "Read local history" +ui-paper+)))))
@@ -1045,7 +1050,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
     ((3 4 5) nil)
     (1 (append (heritage-journal-rows (game-world g)) (journal-list-rows g 1)))
     (6 (resident-journal-rows g))
-    (7 (append (travel-journal-rows g) (elemental-journal-rows g)))
+    (7 (append (progression-research-rows (game-world g)) (travel-journal-rows g) (elemental-journal-rows g)))
     (0 (append (journal-list-rows g 0) (unless (focused-demo-p g) (ruin-journal-rows g))))
     (t (journal-list-rows g tab))))
 
@@ -1156,7 +1161,8 @@ trade access, pricing and response to magic. Scores are not pooled."
          (start (max 0 (min (- sel 6) (- n 13)))))
     (append (list (ui-rect 0 0 1280 720 (v4 0.02 0.05 0.07 0.52)))
             (book-spread 100 40 1080 640 :journal)
-            (list (ui-text 127 53 1.25 "POKO'S FIELD JOURNAL" +ui-gold+))
+            (list (ui-text 127 53 1.25 (if (serpent-p (game-world g)) "SERPENT'S FIELD JOURNAL" "POKO'S FIELD JOURNAL") +ui-gold+))
+            (progression-journal-header g)
             (tab-headings (journal-tabs) tab 128 79 2.1 37)
             (list (rule 124 110 1032))
             (case tab (3 (hud-ledger g)) (4 (hud-chart g)) (5 (hud-reputation g)))
@@ -1172,11 +1178,11 @@ trade access, pricing and response to magic. Scores are not pooled."
                             (append (list (ui-text 680 143 1.35 (case tab (0 "OBJECTIVE") (1 "LORE FRAGMENT") (6 "RESIDENT PROFILE") (7 "GLYPHCRAFT NOTES") (t "BESTIARY ENTRY")) +ui-gold+)
                                           (ui-text 680 171 2.3 (clip-text (first row) 32) +ui-white+)
                                           (rule 680 204 452))
-                                    (text-block 680 225 2.0 (wrap-text (second row) 36) +ui-white+ :line-height 22))))))
+                                    (text-block 680 225 2.0 (let ((lines (wrap-text (second row) 36))) (if (= tab 0) (subseq lines 0 (min 9 (length lines))) lines)) +ui-white+ :line-height 22)
+                                    (when (= tab 0) (progression-journal-context g)))))))
             (when nil (journal-binding))
-            (list (rule 124 620 1032)
-                  (centered (if (= tab +map-tab+) "LEFT / RIGHT tab     UP / DOWN waystone     ENTER travel     M or ESC close"
-                                "LEFT / RIGHT tab     UP / DOWN browse     J or ESC close") 641 1.6 +ui-dim+)))))
+            (list (rule 124 620 1032))
+            (progression-journal-footer g))))
 
 (defparameter +control-groups+
   '(("WALKING" ("W A S D" "move") ("SHIFT" "run") ("SPACE" "jump") ("ARROWS" "turn the camera") ("ENTER / Y" "talk / gather") ("G / R / T" "tide / wind / seek"))
@@ -1466,6 +1472,7 @@ row shown) is. NIL when every row fits."
       (:workshop (hud-workshop g rows sel))
       ((:satchel :gear-equip :gear-craft :gear-materials) (hud-gear g rows sel))
       (:skill-tree (hud-skill-tree g))
+      (:character (hud-progression g))
       ((:grimoire :inscribe :patterns :disciplines) (hud-grimoire g rows sel))
       (t
        (let* ((layout (menu-layout g screen rows)) (x (getf layout :x)) (width (getf layout :width)) (y (getf layout :y))

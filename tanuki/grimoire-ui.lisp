@@ -1,6 +1,13 @@
 ;;;; Grimoire folio — reusable patterns, named player pages, and three disciplines.
 (in-package :tanuki)
-(defparameter +grimoire-tabs+ '((:grimoire "Archive") (:inscribe "Inscribe") (:patterns "Patterns") (:disciplines "Disciplines")))
+(defparameter +grimoire-tabs+ '((:grimoire "Archive") (:inscribe "Inscribe") (:patterns "Patterns") (:disciplines "Disciplines") (:character "Character")))
+(defun grimoire-tab-layout ()
+  ;; Shared physical touch/hit rectangles: five equally sized 40px ribbons.
+  (loop for (id label) in +grimoire-tabs+ for i from 0
+        collect (list id label (+ 122 (* i 206)) 122 198 40 i)))
+(defun grimoire-tab-items (g)
+  (loop for (id label x y w h i) in (grimoire-tab-layout)
+        append (grimoire-ribbon x y w label (eq (menu-screen g) id) i)))
 (defun grimoire-screen-p (g) (and (eq (game-mode g) :menu) (or (eq (menu-screen g) :skill-tree) (assoc (menu-screen g) +grimoire-tabs+))))
 (defun open-grimoire (g &optional (screen :grimoire))
   "Open the current session's archive without replacing the interrupted screen."
@@ -60,6 +67,7 @@
        (loop for (name description form) in (script-patterns w)
              collect (make-menu-row :label name :value (if (grimoire-page-error g (pattern-page-tokens form)) "Locked" "Pattern") :hint description)))
       (:skill-tree (skill-tree-rows g))
+      (:character (progression-rows g))
       (:disciplines
        (loop for (id name description kind) in (grimoire-discipline-entries w)
              collect (make-menu-row :label name :hint description
@@ -158,6 +166,7 @@
                                   (remove-key (remove-key (game-scene g) :leaf-page) :turned-at))))))
 (defun step-grimoire (g input)
   (when (eq (menu-screen g) :skill-tree) (return-from step-grimoire (step-skill-tree g input)))
+  (when (eq (menu-screen g) :character) (return-from step-grimoire (step-progression g input)))
   (when (and (eq (menu-screen g) :disciplines) (input-pressed-p input :letter-t)) (return-from step-grimoire (open-skill-tree g)))
   (let ((screen (menu-screen g)) (n (length (grimoire-rows g))))
     (cond ((or (input-pressed-p input :escape) (and (not (eq screen :inscribe)) (input-pressed-p input :letter-k) (not (input-held-p input :ctrl)))) (grimoire-close g))
@@ -182,8 +191,9 @@
 (defun grimoire-click (g x y)
   (when (eq (menu-screen g) :skill-tree) (return-from grimoire-click (skill-tree-click g x y)))
   (when (and (eq (menu-screen g) :disciplines) (in-ui-box-p x y 688 502 446 36)) (return-from grimoire-click (open-skill-tree g)))
-  (loop for (id label) in +grimoire-tabs+ for tx from 122 by 259
-        when (in-ui-box-p x y tx 122 248 40) do (return-from grimoire-click (grimoire-tab g id)))
+  (loop for (id label tx ty w h i) in (grimoire-tab-layout)
+        when (in-ui-box-p x y tx ty w h) do (return-from grimoire-click (grimoire-tab g id)))
+  (when (eq (menu-screen g) :character) (return-from grimoire-click (progression-click g x y)))
   (when (in-ui-box-p x y 1000 633 133 34) (return-from grimoire-click (grimoire-close g)))
   (when (not (eq (menu-screen g) :disciplines))
     (when (in-ui-box-p x y 1017 320 54 25) (return-from grimoire-click (grimoire-turn-leaf g -1)))
@@ -203,7 +213,7 @@
 (defun grimoire-action-label (g)
   (case (menu-screen g) (:inscribe "Inscribe page") (:disciplines (if (grimoire-main-row-p (first (nth (game-menu g) (grimoire-discipline-entries (game-world g))))) "Switch main discipline" "Attune specialization")) (:patterns (if (margin-spell-p (grimoire-current-tokens g) (game-world g)) "Open in loom" "Open in mandala")) (otherwise "Edit archived spell")))
 (defun grimoire-ribbon (x y w label active i)
-  (let* ((colors (list (v4 .83 .64 .38 1) (v4 .70 .82 .68 1) (v4 .66 .78 .86 1) (v4 .82 .59 .63 1)))
+  (let* ((colors (list (v4 .83 .64 .38 1) (v4 .70 .82 .68 1) (v4 .66 .78 .86 1) (v4 .82 .59 .63 1) (v4 .79 .75 .92 1)))
          (fill (nth i colors)) (bottom (+ y (if active 40 34))))
     (list (ui-poly (list (list x y) (list (+ x w) y) (list (+ x w) bottom)
                          (list (+ x (* .5 w)) (- bottom 6)) (list x bottom)) (v4 .35 .19 .17 .9))
@@ -295,8 +305,7 @@
            (ui-text 170 99 1.35 "Craft, test and keep your own glyph sentences." +brush-ink+)
            (ui-text 830 70 1.55 (main-discipline-name (main-discipline w)) (v4 .55 .30 .18 1))
            (ui-text 830 96 1.4 (format nil "~A | ~D/~D pages" (mastery-name (mastery-discipline w)) (length (grimoire w)) +grimoire-limit+) +brush-ink+))
-     (loop for (id name) in +grimoire-tabs+ for x from 122 by 259 for i from 0
-           append (grimoire-ribbon x 122 248 name (eq screen id) i))
+     (grimoire-tab-items g)
      (when (< turn .23)
        (let ((a (* .16 (- 1 (/ turn .23)))))
          (list (ui-poly (list (list 644 167) (list (+ 644 (* 120 (- 1 (/ turn .23)))) 180)

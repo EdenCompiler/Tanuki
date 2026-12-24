@@ -71,6 +71,7 @@ held back (see DUEL-TIME-SCALE and DUEL-INPUT)."
                       (campaign-tick
                        (if (campaign-atlas-remote-p (game-world stepped)) stepped
                            (road-game-sync (pilgrimage-tick (ruin-tick (trial-tick game (demo-tick (duel-tick (coach-tick (check-shrines stepped)))) dt))))))))))
+      (setf next (progression-tick (adventure-tick next)))
       (if (and (world-notes (game-world next))
                (not (eq (world-notes (game-world game)) (world-notes (game-world next)))))
           (game-with next :note-at time)

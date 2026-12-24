@@ -359,6 +359,9 @@ turned, so the pause costs nothing but a beat of weight."
                           (values (cond ((social-resident-p (npc-id npc)) (speech-resident-lines (game-world g) (npc-id npc) lines effects)) ((speech-character (npc-id npc)) (speech-named-lines (game-world g) (npc-id npc) lines)) (t lines)) effects shop))
                         (values (list (list (npc-name npc) "...")) '() nil))))))
       (let* ((nid (npc-id npc))
+             (lesson (progression-teacher-lesson (game-world g) nid))
+             (lines (append lines (progression-teacher-lines lesson)))
+             (effects (if lesson (append effects (list (list :flag (list :research-knowledge lesson) t))) effects))
              (p (game-player g))
              (d (v3- (entity-pos entity) (player-pos p)))
              (g (game-with g :mode :talk :menu 0
@@ -885,6 +888,7 @@ turns it back on whoever threw it."
           ((and (input-pressed-p input :confirm) (witness-near g)) (witness-interact g))
           ((and (input-pressed-p input :confirm) (caravan-near g)) (caravan-interact g))
           ((and (input-pressed-p input :confirm) (dungeon-interaction g)) (dungeon-interact g))
+          ((and (input-pressed-p input :confirm) (adventure-prompt g)) (adventure-interact g))
           ((and (input-pressed-p input :confirm) (ruin-interaction g)) (ruin-interact g))
           ((and (input-pressed-p input :confirm) (heritage-near g)) (heritage-interact g (heritage-near g)))
           ((and (input-pressed-p input :letter-y) (gear-near-node g)) (gear-harvest g))
@@ -1203,7 +1207,7 @@ search box holds a name, and the whole page becomes that word with no parameters
           (t (let ((g (fold (lambda (g i) (declare (ignore i)) (if (main-blotted-p g) g (beat-casts g))) g (make-list beats))))
                (cond ((main-blotted-p g) g)
                      ((casting-done-p g)
-                      (finish-cast (mastery-practice g) (if (eq (vm-status (cast-vm (main-cast g))) :exhausted)
+                      (finish-cast (progression-practice (mastery-practice g)) (if (eq (vm-status (cast-vm (main-cast g))) :exhausted)
                                          "The moon ran out of light: the spell was cut short."
                                          (if (and (consp (cast-form (main-cast g)))
                                                   (assoc (first (cast-form (main-cast g))) +travel-spells+)

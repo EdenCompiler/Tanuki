@@ -183,7 +183,7 @@ where you stood when the windup ended; a non-lunging one slams the ground around
                (t (remove nil (list (fx-patch id :yaw yaw) (foe-walk e def ux uz (foe-speed def) dt terrain colliders))))))
         (:windup
          (cond ((> age (foe-windup def)) (list (fx-phase def id :strike time)))
-               ((< age (* 0.7 (foe-windup def))) (list (fx-patch id :yaw yaw :aim-x ux :aim-z uz)))   ; tracks you, then commits
+               ((< age (entity-prop e :t-aim-lock (* .70f0 (foe-windup def)))) (list (fx-patch id :yaw yaw :aim-x ux :aim-z uz)))   ; tracks you, then commits
                (t nil)))
         (:strike
          (let ((ax (entity-prop e :aim-x 0.0)) (az (entity-prop e :aim-z 1.0)))
@@ -232,7 +232,7 @@ meets thin air. Windup, strike and recovery are the melee ones."
          (cond ((> age (foe-windup def))
                 (list (blob-effect e def (entity-prop e :aim-x ux) (entity-prop e :aim-z uz) time)
                       (fx-phase def id :recover time :shot-at time)))
-               ((< age (* 0.65 (foe-windup def)))
+               ((< age (entity-prop e :t-aim-lock (* .65f0 (foe-windup def))))
                 (multiple-value-bind (ax az d bearing) (direction-to (entity-pos e) (tactical-predicted-point pp .22))
                   (declare (ignore d))
                   (list (fx-patch id :yaw bearing :aim-x ax :aim-z az))))
@@ -261,7 +261,7 @@ dead straight where you stood. A tree in the way stuns it, which is the moment f
                (t (remove nil (list (fx-patch id :yaw yaw) (foe-walk e def ux uz (foe-speed def) dt terrain colliders))))))
         (:windup
          (cond ((> age (foe-windup def)) (list (fx-phase def id :strike time)))
-               ((< age (* 0.7 (foe-windup def))) (list (fx-patch id :yaw yaw :aim-x ux :aim-z uz)))
+               ((< age (entity-prop e :t-aim-lock (* .70f0 (foe-windup def)))) (list (fx-patch id :yaw yaw :aim-x ux :aim-z uz)))
                (t nil)))
         (:strike
          (let ((ax (entity-prop e :aim-x 0.0)) (az (entity-prop e :aim-z 1.0)))
@@ -326,7 +326,7 @@ SPITS. Worn down to nothing it GAPES for nine seconds: that is the moment for CL
              (list (fx-patch id :yaw yaw))))
         (:windup
          (cond ((> age (foe-windup def)) (list (fx-phase def id :strike time)))
-               ((< age (* 0.7 (foe-windup def))) (list (fx-patch id :yaw yaw :aim-x ux :aim-z uz)))
+               ((< age (entity-prop e :t-aim-lock (* .70f0 (foe-windup def)))) (list (fx-patch id :yaw yaw :aim-x ux :aim-z uz)))
                (t nil)))
         (:strike
          (cond ((> age (foe-strike def)) (list (fx-phase def id :recover time)))
@@ -343,14 +343,63 @@ SPITS. Worn down to nothing it GAPES for nine seconds: that is the moment for CL
                      (list (fx-patch id :hp (max 1 (floor (foe-hp def) 2))) (fx-phase def id :idle time))
                      (list (fx-patch id :yaw yaw))))))))
 
+;;; R45: attack plans learn only from local observed habits and resolved misses.
+;;; A plan is chosen once at windup. The animation reads the SAME durations as
+;;; physics. No global level scaling, extra HP or post-commit tracking.
+(defun stock-adaptive-foe-p (def)
+  (and (not (foe-brain def)) (not (foe-gapes def))
+       (member (foe-style def) '(:melee :weaver :charger :ranged))))
+
+(defun adaptive-attack-plan (registry e now)
+  "A distinct tell after repeated local evidence; preserve the original
+   timing for new enemies, stale observations and successful attacks."
+  (let* ((memory (ai-attack-memory e (ai-attack-kind registry e)))
+         (misses (and memory (third memory)))
+         (recent (and memory (< (- now (fourth memory)) 45f0)))
+         (roll (ai-habit e :roll now)))
+    (cond ((and recent (>= misses 1.7f0) (> roll 2.2f0)
+                (< (ai-attack-value e (ai-attack-kind registry e) now) -.35f0)
+                (>= (- now (entity-prop e :adaptive-tell-at -20f0)) 6f0))
+           :delayed)
+          (t :standard))))
+
+(defun stock-adaptive-definition (def e)
+  ;; Do not alter attack range, movement force, damage, equipment, or HP.
+  (if (and (eq (entity-prop e :adaptive-plan) :delayed)
+           (stock-adaptive-foe-p def)
+           (member (foe-phase e) '(:windup :strike :recover)))
+      (foe-with def :windup (entity-prop e :t-windup (foe-windup def))
+                    :recover (entity-prop e :t-recover (foe-recover def)))
+      def))
+
+(defun stock-adaptive-telegraph (registry def e time effects)
+  (let ((commit (find-if (lambda (fx) (and (eq (first fx) :phase)
+                                           (eq (third fx) :windup))) effects)))
+    (if (and commit (stock-adaptive-foe-p def))
+        (let* ((plan (adaptive-attack-plan registry e time))
+               (delay (if (eq plan :delayed) .28f0 0f0))
+               (windup (+ (foe-windup def) delay))
+               ;; A held attack has a longer recovery opening; no later aim lock.
+               (recover (+ (foe-recover def) (* delay .65f0)))
+               (lock (* (if (eq (foe-style def) :ranged) .65f0 .70f0) (foe-windup def)))
+               (patch (list :adaptive-plan plan :t-windup windup :t-recover recover :t-aim-lock lock)))
+          (mapcar (lambda (fx) (if (eq fx commit)
+                                  (append fx patch
+                                          (when (eq plan :delayed) (list :adaptive-tell-at time)))
+                                  fx))
+                  effects))
+        effects)))
+
 (defun foe-effects (registry world e pp time dt terrain colliders)
-  (declare (ignorable world))
-  (let ((def (entity-foe registry e)))
+  (let* ((base (entity-foe registry e))
+         (def (stock-adaptive-definition base e)))
     (cond ((eq (foe-phase e) :dying) (when (> (phase-age e time) 0.8) (list (list :remove (entity-id e)))))
           ((foe-brain def) (funcall (foe-brain def) world e pp time dt terrain colliders))
           ((eq (foe-style def) :summoner) (summoner-brain registry world def e pp time dt terrain colliders))
-          (t (funcall (ecase (foe-style def) (:melee #'melee-brain) (:weaver #'weaver-brain) (:ranged #'ranged-brain) (:head #'head-brain) (:charger #'charger-brain))
-                      def e pp time dt terrain colliders)))))
+          (t (stock-adaptive-telegraph registry base e time
+                (funcall (ecase (foe-style def) (:melee #'melee-brain) (:weaver #'weaver-brain)
+                            (:ranged #'ranged-brain) (:head #'head-brain) (:charger #'charger-brain))
+                         def e pp time dt terrain colliders))))))
 
 (defun blob-effects (e pp time dt colliders)
   "An ink blob flies straight; it hurts the tanuki on contact and vanishes on trees."
@@ -514,7 +563,9 @@ collected on touch and fade after 40 seconds."
   "The shared shape of a blow: every living foe satisfying VICTIM-P (entity distance -> boolean)
 takes the effect (DAMAGE-FN entity) and every ink blob within SWATTED-RADIUS is swatted out of the air. A blow that connects holds the
 world still for STOP seconds (hit-stop), so it lands with weight."
-  (let* ((near (loop for e in (world-entity-list world) collect (cons e (xz-distance (entity-pos e) pos))))
+  (let* ((near (loop for e in (combat-entities registry world)
+                     when (or (eq (entity-kind e) :blob) (and (entity-foe registry e) (foe-alive-p e)))
+                     collect (cons e (xz-distance (entity-pos e) pos))))
          (victims (loop for (e . d) in near
                         when (and (entity-foe registry e) (foe-alive-p e) (funcall victim-p e d)) collect e))
          (blobs (loop for (e . d) in near when (and (eq (entity-kind e) :blob) (<= d swatted-radius)) collect e)))
@@ -537,7 +588,7 @@ world still for STOP seconds (hit-stop), so it lands with weight."
                   (lambda (e d)
                     (and (<= d (+ reach (foe-radius (entity-foe registry e))))
                          (or spin (in-cone-p (v3-x pos) (v3-z pos) (player-yaw player) (v3-x (entity-pos e)) (v3-z (entity-pos e)) 1.3))))
-                  (lambda (e) (list :damage (entity-id e) (+ 2 might (if spin 1 0)) (v3-x pos) (v3-z pos) :knock (if spin 7.0 3.0)))
+                  (lambda (e) (list :damage (entity-id e) (+ 2 might (if spin 1 0)) (v3-x pos) (v3-z pos) :knock (if spin 7.0 3.0) :counter t))
                   0.45 0.04 reach (if spin 0.075 0.045)))))
 
 (defun drum-effects (registry world player)
@@ -667,7 +718,10 @@ they are boss heads."
           (let* ((pierce (getf opts :pierce)) (break (getf opts :break)) (dot (getf opts :dot))
                  (stun (getf opts :stun 0.0)) (knock (getf opts :knock 0.0))
                  (blocked (and (entity-prop e :shield) (not pierce) (not break)))
-                 (bonus (+ (if (and (> amount 0) (not dot) (marked-p e time)) *mark-bonus* 0)
+                 (counter (and (getf opts :counter) (> amount 0)
+                               (not blocked) (not dot) (eq (foe-phase e) :recover)
+                               (> (phase-age e time) .07f0)))
+                 (bonus (+ (if counter 1 0) (if (and (> amount 0) (not dot) (marked-p e time)) *mark-bonus* 0)
                            (beast-weakness-bonus e opts amount)))
                  (dealt (if blocked 0 (min (+ amount bonus) (getf opts :max-dealt most-positive-fixnum))))
                  (raw-hp (- (entity-prop e :hp 1) dealt))
@@ -676,7 +730,11 @@ they are boss heads."
                                                (if (= (beast-stage e) 1) .60 .25))))
                          raw-hp))
                  (dealt (max 0 (- (entity-prop e :hp 1) hp)))
-                 (shown (if blocked world (show-hit world e dealt (min bonus dealt) dot (if (getf opts :silent-stun-label) 0.0 stun)))))
+                 (shown (if blocked world (show-hit world e dealt (min bonus dealt) dot (if (getf opts :silent-stun-label) 0.0 stun))))
+                 (shown (if (and counter (> dealt 0))
+                            (multiple-value-bind (x z lift) (foe-spot e)
+                              (world-flourish shown :text x z :lift (+ lift .8f0) :hue :gold :size .86f0 :life .68f0 :text "COUNTER"))
+                            shown)))
             (cond (blocked
                    (world-push-event (world-update (show-block world e) id (lambda (e) (entity-with-props e (list :blocked-at time))))
                                      (list :clang (v3-x (entity-pos e)) (v3-z (entity-pos e)))))

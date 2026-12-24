@@ -556,7 +556,7 @@ its record against you."
     (:practice (practice-rows g)) (:extras (extras-rows g)) (:settings (settings-rows g)) (:graphics (graphics-rows g)) (:audio (audio-rows g))
     (:load (slot-rows g :load)) (:save (slot-rows g :save)) (:wardrobe (wardrobe-rows g)) (:workshop (workshop-rows g))
     ((:satchel :gear-equip :gear-craft :gear-materials) (gear-rows g))
-    ((:grimoire :inscribe :patterns :disciplines :skill-tree) (grimoire-rows g))
+    ((:grimoire :inscribe :patterns :disciplines :skill-tree :character) (grimoire-rows g))
     (:lessons (lesson-rows g)) (:first-time (first-time-rows g)) (:lesson-done (lesson-done-rows g))
     (:duels (duel-hall-rows g)) (:duel-done (duel-done-rows g))
     (:trials (trial-menu-rows g)) (:trial-loadout (trial-loadout-rows g)) (:trial-results (trial-results-rows g))

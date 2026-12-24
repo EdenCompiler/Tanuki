@@ -42,7 +42,7 @@
   "One point per advancement from glyph rank 3; extra points at 4 and 10
 matching paid practices per branch. Creative/isolated games can test all nodes."
   (if (skill-tree-sandbox-p w) 9
-      (+ (max 0 (- (magic-rank w) 2))
+      (+ (max 0 (- (progression-school-rank w school) 2))
          (loop for branch in (skill-branches school)
                sum (count-if (lambda (threshold) (>= (mastery-xp w branch) threshold)) '(4 10))))))
 (defun skill-tree-spent (w school)
@@ -53,7 +53,7 @@ matching paid practices per branch. Creative/isolated games can test all nodes."
   (cond ((or (not (integerp tier)) (not (<= 1 tier 3)) (not (skill-node branch tier))) :invalid)
         ((>= (skill-tier w branch) tier) :learned)
         ((/= (1+ (skill-tier w branch)) tier) :prerequisite)
-        ((and (not (skill-tree-sandbox-p w)) (< (magic-rank w) (+ tier 2))) :rank-locked)
+        ((and (not (skill-tree-sandbox-p w)) (< (progression-school-rank w (discipline-school branch)) (+ tier 2))) :rank-locked)
         ((and (not (skill-tree-sandbox-p w)) (< (mastery-xp w branch) (nth (1- tier) +discipline-thresholds+))) :practice-locked)
         ((zerop (skill-tree-points w (discipline-school branch))) :points-locked)
         (t :available)))

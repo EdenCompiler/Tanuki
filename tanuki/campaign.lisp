@@ -207,7 +207,8 @@
 (defun campaign-registry (registry)
   "Apply stable definitions on startup and load. Base encounters retain their
    old behavior outside campaign; the campaign's Kakko den adds a causal gate."
-  (let ((r (funcall (add-effect :campaign #'campaign-effect) registry)))
+  (let ((r (funcall (add-effect :adventure #'adventure-effect)
+                    (funcall (add-effect :campaign #'campaign-effect) registry))))
     (dolist (id '(:whitepine :sunreed :ironvale))
       (let* ((arc (campaign-arc id)) (p (campaign-coordinates arc)))
         (setf r (funcall (add-encounter :id (campaign-encounter-id id) :title (campaign-title arc) :pos (v3 (first p) 0f0 (second p))
@@ -253,7 +254,7 @@
 
 (defun campaign-start (g &optional (difficulty :normal))
   (let* ((g (living-world-start g difficulty))
-         (w (world-set-flag (game-world g) :campaign-v1 t))
+         (w (progression-initialize (world-set-flag (game-world g) :campaign-v1 t) :fresh t))
          (w (world-with w :zones nil))
          (w (if (serpent-p w) (world-set-flag (change-reputation (change-reputation w :lotus-landing 12) :sunreed -6)
                                               :race-origin :reed-exile) w))
@@ -281,7 +282,7 @@
            ((world-flag w :campaign-finished)
             (values t '(("Bunbuku" "The sky looks different today. Come and talk over tea. You have more life left to live than any quest can measure.")) nil t))
            (t (values nil nil nil nil))))
-    ((not (campaign-open-p w solved)) (values nil nil nil nil))
+    ((not (campaign-open-p w solved)) (adventure-talk w nid))
     (t (let* ((arc (campaign-contact-arc w nid)) (id (and arc (first arc)))
               (name (and arc (campaign-witness-name w nid))) (state (and arc (campaign-arc-state w id))))
          (cond
@@ -299,7 +300,7 @@
                        (:companies "The ration clerk sent word that the watch received food.")
                        (:local "We reopened the old forge with those tools.")
                        (:trade "Goldgrain sent a repaired millstone and a note of thanks.")))) nil t))
-           (t (values nil nil nil nil)))))))
+           (t (adventure-talk w nid)))))))
 
 (defun campaign-choice-rows (g)
   (let* ((w (game-world g)) (nid (getf (game-scene g) :npc)) (arc (and (campaign-p w) (campaign-contact-arc w nid))) (id (and arc (first arc))))
@@ -397,7 +398,7 @@
           (when (and (world-flag w :ring-freed) (member :blight-heart solved))
             (row :campaign-last "The Eight Questions" "Enter Yamata-no-Kakko's den, wear down all eight heads and close their open mouths with SEAL." '(64f0 -60f0) (world-flag w :campaign-finished))))
         (dolist (id '(:goldgrain :ironvale)) (arc-row (campaign-arc id))))
-      (nreverse rows))))
+      (append (nreverse rows) (adventure-quest-list g)))))
 (defun campaign-current-quest (g)
   (let* ((rows (campaign-quest-list g)) (tracked (world-flag (game-world g) :campaign-tracked))
          (entry (and tracked (find-if (lambda (r) (and (not (cdr r)) (eq tracked (quest-id (car r))))) rows))))

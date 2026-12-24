@@ -25,13 +25,21 @@
 (defun gear-consume-action (g type)
   (let* ((next (case type (:rice (eat-rice g)) (:ink (drink-ink g)))) (changed (not (eq (game-world next) (game-world g)))))
     (gear-message next (game-toast next) (when changed (game-world next)))))
+(defun gear-slot-name (slot)
+  (case slot (:brush "Brush") (:charm "Charm") (:wrap "Robe / wrap") (otherwise (string-capitalize (symbol-name slot)))))
+(defun gear-style-name (item)
+  (or (second (assoc (getf item :style) +gear-builds+)) "Neutral"))
 (defun gear-stock-detail (w recipe)
-  (format nil "Recipe: ~D mon. Rank ~D. ~{~A~^; ~}. ~A"
-          (fourth recipe) (third recipe)
-          (loop for (id qty) in (cddddr recipe)
-                collect (format nil "~A ~D/~D" (gear-name id) (material-count w id) qty))
-          (or (gear-recipe-block w recipe)
-              (if (eq (second recipe) :equipment) (getf (gear-item (first recipe)) :doc) "Produces one consumable."))))
+  (let* ((id (first recipe)) (kind (second recipe)) (parent (gear-upgrade-parent id)))
+    (format nil "Rank ~D, ~D mon. ~{~A~^; ~}. ~A~A"
+            (third recipe) (fourth recipe)
+            (loop for (mat qty) in (cddddr recipe)
+                  collect (format nil "~A ~D/~D" (gear-name mat) (material-count w mat) qty))
+            (if parent (format nil "Upgrade: ~A. Former gear kept. " (gear-name parent)) "")
+            (or (gear-recipe-block w recipe)
+                (case kind (:equipment (getf (gear-item id) :doc))
+                      (:component "Makes one crafted ingredient, consumed by recipes.")
+                      (:supply "Produces one consumable."))))))
 (defun gear-rows (g)
   (let* ((w (game-world g)) (h (game-hero g)))
     (case (menu-screen g)
@@ -44,7 +52,7 @@
                                     :action (lambda (g) (gear-consume-action g :ink))))
                (loop for slot in +gear-slots+ collect
                      (let* ((id (gear-equipped-id w slot)) (item (gear-item id)))
-                       (make-menu-row :label (string-capitalize (symbol-name slot))
+                       (make-menu-row :label (gear-slot-name slot)
                                       :value (gear-name id) :hint (getf item :doc)
                                       :action (lambda (g) (gear-tab g :gear-equip)))))
                (list (make-menu-row :label "Gathering" :value ">" :hint "Look for glowing material deposits. Press Y when close to harvest. Deposits renew after 90 live seconds."
@@ -54,7 +62,7 @@
              collect (let ((id id))
                        (make-menu-row :label (getf item :name)
                          :value (cond ((eq id (gear-equipped-id w slot)) "Equipped") ((gear-owned-p w id) "Owned") (t "Craft"))
-                         :hint (format nil "~A slot. ~A" (string-capitalize (symbol-name slot)) (getf item :doc))
+                         :hint (format nil "~A. ~A, tier ~D. ~A~@[ Upgrade from ~A.~]" (gear-slot-name slot) (gear-style-name item) (getf item :tier 1) (getf item :doc) (when (gear-upgrade-parent id) (gear-name (gear-upgrade-parent id))))
                          :action (lambda (g) (gear-equip-action g id))))))
       (:gear-craft
        (loop for r in +gear-recipes+ for id = (first r)
@@ -62,7 +70,7 @@
                        (make-menu-row :label (gear-recipe-name id)
                          :value (cond ((and (eq (second r) :equipment) (gear-owned-p w id)) "Owned")
                                       ((< (gear-rank w) (third r)) (format nil "Rank ~D" (third r)))
-                                      ((gear-recipe-block w r) "Missing") (t "Ready"))
+                                      ((gear-recipe-block w r) "Missing") ((eq (second r) :component) (format nil "x~D" (material-count w id))) (t "Ready"))
                          :hint (gear-stock-detail w r) :action (lambda (g) (gear-craft-action g id))))))
       (:gear-materials
        (loop for (id label source color) in +gear-materials+
@@ -124,12 +132,14 @@
                             (ui-text 699 230 1.35 "FIELD NOTES" +ui-gold+))
                       (text-block 699 255 1.65 (wrap-text (menu-row-hint row) 42) +ui-white+ :line-height 21)))
             (list (rule 697 408 444)
-                  (ui-text 699 420 1.35 "ACTIVE LOADOUT" +ui-gold+))
+                  (ui-text 699 420 1.35 (format nil "BUILD: ~A" (gear-build-name w)) +ui-gold+))
             (loop for slot in +gear-slots+ for y from 443 by 20
-                  append (list (ui-text 699 y 1.35 (string-capitalize (symbol-name slot)) +ui-dim+)
+                  append (list (ui-text 699 y 1.25 (gear-slot-name slot) +ui-dim+)
                                (ui-text 805 y 1.45 (gear-name (gear-equipped-id w slot)) +ui-paper+)))
-            (list (ui-text 699 513 1.3 (format nil "Spell +~D    Claw +~D    Guard +~D    Ink +~,2F/s"
-                                       (gear-bonus w :spell) (gear-bonus w :claw) (gear-bonus w :guard) (gear-bonus w :regen)) +ui-gold+))
+            (list (ui-text 699 507 1.24 (format nil "Spell +~D / Claw +~D / Guard +~D / Reach +~,1F"
+                                       (gear-bonus w :spell) (gear-bonus w :claw) (gear-bonus w :guard) (gear-bonus w :reach)) +ui-gold+)
+                  (ui-text 699 525 1.19 (format nil "Ink +~,2F/s / Wind-up -~,2Fs / Recovery -~,2Fs"
+                                        (if (magic-balanced-p w) (min .18f0 (gear-bonus w :regen)) (gear-bonus w :regen)) (gear-bonus w :windup) (gear-bonus w :recovery)) +ui-gold+))
             (action-button 700 549 425 38 "ENTER" (gear-ui-action-name g) t)
             (list (ui-text 122 607 1.55 (clip-text (getf (game-scene g) :gear-message "Choose a tab, then select an item.") 97) +ui-paper+)
                   (rule 122 629 1030)

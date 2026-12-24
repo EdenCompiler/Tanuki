@@ -917,10 +917,11 @@
       ;; Local guardians are real stock foes, not visual-only decoration; the
       ;; regional map has its own persistent combat and discovery state.
       (setf base (campaign-atlas-plant-residents g base id))
-      (dolist (landmark (rest (seventh (campaign-atlas-region id))))
-        (let ((x (+ 12f0 (third landmark))) (z (+ 10f0 (fourth landmark))))
-          (setf base (apply-effects (game-registry g) base
-                                   (list (foe-spawn-effect (game-registry g) :imp x z (world-clock w))))))))
+      (loop for landmark in (rest (seventh (campaign-atlas-region id))) for i from 0
+            for kind = (nth (mod i 2) (adventure-region-foes id))
+            do (let ((x (+ 12f0 (third landmark))) (z (+ 10f0 (fourth landmark))))
+                 (setf base (apply-effects (game-registry g) base
+                                           (list (foe-spawn-effect (game-registry g) kind x z (world-clock w))))))))
     (setf base (world-set-flag (world-set-flag (world-set-flag base :campaign-atlas-region id)
                                               :campaign-atlas-snapshots snapshots)
                                 (list :campaign-atlas-visited id) t))
@@ -965,8 +966,8 @@
                             :value (cond ((eq id (campaign-atlas-region-id w)) "Here")
                                          (route (format nil "~D km" (round (first route)))) (t "Uncharted"))
                             :enabled (and route t)
-                            :hint (format nil "~D km E / ~D km N. ~A"
-                                          (third region) (fourth region)
+                            :hint (format nil "Danger ~D/5: ~A. ~D km E / ~D km N. ~A"
+                                          (adventure-region-tier id) (adventure-region-label id) (third region) (fourth region)
                                           (if route (format nil "~A; +~D world-clock seconds. Local district loads on arrival."
                                                             (or (third (campaign-atlas-road (campaign-atlas-region-id w) id)) "Known connected roads")
                                                             (round (* 2f0 (first route))))
@@ -992,6 +993,9 @@
               ((and (input-pressed-p input :confirm) (nearby-npc g)) (begin-talk g (nearby-npc g)))
               ((and (input-pressed-p input :confirm) (campaign-atlas-near-landmark g))
                (campaign-atlas-discover-landmark g (campaign-atlas-near-landmark g)))
+              ((and (input-pressed-p input :confirm) (adventure-prompt g)) (adventure-interact g))
+              ((and (or (input-pressed-p input :letter-y) (input-pressed-p input :confirm))
+                    (gear-near-node g)) (gear-harvest g))
               ((input-pressed-p input :letter-m)
                (if (dungeon-active-p (game-world g))
                    (game-say g "Return through the entrance before continental travel." 3f0)

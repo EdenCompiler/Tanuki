@@ -107,6 +107,7 @@
    (:file "witness")      ; regional supply, reputation, atomic trade
    (:file "pilgrimage")
    (:file "campaign")
+   (:file "progression-mastery")
    (:file "crime-encounters")
    (:file "creative")     ; isolated creative mode, debug tools and flight
    (:file "game")         ; the game state and the step of each mode
@@ -117,6 +118,7 @@
    (:file "save")         ; saving and loading: the codec, the files, the outbox
    (:file "world-generator") ; canonical geography and lazy terrain/scenery chunks
    (:file "dungeons")
+   (:file "progression-adventure")
    (:file "step")         ; GAME-STEP, the one pure step function
    (:file "demo-polish") ; chapter objective clarity and contextual combat cues
    (:file "ui-skin")
@@ -128,6 +130,7 @@
    (:file "spell-sharing")
    (:file "grimoire-ui")
    (:file "skill-tree-ui")
+   (:file "progression-ui")
    (:file "economy-ui")        ; market folio
    (:file "ui-actions")   ; pointer hit-testing and shared layout actions
    (:file "low-end")

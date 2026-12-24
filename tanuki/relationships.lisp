@@ -202,12 +202,14 @@ handles the public reputation penalty independently."
       (:speech-choice (speech-choice-rows g))
       (:campaign (cons (list :hub "Back" "" t) campaign))
       (otherwise
-       (if (social-resident-p nid)
+       (append
+        (if (social-resident-p nid)
            (let ((rows (social-resident-options g)))
              (if (and campaign (eq stage :hub)) (append (subseq rows 0 4) (list (list :campaign (speech-pair "Discuss the testimony" "Discutir o depoimento") "" t))) rows))
            (append (list (list :leave (if (getf scene :shop) "Trade / finish" "Say goodbye") "" t)
                          (list :personal (speech-pair "Ask something personal" "Perguntar algo pessoal") "" t))
-                   (when campaign (list (list :campaign (speech-pair "Discuss the testimony" "Discutir o depoimento") "" t)))))))))
+                   (when campaign (list (list :campaign (speech-pair "Discuss the testimony" "Discutir o depoimento") "" t)))))
+        (when (eq stage :hub) (adventure-aid-rows g)))))))
 
 (defun social-hub (g)
   (game-with g :menu 0 :scene (list :npc (getf (game-scene g) :npc) :shop (getf (game-scene g) :shop)
@@ -259,6 +261,7 @@ handles the public reputation penalty independently."
         (:hub (social-hub g))
         (:personal (speech-menu g :personal))
         (:campaign (speech-menu g :campaign))
+        (:village-aid (adventure-aid-select g))
         ((:duty :fear :flaw) (speech-disclose g action))
         (:care (speech-answer g 0)) (:challenge (speech-answer g 1)) (:dismiss-topic (speech-answer g 2))
         (:stance (if (social-memory w :stance nid)

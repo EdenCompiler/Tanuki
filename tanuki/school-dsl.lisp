@@ -19,7 +19,8 @@
     (:shift 2 "Move nearest field: distance and angle.")
     (:turn 1 "Turn nearest field by angle.")
     (:cast-off 2 "Launch nearest field: speed and angle.")
-    (:cut 0 "Release nearest field.")))
+    (:cut 0 "Release nearest field.")
+    (:seal 3 "Cross-mastery: after binding a field, edit a typed subject, field and value.")))
 (defparameter +loom-dsl-values+
   '(:wind :ink :disc :ring :beam :attract :repel :orbit :jet :updraft :fire :water :cold :charge))
 
@@ -78,7 +79,11 @@ even while the draft is incomplete. The VM enforces all costs and ranks."
                       (emit (list :turn-field :nearest-field (integer-in (first args) -180 180))))
                      (:cast-off (when spec (fail "Bind before launching."))
                       (emit (list :launch-field :nearest-field (integer-in (first args) 0 16) (integer-in (second args) -180 180))))
-                     (:cut (when spec (fail "Bind before cutting.")) (emit '(:release-field :nearest-field)))))))
+                     (:cut (when spec (fail "Bind before cutting.")) (emit '(:release-field :nearest-field)))
+                     (:seal (when (or spec (not last-spec)) (fail "Bind a warp before sealing a clause."))
+                      (emit (list :seal-clause (enum (first args) +scribe-subjects+)
+                                  (enum (second args) (mapcar #'first +world-fields+))
+                                  (integer-in (third args) -180 180))))))))
       (when (and spec (not partial)) (fail "Finish the warp with BIND."))
       (when (and (null form) (not partial)) (fail "Write a loom instruction first."))
       (values (if (cdr form) (cons :seq (nreverse form)) (first form)) nil (or spec last-spec)))))
@@ -136,6 +141,7 @@ clauses. Binding declarations are not spell calls."
         (let ((values (case op (:thread '(:wind :ink)) (:form '(:disc :ring :beam))
                        (:flow (if (zerop given) '(:attract :repel :orbit :jet :updraft) '(1 2 3 4)))
                        (:dye (if (zerop given) '(:wind :ink) '(:fire :water :cold :charge)))
+                       (:seal (case given (0 +scribe-subjects+) (1 (mapcar #'first +world-fields+)) (otherwise '(0 1 2 3 4 6 8 100))))
                        (otherwise '(0 1 2 3 4 6 8)))))
           (loop for v in values collect (list v (if (numberp v) :number :noun) "Typed operand.")))
         (loop for (op arity description) in +loom-dsl-ops+ collect (list op :verb description)))))
@@ -146,7 +152,9 @@ clauses. Binding declarations are not spell calls."
     (if (margin-apparatus-p g)
         (if typing
             (append (loop for (op arity description) in +loom-dsl-ops+ collect (list op :verb description))
-                    (loop for v in +loom-dsl-values+ collect (list v :noun "Typed operand.")))
+                    (loop for v in (if (progression-cross-master-p (game-world g))
+                                        (remove-duplicates (append +loom-dsl-values+ +scribe-subjects+ (mapcar #'first +world-fields+)))
+                                        +loom-dsl-values+) collect (list v :noun "Typed operand.")))
             (loom-operand-palette (editor-tokens editor) (cursor-of editor)))
         (remove-if-not (lambda (e)
                          (let ((name (first e)))
@@ -164,7 +172,7 @@ clauses. Binding declarations are not spell calls."
   (member tokens (spellbook (game-world g)) :test #'equal))
 
 (defun loom-rank-problem (g tokens)
-  (let* ((w (game-world g)) (rank (if (magic-balanced-p w) (magic-rank w) 5))
+  (let* ((w (game-world g)) (rank (if (magic-balanced-p w) (progression-school-rank w :margin) 5))
          (spec (nth-value 2 (compile-loom-source tokens :partial t))))
     (when spec
       (let ((arcane (eq (getf spec :source) :pure-ink)))
@@ -181,7 +189,7 @@ clauses. Binding declarations are not spell calls."
               ((> (+ (getf spec :distance) (getf spec :size)) (if (magic-balanced-p w) (magic-reach w) 14)) "The complete warp is beyond brush reach."))))))
 (defun school-source-problem (g tokens form)
   (when (school-dsl-active-p g)
-    (cond ((loom-source-p tokens) (loom-rank-problem g tokens))
+    (cond ((loom-source-p tokens) (or (when (and (member :seal tokens) (not (progression-cross-master-p (game-world g)))) "SEAL requires rank 3 in both schools and lost geometry from a reliquary.") (loom-rank-problem g tokens)))
           ((not (school-source-legacy-slot-p g tokens))
            (if (margin-spell-p tokens (game-world g))
                "Field spells use the flat loom language; switch to Margin and begin with WARP."

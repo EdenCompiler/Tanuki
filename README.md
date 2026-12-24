@@ -2,7 +2,11 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R44 — The Stone Circle (campaign preview)
+## R45 — Learned adventure (campaign preview)
+
+Independent Mandala and Loom mastery, discoverable knowledge, real character attributes, authored equipment builds, adaptive enemies and a new illustrated character record. The quest journal links earned research, the world and player decisions. See the [R45 progression guide](docs/R45-INTEGRATED-PROGRESSION.md).
+
+### The Stone Circle
 
 - **Opening district:** an authored stone plaza, distinct tea pavilion and storehouse, Ume's garden, directional routes, fewer obstructions and clearer first objective. Creative Sandbox removed from Extras.
 - **One canonical world:** ten explorable 3.6 × 3.6 km terrain districts connected by fourteen authored roads. The continental atlas spans 480 × 480 km; travel loads regional districts rather than rendering the entire continent as a continuous dense terrain. This is geographic extent, not 230,400 km² of continuous walkable detail.

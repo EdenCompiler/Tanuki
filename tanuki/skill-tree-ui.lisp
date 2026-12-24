@@ -12,7 +12,13 @@
 (defun tree-preview-school (g school)
   (game-with g :menu 0 :scene (list* :tree-school school (remove-key (remove-key (game-scene g) :tree-school) :message))))
 (defun open-skill-tree (g)
-  (tree-preview-school (grimoire-tab g :skill-tree) (main-discipline (game-world g))))
+  (let* ((back (if (eq (menu-screen g) :character) :character :disciplines))
+         (next (tree-preview-school (grimoire-tab g :skill-tree) (main-discipline (game-world g)))))
+    (game-with next :scene (list* :tree-back back (remove-key (game-scene next) :tree-back)))))
+(defun tree-return (g)
+  (let ((back (getf (game-scene g) :tree-back :disciplines)))
+    (let ((next (grimoire-tab g back)))
+      (if (eq back :character) (game-with next :menu 1) next))))
 (defun skill-tree-rows (g)
   ;; MENU-ROWS supplies stable accessible labels and selection bounds.
   (loop for branch in (skill-branches (tree-school g)) append
@@ -40,7 +46,7 @@
 (defun step-skill-tree (g input)
   (let ((i (tree-index g)))
     (cond ((or (input-pressed-p input :escape) (input-pressed-p input :letter-k))
-           (grimoire-tab g :disciplines))
+           (tree-return g))
           ((input-pressed-p input :tab) (tree-preview-school g (if (eq (tree-school g) :covenant) :margin :covenant)))
           ((input-pressed-p input :left) (tree-select g (mod (- i 3) 9)))
           ((input-pressed-p input :right) (tree-select g (mod (+ i 3) 9)))
@@ -61,7 +67,7 @@
 (defun skill-tree-click (g x y)
   (cond ((in-ui-box-p x y 100 72 260 36) (tree-preview-school g :covenant))
         ((in-ui-box-p x y 920 72 260 36) (tree-preview-school g :margin))
-        ((in-ui-box-p x y 1030 642 150 42) (grimoire-tab g :disciplines))
+        ((in-ui-box-p x y 1030 642 150 42) (tree-return g))
         ((in-ui-box-p x y 660 642 178 42) (tree-attune-action g))
         ((in-ui-box-p x y 850 642 166 42) (tree-unlock-action g))
         (t (loop for column from 0 to 2

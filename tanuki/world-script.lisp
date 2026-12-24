@@ -260,7 +260,12 @@
                 (unless (integerp delta) (glyph-fail :type "ADJUST needs a whole-number change."))
                 (script-commit ctx (script-draft ctx subject field (+ (script-read ctx subject field) delta)))))
     (add-word :rewrite 3 "(REWRITE subject field value) drafts and commits one typed world change."
-              (word-lambda (ctx subject field value) (script-commit ctx (script-draft ctx subject field value))))))
+              (word-lambda (ctx subject field value) (script-commit ctx (script-draft ctx subject field value))))
+    (add-word :seal-clause 3 "Cross-mastery compiler target: edit a clause after weaving."
+              (word-lambda (ctx subject field value)
+                (unless (and (progression-cross-master-p (spell-ctx-world ctx)) (active-weaves (spell-ctx-world ctx)))
+                  (glyph-fail :locked "SEAL requires both schools and an active field."))
+                (script-commit ctx (script-draft ctx subject field value))))))
 
 (defun script-field-rank (name)
   (or (third (assoc name +world-fields+)) 1))
