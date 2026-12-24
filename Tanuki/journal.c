@@ -52,7 +52,7 @@ int journal_count(const Game *g, const ModRegistry *mods, int tab) {
             count += is_folk(&g->creatures[k]);
         return count;
     case JOURNAL_MAGIC:
-        return 22;
+        return g->terrain->reference_grid&&g->mode==STORY?28:22;
     case JOURNAL_HISTORY:
         return journal_history_count(g,0);
     default:
@@ -248,6 +248,25 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
             }
     }
     if (tab == JOURNAL_MAGIC) {
+        if(index>=22){
+            int current=g->hero.rank;
+            if(index==22){
+                const GlyphRank *r=magic_rank_data(current);
+                snprintf(out->title,sizeof out->title,"Glyphcraft R%d / 5",current);
+                snprintf(out->detail,sizeof out->detail,"%s: %.0f ink; %d paid glyph%s per cast. Choose energy source, shape, mode, size, power and lifetime. READ/REWRITE manipulate existing matter. Hits interrupt casting.",r->name,g->hero.max_ink,r->paid_budget,r->paid_budget==1?"":"s");
+                out->complete=true;return true;
+            }
+            static const char *lessons[]={
+                "NOVICE: SEND-FIELD and BORROW-FIELD use small natural forces. Read lantern RADIANCE. Four ink.",
+                "APPRENTICE: LAUNCH, TURN, MOVE, FEED fields; elemental reactions. GROWTH and MENDING remain available. Five ink.",
+                "SCRIBE: RING and BEAM geometry; MANIFEST-FIELD and INK-FIELD, stronger but costly. Six ink.",
+                "MOONWRIGHT: combine elements and controlled force, edit local atmosphere and momentum. Seven ink.",
+                "COVENANT: strongest pure-ink constructs and full geometry. Eight ink; environmental manipulation remains cheaper."};
+            int rank=index-22;
+            snprintf(out->title,sizeof out->title,"Rank %d: %s",rank,magic_rank_data(rank)->name);
+            snprintf(out->detail,sizeof out->detail,"%s",lessons[rank-1]);
+            out->complete=rank<=current;return true;
+        }
         if(index>=11){
             if(index==11){
                 int n=0;for(int k=0;k<TRAVEL_CACHE_COUNT;k++)n+=(g->hero.travel_found>>k)&1u;

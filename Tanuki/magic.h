@@ -179,6 +179,7 @@ float magic_cooldown_remaining(const Game *game);
 bool magic_supply_ready(const Game *game);
 void magic_supply_used(Game *game);
 float magic_cast_windup(const Game *game);
+float magic_cast_windup_for(const Game *game,School school);
 float magic_cast_recovery(const Game *game);
 const char *magic_skill_name(School school, int branch, int tier);
 int magic_skill_points(const Game *game, School school);

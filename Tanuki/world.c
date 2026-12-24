@@ -1637,6 +1637,8 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(terrain->reference_grid&&g->mode==STORY&&!strcmp(g->hero.spell_slots[4],"inscribe Mending\nmending of self becomes 5"))
+        snprintf(g->hero.spell_slots[4],sizeof g->hero.spell_slots[4],"inscribe Mending\nmending of self becomes 1");
     if(h.version<52)deeds_migrate_foes(g);
     if(h.version<51){
         g->source_forage_ready[0]=g->forage_ready[0];g->source_forage_ready[1]=g->forage_ready[1];

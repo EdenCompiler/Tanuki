@@ -70,7 +70,7 @@ int main(void){
     g->time=g->hero.tidewalk_until+.1f;
     assert(magic_travel_blocks(g,bank,wet,bank.y,true,false));
     assert(!magic_travel_land(g,wet)&&xzdist(g->hero.body.pos,bank)<.001f);
-    JournalEntry row;assert(journal_count(g,NULL,JOURNAL_MAGIC)==22);
+    JournalEntry row;assert(journal_count(g,NULL,JOURNAL_MAGIC)==28);
     assert(journal_entry(g,NULL,JOURNAL_MAGIC,12,&row)&&!strcmp(row.title,"Tidewalk"));
     assert(journal_entry(g,NULL,JOURNAL_MAGIC,15,&row)&&!strcmp(row.title,"Undiscovered treasure"));
     g->hero.travel_known=1;assert(journal_entry(g,NULL,JOURNAL_MAGIC,15,&row)&&!strcmp(row.title,"Moon Islet"));

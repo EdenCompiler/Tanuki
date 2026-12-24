@@ -803,6 +803,7 @@ static bool runtime_error(SpellError *e, const char *s) {
 static bool school_valid(School school) {
     return school == MANDALA || school == LOOM;
 }
+static bool source_magic(const Game *g){return g->terrain&&g->terrain->reference_grid&&g->mode==STORY;}
 static bool skill_sandbox(const Game *game) {
     return game->mode != STORY;
 }
@@ -832,7 +833,10 @@ void magic_promote(Game *g,int rank){
     Hero *h=&g->hero;
     /* Keep optional C-port relic/mod brush upgrades, not XP inflation. */
     float extra=fmaxf(0,h->max_ink-magic_rank_data(h->rank)->capacity);
-    h->rank=rank;h->max_ink=magic_rank_data(rank)->capacity+extra;h->ink=h->max_ink;h->hp=100;
+    h->rank=rank;
+    h->max_ink=magic_rank_data(rank)->capacity+(source_magic(g)?
+        ((rank>=4&&g->elemental_reward)?1:0)+(rank==5?2*g->source_shop_bought[1]:0):extra);
+    h->ink=h->max_ink;h->hp=100;
     magic_teach_slots(g);char note[96];snprintf(note,sizeof note,"Glyphcraft rank %d: %s! Brush capacity %.0f.",rank,magic_rank_data(rank)->name,h->max_ink);
     game_history(g,note);game_notice(g,note);
 }
@@ -847,6 +851,7 @@ void magic_progression_step(Game *g){
 }
 bool magic_combat_threat(const Game *g){
     if(trial_active(g))return !trial_finished(g);
+    if(source_magic(g)&&((g->ring_started&~g->ring_cleared)||g->pilgrimage.count))return true;
     for(int i=0;i<g->creature_count;i++){
         const Creature *c=&g->creatures[i];
         if(c->alive&&c->hostile&&c->gape<=0&&xzdist(c->body.pos,g->hero.body.pos)<16)return true;
@@ -868,12 +873,13 @@ void magic_supply_used(Game *g){if(g->mode==STORY)g->glyph_clock.supply_at=g->ti
 const char *magic_rank_name(const Game *game) {
     return glyph_rank(game)->name;
 }
-float magic_cast_windup(const Game *game) {
+float magic_cast_windup_for(const Game *game,School school) {
     const Hero *h = &game->hero;
-    int storm = h->school == MANDALA && h->specialization[MANDALA] == 1 ?
-                    (int)clampf(h->skill_tier[MANDALA][0], 0, 3) : 0;
+    int storm = school == MANDALA && h->specialization[MANDALA] == 1 ?
+                    (int)clampf(h->skill_tier[MANDALA][0], 0, fmaxf(0,spell_rank(game)-2)) : 0;
     return game->mode == STORY ? glyph_rank(game)->windup * (1 - .04f * storm) : 0;
 }
+float magic_cast_windup(const Game *game){return magic_cast_windup_for(game,game->hero.school);}
 float magic_cast_recovery(const Game *game) {
     return game->mode == STORY ? glyph_rank(game)->recovery : 0;
 }
@@ -1122,7 +1128,7 @@ static bool loom_run(Game *g, const Instruction *i, CastPractice *practice, Spel
         if (practice->branch == 1)
             f.life *= 1 + .1f * practice->mastery;
         if (practice->branch == 2)
-            f.speed = fminf(ink ? 16 : fminf(12, 7 + rank), f.speed * (1 + .067f * practice->mastery));
+            f.speed = fminf(ink ? 16 : fminf(12, 7 + rank), f.speed * (1 + (source_magic(g)?(float[]){0,.07f,.13f,.20f}[practice->mastery]:.067f*practice->mastery)));
         if (!ink)
             f.power = fminf(f.power, clampf(1 + floorf(g->wind / 4), 1, 4));
         f.pos = vadd(h->body.pos, V3(sinf(h->yaw) * dist, 0, cosf(h->yaw) * dist));
@@ -1331,11 +1337,12 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         b = &h->body;
         switch (p) {
         case PROP_HEALTH:
+            if(source_magic(g)){PropertyRef r=prop_slot(&h->hp,b,NULL,NULL);r.value=roundf(h->hp*source_hero_hearts(g)/100.f);return r;}
             return prop_slot(&h->hp, b, NULL, NULL);
         case PROP_INK:
             return prop_value(h->ink);
         case PROP_HEART_LIMIT:
-            return prop_value(100);
+            return prop_value(source_magic(g)?source_hero_hearts(g):100);
         case PROP_WATER_DEPTH:return prop_value(water_sample(g->terrain,h->body.pos.x,h->body.pos.z).depth);
         case PROP_CURRENT_SPEED:return prop_value(vlen(water_sample(g->terrain,h->body.pos.x,h->body.pos.z).current));
         case PROP_WATER_NEAR:return prop_value(water_source_near(g,h->body.pos,fminf(6,reach),NULL)?1:0);
@@ -1539,6 +1546,10 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     Property p = i->property;
     switch (p) {
     case PROP_HEALTH:
+        if(source_magic(g)&&!c){
+            if(rank<2||new<old||new>source_hero_hearts(g)||change>glyph_rank(g)->heal_cap||new!=floorf(new))return runtime_error(e,"VIGOR may only restore rank-bounded whole hearts.");
+            cost=rank<4?3:4;break;
+        }
         if (rank < (c ? 3 : 2))
             return runtime_error(e, "This vigor edit is locked at your rank");
         if (change > (g->mode==STORY?(c?4*glyph_rank(g)->damage_cap:10*glyph_rank(g)->heal_cap):rank*5) || (!c && new < old) || (c && new > old))
@@ -1617,9 +1628,10 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     case PROP_REFLECTION:
         if (new != 1)
             return runtime_error(e, "An event is emitted by rewriting to 1");
-        cost = p==PROP_CHAIN||p==PROP_FLARE?6:p == PROP_IMPULSE ? 2 : p == PROP_PULSE ? 3 : p == PROP_PROTECTION ? 4 : 5;
+        cost = p==PROP_CHAIN||p==PROP_FLARE?6:p == PROP_IMPULSE ? (source_magic(g)?1:2) : p == PROP_PULSE ? (source_magic(g)?2:3) : p == PROP_PROTECTION ? 4 : 5;
         break;
     case PROP_MENDING:
+        if(source_magic(g)&&new!=1)return runtime_error(e,"MENDING is an event: rewrite to 1.");
         if (new < 1 || new > (g->mode==STORY?10*glyph_rank(g)->heal_cap:rank*5))
             return runtime_error(e, "Mending exceeds rank");
         cost = g->mode==STORY?(rank<4?3:4):3+ceilf(new*.5f);
@@ -1638,10 +1650,11 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         return true;
     if (!pay(g, practice, cost, e))
         return false;
-    practice->attacked |= (p == PROP_HEALTH && c) || p == PROP_IMPULSE || p == PROP_PULSE ||
+    practice->attacked |= (p == PROP_HEALTH && c) || p == PROP_IMPULSE || (p == PROP_PULSE&&!source_magic(g)) ||
                           p == PROP_CHAIN || p == PROP_FLARE || p == PROP_PIERCING || p == PROP_FRACTURE || p == PROP_CONDUCTION || p==PROP_TEMPEST;
     practice->supported |= (p == PROP_HEALTH && !c) || p == PROP_MENDING ||
                            p == PROP_PROTECTION || p == PROP_REFLECTION;
+    if(source_magic(g)&&p==PROP_HEALTH&&!c){h->hp=fminf(100,h->hp+100.f*change/source_hero_hearts(g));return true;}
     if (p == PROP_HEALTH && c) {
         /* Direct vigor revision is paid sure-hit magic, not a blocked strike. */
         bool shield=c->shield;c->shield=false;
@@ -1668,20 +1681,32 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         return true;
     }
     if (p == PROP_IMPULSE) {
-        game_shoot(g, CHARGE, 4, 14);
+        if(source_magic(g)){
+            int slot=-1;for(int k=0;k<MAX_PROJECTILES;k++)if(!g->shots[k].active){slot=k;break;}
+            if(slot<0)return runtime_error(e,"No room for another projectile");
+            float power=12.f+(practice->branch==1?8.f*practice->mastery:0);
+            game_shoot(g,NONE,power,13.5f);
+            g->shots[slot].power=fminf(g->shots[slot].power,4.f*glyph_rank(g)->shot_cap);
+        }
+        else game_shoot(g, CHARGE, 4, 14);
         return true;
     }
     if (p == PROP_PULSE) {
         for (int k = 0; k < g->creature_count; k++) {
             Creature *q = &g->creatures[k];
-            if (q->alive && q->hostile && xzdist(q->body.pos, h->body.pos) < 3)
+            if(source_magic(g)){
+                if(q->alive&&q->hostile&&q->gape<=0&&xzdist(q->body.pos,h->body.pos)<=3.2f){
+                    practice->attacked=true;
+                    (void)game_damage_status(g,q,rank==2?4:8,DAMAGE_GUARD);
+                }
+            }else if (q->alive && q->hostile && xzdist(q->body.pos, h->body.pos) < 3)
                 game_damage(g, q, 4+source_might_bonus(g));
         }
         return true;
     }
     if (p == PROP_MENDING) {
         sound_emit(g,LEAF_CUE_HEAL,h->body.pos,.68f,false);
-        h->hp = fminf(trial_active(g)?g->trial.health_limit:100, h->hp + new);
+        h->hp = fminf(trial_active(g)?g->trial.health_limit:100, h->hp + (source_magic(g)?100.f*glyph_rank(g)->heal_cap/source_hero_hearts(g):new));
         return true;
     }
     if (p == PROP_PROTECTION || p == PROP_REFLECTION) {
@@ -2455,6 +2480,12 @@ static bool cast_transaction(const Game *game, Game *destination, const Spell *s
             matching = s->school == LOOM ? practice.woven : practice.attacked;
         if (practice.branch == 2)
             matching = s->school == LOOM ? practice.woven && practice.moving : practice.supported;
+        if(source_magic(&trial)&&s->school==LOOM&&(practice.branch==1||practice.branch==2)){
+            bool changed=memcmp(trial.fields,game->fields,sizeof trial.fields)!=0;
+            bool active=false,moving=false;
+            for(int j=0;j<MAX_FIELDS;j++)if(trial.fields[j].active){active=true;if(trial.fields[j].speed>0)moving=true;break;}
+            matching=changed&&active&&(practice.branch==1||moving);
+        }
         if (threat && matching) {
             uint8_t *xp = &trial.hero.skill_practice[s->school][practice.branch - 1];
             if (*xp < 10 && (++*xp == 4 || *xp == 10))
@@ -2607,7 +2638,7 @@ void magic_teach_slots(Game *g) {
         {1, 2, LOOM, "warp 1 1 2 thread wind form disc flow jet 1 hold 1 slide 8 bind"},
         {3, 1, MANDALA, "inscribe Sprout\ngrowth of nearest-sprout becomes 1"},
         {2, 3, LOOM, "warp 0 2 2 thread wind form disc flow repel 2 hold 2 bind"},
-        {3, 4, MANDALA, "inscribe Mending\nmending of self becomes 5"}
+        {3, 4, MANDALA, "inscribe Mending\nmending of self becomes 1"}
     };
     if (g->mode != STORY)
         return;
@@ -2617,7 +2648,7 @@ void magic_teach_slots(Game *g) {
         if(g->pilgrimage.enabled&&!g->pilgrimage.accord&&!g->pilgrimage.witness&&(slot==1||slot==4))needed=2;
         if (spell_rank(g) >= needed && !g->hero.spell_slots[slot][0]) {
             SpellError e;
-            spell_slot_put(&g->hero, slot, lessons[k].school, lessons[k].source, &e);
+            spell_slot_put(&g->hero, slot, lessons[k].school, !source_magic(g)&&slot==4?"inscribe Mending\nmending of self becomes 5":lessons[k].source, &e);
         }
     }
 }

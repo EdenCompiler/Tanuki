@@ -415,6 +415,8 @@ static void cast_execute(App *a, School school, const char *source) {
     }
     RewindSnapshot previous = {0};
     rewind_capture(&previous, &a->game);
+    uint8_t old_practice[2][3];memcpy(old_practice,a->game.hero.skill_practice,sizeof old_practice);
+    char old_notice[sizeof a->game.notice];memcpy(old_notice,a->game.notice,sizeof old_notice);
     if (!spell_cast(&a->game, &spell, &err)) {
         a->training_events |= TRAIN_CAST_FAILED;
         snprintf(a->status, sizeof a->status, "%.150s", err.message);
@@ -429,12 +431,15 @@ static void cast_execute(App *a, School school, const char *source) {
     if (a->book_cast_selected)
         deeds_note(&a->game, DEED_EVENT_BOOK_CAST, 0);
     a->cast_recovery = magic_cooldown_remaining(&a->game);
-    game_notice(&a->game, a->status);
+    if(a->game.terrain->reference_grid&&a->game.mode==STORY){
+        if(memcmp(old_practice,a->game.hero.skill_practice,sizeof old_practice))game_save(&a->game,a->save_path);
+        if(!strcmp(old_notice,a->game.notice))game_notice(&a->game,a->status);
+    }else game_notice(&a->game,a->status);
 }
 static void cast_program(App *a,School school,const char *source) {
     if (a->cast_pending || magic_cooldown_remaining(&a->game)>0)
         return;
-    float windup = magic_cast_windup(&a->game);
+    float windup = magic_cast_windup_for(&a->game,school);
     if (windup <= 0) {
         cast_execute(a,school,source);
         return;
@@ -2266,6 +2271,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             bool ok = attune ? magic_specialize(g, school, branch)
                              : magic_skill_unlock(g, school, branch, tier);
             if (ok) {
+                if(g->mode==STORY&&g->terrain->reference_grid)game_save(g,a->save_path);
                 if (a->editor_school != school)
                     switch_school(a);
                 snprintf(a->status, sizeof a->status, "%s",

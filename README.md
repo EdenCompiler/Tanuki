@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.133 R39 Wayfarer travel)
+# Tanuki and the Quoted Moon — Leaf native C port (0.134 R39 Glyphcraft mastery)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -587,3 +587,10 @@ Original traversal spell timings, treasure reveal/collection, material rewards,
 charted markers, cliff and bank rules. Select a travel spell in Glyphcraft in
 the field journal to cast it on mobile as well as desktop. See
 [R39 travel parity](docs/R39-TRAVEL-PARITY.md).
+
+## 0.134 — Glyphcraft mastery
+
+Original skill purchase rules are verified against the Lisp tree. Canonical
+MENDING, VIGOR, IMPULSE, PULSE, ward and mirror honor source spell rules;
+the journal records the rank lesson progression. See
+[R39 mastery parity](docs/R39-MASTERY-PARITY.md).

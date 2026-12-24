@@ -41,7 +41,7 @@ void hud_spell_label(const Game *g,int slot,char label[32]){
     else if(!strcmp(src,"warp 1 1 2 thread wind form disc flow jet 1 hold 1 slide 8 bind"))snprintf(label,32,"Wind Jet");
     else if(!strcmp(src,"inscribe Sprout\ngrowth of nearest-sprout becomes 1"))snprintf(label,32,"Bloom");
     else if(!strcmp(src,"warp 0 2 2 thread wind form disc flow repel 2 hold 2 bind"))snprintf(label,32,"Burst");
-    else if(!strcmp(src,"inscribe Mending\nmending of self becomes 5"))snprintf(label,32,"Mend");
+    else if(!strcmp(src,"inscribe Mending\nmending of self becomes 5")||!strcmp(src,"inscribe Mending\nmending of self becomes 1"))snprintf(label,32,"Mend");
     else if(h->spell_slot_school[slot]==LOOM){
         snprintf(label,32,"Weave");
         for(int j=0;j<SPELL_PAGE_COUNT;j++)if(h->spell_page_names[j][0]&&!strcmp(src,h->spell_pages[j])){
