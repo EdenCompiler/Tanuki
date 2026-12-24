@@ -284,6 +284,7 @@
          (leaf-mobile:run-android app-pointer :keymap (default-keymap)
           :init (lambda () (mobile-audio-publish audio (make-mobile-shell :title (mobile-title directory)
                                   :lock #+ecl (mp:make-lock :name "Leaf valley loader") #-ecl nil)))
+          :control-context #'mobile-control-context
           :step (lambda (shell input dt) (mobile-audio-publish audio (mobile-shell-step shell input dt directory mods-directory)))
           :view (lambda (shell) (if (mobile-shell-game shell) (game-frame (mobile-shell-game shell)) (mobile-title-frame shell)))
           :parallel-start (when (and (fboundp 'r17-mobile-start) (not (uiop:getenv "LEAF_DISABLE_PARALLEL")) (r17-parallel-available-p))

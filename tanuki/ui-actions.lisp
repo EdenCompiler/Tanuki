@@ -109,6 +109,7 @@
           (t nil))))
 
 (defun editor-click (g input x y)
+  (when (and (fboundp 'touch-spell-editor-p) (touch-spell-editor-p g)) (return-from editor-click (touch-spell-editor-click g x y)))
   (let ((ed (game-editor g)) (view (game-shown g)))
     (loop for (bx by w h key label action) in (editor-buttons)
           do (when (in-ui-box-p x y bx by w h)
@@ -208,7 +209,7 @@
       (:talk
        (if (social-menu-p g)
            (loop for row in (social-options g) for i from 0
-                 when (in-ui-box-p x y 140 (social-row-y g i) 1000 32)
+                 when (in-ui-box-p x y 140 (social-row-y g i) 1000 (social-row-height g))
                    return (or (social-select (game-with g :menu i) i) g))
            (when (in-ui-box-p x y 110 458 1060 227) (social-talk-advance g))))
       (otherwise nil))))

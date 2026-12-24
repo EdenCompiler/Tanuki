@@ -311,6 +311,26 @@
             :batch-misses (stream-pack-batch-misses p) :mesh-misses (stream-pack-mesh-misses p)
             :array-misses (stream-pack-array-misses p) :packet-opens (stream-pack-packet-opens p) :visible-hits (stream-pack-visible-hits p)))))
 
+(defun mobile-prompt-items (g)
+  ;; Preserve the real contextual prompt, with the same action as the large
+  ;; Interact button. Do not show desktop keyboard instructions.
+  (mapcar (lambda (item)
+            (if (and (eq (first item) :text) (string= (fifth item) "ENTER"))
+                (list :text (second item) (third item) (fourth item) "TAP" (sixth item))
+                item))
+          (hud-prompt g)))
+(defun mobile-game-ui (g)
+  "The mobile play HUD removes the duplicate desktop hotkey strips. The
+   platform's own touch controls expose quick spells, movement, supplies,
+   editorial and travel actions without covering the viewport center."
+  (if (not (eq (game-mode g) :explore)) (game-ui g)
+      (unless (photo-clean-ui-p g)
+        (skin-legacy-panels
+         (append (hud-core g) (hud-toast g) (hud-law-alert g)
+                 (unless (or (trial-p g) (dueling-p g) (alternate-hud-p g)) (compact-map g))
+                 (unless (or (settings-minimap (game-settings g)) (coaching-p g) (guide-state g)
+                             (active-arena (game-world g))) (hud-compass g))
+                 (mobile-prompt-items g) (hud-ending g)) g))))
 (defun world-frame (g)
   "PURE: the valley, and everything in it, as one picture description."
   (when (boundp '*r14-view-costs*) (clrhash *r14-view-costs*))
@@ -367,7 +387,7 @@
                                        :saturation (if (eq mode :defeat) 0.3 1.18)
                                        :tint (v4 1.0 (- 1.0 (* 0.5 red)) (- 1.0 (* 0.5 red)) 1.0)))))
                 :ui (if (photo-clean-ui-p g) '()
-                        (let ((hud (r14-timed :hud (game-ui g))) (labels (when (member mode '(:explore :draw :cast :defeat)) (items-of items :label))))
+                        (let ((hud (r14-timed :hud (mobile-game-ui g))) (labels (when (member mode '(:explore :draw :cast :defeat)) (items-of items :label))))
                           (if labels (append hud labels) hud)))
                 :capture (and (eq mode :photo) (game-photo g) (photo-path (game-photo g))))))
 (defun cinematic-frame (g)

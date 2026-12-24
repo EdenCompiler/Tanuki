@@ -366,7 +366,7 @@ turned, so the pause costs nothing but a beat of weight."
              (p (game-player g))
              (d (v3- (entity-pos entity) (player-pos p)))
              (g (game-with g :mode :talk :menu 0
-                           :world (if (social-resident-p nid)
+                           :world (if (or (social-resident-p nid) (speech-atlas-location nid))
                                       (world-put (game-world g) (entity-with-prop (entity-with-prop entity :yaw (atan (- (v3-x d)) (- (v3-z d)))) :moving 0.0))
                                       (game-world g))
                            :player (player-with p :yaw (atan (v3-x d) (v3-z d)) :vel (v3 0 0 0))
@@ -387,7 +387,7 @@ turned, so the pause costs nothing but a beat of weight."
 
 (defun step-talk (g input dt)
   (let* ((g (idle-step g input dt)) (scene (game-scene g)))
-    (cond ((input-pressed-p input :escape) (case (getf scene :social-stage) ((:stance :personal :campaign) (social-hub g)) (:speech-choice (speech-menu g :personal)) (t (end-talk g))))
+    (cond ((input-pressed-p input :escape) (case (getf scene :social-stage) ((:stance :personal :campaign) (social-hub g)) (:party (cho-opening-menu g :cho)) (:speech-choice (speech-menu g :personal)) (t (end-talk g))))
           ((and (social-menu-p g) (input-pressed-p input :up))
            (game-with g :menu (mod (1- (game-menu g)) (length (social-options g)))))
           ((and (social-menu-p g) (input-pressed-p input :down))
@@ -527,7 +527,7 @@ turned, so the pause costs nothing but a beat of weight."
 (defun cho-hint (g)
   "Cho the moth helps. Beside a shrine that is still waiting, each ask climbs a rung of its ladder (see primer.lisp); anywhere
 else she reads the next objective aloud."
-  (when (and (cho-opening-p g) (not (dungeon-active-p (game-world g)))) (return-from cho-hint (cho-open g)))
+  (when (cho-opening-p g) (return-from cho-hint (cho-open g)))
   (when (dungeon-active-p (game-world g))
     (return-from cho-hint (game-say g (format nil "Cho: ~A" (quest-text (current-quest g))) 7f0)))
   (when (and (not (side-trip-p g)) (campaign-p (game-world g)))

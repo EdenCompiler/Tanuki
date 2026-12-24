@@ -3,24 +3,11 @@
 (defvar *r12-overlay-key* nil)
 (defvar *r12-overlay-value* nil)
 (defun touch-overlay (state playing)
-  (let* ((keys (touch-keys state))
-         (f (and playing (find :move (touch-state-fingers state) :key #'finger-role)))
-         (x (if f (finger-start-x f) 138f0)) (y (if f (finger-start-y f) 582f0))
-         (dx (if f (max -55f0 (min 55f0 (- (finger-x f) x))) 0f0))
-         (dy (if f (max -55f0 (min 55f0 (- (finger-y f) y))) 0f0))
-         (key (list playing (touch-state-keyboard state) keys x y dx dy)))
+  (let* ((f (and playing (find :move (touch-state-fingers state) :key #'finger-role)))
+         (key (list playing (touch-state-context state) (touch-state-keyboard state) (touch-keys state)
+                    (when f (list (finger-start-x f) (finger-start-y f) (finger-x f) (finger-y f))))))
     (if (equal key *r12-overlay-key*) *r12-overlay-value*
-        (setf *r12-overlay-key* key
-              *r12-overlay-value*
-              (let ((paper (v4 .99 .92 .73 .94)) (ink (v4 .13 .10 .17 .69)))
-                (append
-                 (when playing
-                   (list (ui-round (- x 78) (- y 78) 156 156 78 ink)
-                         (ui-round (+ x dx -30) (+ y dy -30) 60 60 30 paper)))
-                 (loop for (bx by w h code name) in (visible-buttons state playing)
-                       append (list (ui-round bx by w h 14 (if (member code keys) (v4 .5 .32 .18 .92) ink))
-                                    (ui-text (+ bx (/ (- w (ui-text-width name 1.45)) 2)) (+ by (/ h 2) -7)
-                                             1.45 name paper)))))))))
+        (setf *r12-overlay-key* key *r12-overlay-value* (touch-overlay-layout state playing)))))
 (defvar *r12-combined-hud* nil)
 (defvar *r12-combined-touch* nil)
 (defvar *r12-combined-ui* nil)
@@ -121,7 +108,7 @@
     (when (and (not stopped) (or *booting* *world-ready*) (presentp window) (not *surface*))
       (r20-retry-surface window))))
 
-(defun run-android (app-pointer &key init step view keymap playing-p done-p save parallel-start parallel-sync)
+(defun run-android (app-pointer &key init step view keymap playing-p done-p save parallel-start parallel-sync control-context)
   "INIT/STEP/VIEW are the same game adapters as Leaf's desktop shell."
   #+ecl (ext:trap-fpe t nil)
   (ensure-native-libraries)
@@ -173,6 +160,7 @@
                    (when (and was-pipeline (not (r17-owner-pipeline parallel)))
                      (setf accumulator 0f0 pending nil last-presentation nil))))
                (setf *playing* (funcall playing-p state))
+               (when control-context (touch-context *touch* (funcall control-context state)))
                (when parallel (r17-owner-start-if-ready parallel state playing-p))
                (let ((next (touch-input *touch* previous keymap *playing*)))
                  (setf previous next pending (if pending (input-merge pending next) next))

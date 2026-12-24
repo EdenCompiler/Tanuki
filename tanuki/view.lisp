@@ -304,7 +304,7 @@ mandala is open, and with :talk when the tanuki is talking to it."
                           (v3 (+ (v3-x pos) (* dx fraction)) (+ (v3-y pos) 2.2f0 (* .25f0 (sin a)))
                               (+ (v3-z pos) (* dz fraction)))) c))
          (root (mat4-mul (mat4-translation c) (mat4-mul (mat4-rotation-y (- (/ +pi+ 2) a)) (mat4-scaling (v3 +cho-scale+ +cho-scale+ +cho-scale+))))))
-    (model-parts->batches :cho (game-meshes g) (cho-model root t0 (* 0.9 (sin (* t0 24.0))) (if speaking 1.4 0.2)) :outline 1.0f0 :surfaces (game-surfaces g))))
+    (append (expedition-batches g) (model-parts->batches :cho (game-meshes g) (cho-model root t0 (* 0.9 (sin (* t0 24.0))) (if speaking 1.4 0.2)) :outline 1.0f0 :surfaces (game-surfaces g)))))
 
 (defun swing-batches (g)
   "A crescent of light that trails the claws as they swing (its head leads, its tail dissolves), and a ring of light that opens when the belly drum lands."

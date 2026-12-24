@@ -709,6 +709,7 @@ checker objects to underlined, and the cursor as a bar between two words."
           ))
 
 (defun hud-draw (g)
+  (when (and (fboundp 'touch-spell-editor-p) (touch-spell-editor-p g)) (return-from hud-draw (hud-touch-spell-editor g)))
   (let ((view (game-shown g)))
     (append (unless (or (coaching-p g) (guide-state g))
               (if (or (alternate-hud-p g) (trial-p g) (dueling-p g))
@@ -952,11 +953,11 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
             (when stance (text-block 145 457 1.65 (wrap-text (social-history (getf profile :village)) 87) +ui-paper+ :line-height 17))
             (loop for (action label detail enabled) in rows for i from 0
                   for y = (social-row-y g i)
-                  append (list (ui-round 140 y 1000 32 6 (if (= i (game-menu g)) +ui-accent+ +ui-muted+))
+                  append (list (ui-round 140 y 1000 (social-row-height g) 6 (if (= i (game-menu g)) +ui-accent+ +ui-muted+))
                                (ui-text 154 (+ y 7) 1.65 (format nil "~D" (1+ i)) +ui-gold+)
                                (ui-text 187 (+ y 6) 1.88 (clip-text label (if (zerop (length detail)) 66 44)) (if enabled +ui-paper+ +ui-dim+))
                                (ui-text 752 (+ y 7) 1.36 (clip-text detail 49) +ui-dim+)))
-            (list (centered "UP / DOWN select     ENTER choose     1-5 shortcuts     ESC leave" 665 1.5 +ui-dim+)))))
+            (list (centered (if (member :leaf-mobile-build *features*) "Tap a choice" "UP / DOWN select     ENTER choose     ESC leave") 665 1.5 +ui-dim+)))))
 
 (defun hud-talk (g)
   "An illustrated dialogue folio with speaker identity and conversation progress."
@@ -1037,7 +1038,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
                                          (t 3)))))))
     (loop for e in entities for p = (resident-of (entity-prop e :npc))
           for met = (world-flag w (list :known-resident (getf p :id)))
-          collect (list (format nil "~A~A / ~A"
+          when (social-resident-p (entity-prop e :npc)) collect (list (format nil "~A~A / ~A"
                                        (cond ((eq (social-memory w :favor (getf p :id)) :accepted) "[!] ")
                                              ((>= (social-score w (getf p :id)) 25) "[*] ") (t ""))
                                        (resident-name p) (getf p :role))
@@ -1055,7 +1056,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
   (case tab
     ((3 4 5) nil)
     (1 (append (heritage-journal-rows (game-world g)) (journal-list-rows g 1)))
-    (6 (append (when (and (campaign-p (game-world g)) (fboundp 'cho-journal-rows)) (cho-journal-rows (game-world g))) (resident-journal-rows g)))
+    (6 (append (when (and (campaign-p (game-world g)) (fboundp 'cho-journal-rows)) (cho-journal-rows (game-world g))) (named-people-journal (game-world g)) (resident-journal-rows g)))
     (7 (append (progression-research-rows (game-world g)) (travel-journal-rows g) (elemental-journal-rows g)))
     (0 (append (journal-list-rows g 0) (unless (focused-demo-p g) (ruin-journal-rows g))))
     (t (journal-list-rows g tab))))

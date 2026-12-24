@@ -92,6 +92,27 @@
                     (mobile-enter-world shell directory mods-directory selected)))))))
   shell)
 
+(defun mobile-control-context (shell)
+  "A touch-only semantic view of the current shell. No independent gameplay
+   state: spell labels and consumable counts describe the real equipped slots."
+  (let ((g (mobile-shell-game shell)))
+    (if (null g) :menu
+        (case (game-mode g)
+          (:explore
+           (let* ((w (game-world g)) (hero (game-hero g))
+                  (*ui-language* (settings-language (game-settings g))))
+             (list :mode :explore
+                   :spell-labels (loop for n from 1 to +book-slots+ for source = (book-slot w n)
+                                       collect (if source (clip-text (grimoire-display-name w source) 12) "Empty"))
+                   :rice-label (format nil "Rice ~D" (hero-rice hero))
+                   :ink-label (format nil "Ink ~D" (hero-pots hero))
+                   :interact-label "Interact")))
+          (:draw (if (and (fboundp 'touch-spell-editor-p) (touch-spell-editor-p g)) :draw :legacy-draw))
+          (:menu (case (menu-screen g)
+                   (:inscribe :inscribe)
+                   ((:mods :grimoire :patterns) :typing)
+                   (t :menu)))
+          (otherwise (game-mode g))))))
 (defun mobile-main (app-pointer root)
   (let* ((directory (merge-pathnames "saves/" (uiop:ensure-directory-pathname root)))
          (mods-directory (merge-pathnames "leaf-app/mods/" (uiop:ensure-directory-pathname root))))
@@ -100,6 +121,7 @@
      app-pointer :keymap (default-keymap)
      :init (lambda () (make-mobile-shell :title (mobile-title directory)
                                          :lock #+ecl (mp:make-lock :name "Leaf valley loader") #-ecl nil))
+     :control-context #'mobile-control-context
      :step (lambda (shell input dt) (mobile-shell-step shell input dt directory mods-directory))
      :view (lambda (shell) (if (mobile-shell-game shell) (game-frame (mobile-shell-game shell)) (mobile-title-frame shell)))
      :parallel-start (when (and (fboundp 'r17-mobile-start)
