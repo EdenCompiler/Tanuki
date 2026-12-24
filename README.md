@@ -88,3 +88,6 @@ For Windows run `sbcl --script build-windows.lisp` on Windows. For Android use E
 Project-owned build and utility scripts are Lisp. Build-time vendor tools remain external (LLVM or Clang, ImageMagick, Inkscape, Android SDK, NDK, zip); none of the tooling is required to play the packaged game.
 
 More: [Modding SDK](docs/MODDING-SDK.md) · [The Living World](docs/THE-LIVING-WORLD.md) · [R36 mobile recovery](docs/R36-MOBILE-RECOVERY.md).
+
+### R56 mobile workbench
+See [R56 mobile spell readability](docs/R56-MOBILE-SPELL-READABILITY.md) for the native touch editor update and regression checks.

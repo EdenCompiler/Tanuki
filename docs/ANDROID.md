@@ -1,19 +1,17 @@
-# Android build: R55
+# Android build: R56
 
-R55 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
+R56 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
 SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity
-preview (`org.leaf.tanuki.r55preview`, version 55/5.5-mobile-alpha) installs
-separately from R54. No Java/DEX application. Optimized runtime systems are
-computed from persistent state, leaving the verified static valley pack
-unchanged.
+preview (`org.leaf.tanuki.r56preview`, version 56/5.6-mobile-alpha) installs
+separately from R55. No Java/DEX application. The spell workbench update leaves the verified static valley pack unchanged.
 
-Reproduce the incremental mobile build using the verified R54 APK and the
+Reproduce the incremental mobile build using the verified R55 APK and the
 cross-toolchain setup described below:
 
-    sbcl --script tools/restore-android-baseline.lisp Tanuki-R54-Android-ARM64-Preview.apk --reuse-launcher
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R55-Android-ARM64-Preview.apk --reuse-launcher
     export HOME="$PWD/dist/android/runtime-home"
-    export LEAF_R55_CHANGED="tanuki/game.lisp tanuki/gear.lisp tanuki/minimap.lisp tanuki/progression-adventure.lisp tanuki/view.lisp tanuki/world-generator.lisp tanuki/world.lisp"
-    ecl -norc -shell mobile/recompile-r55-modules.lisp
+    export LEAF_R56_CHANGED="tanuki/grimoire-ui.lisp"
+    ecl -norc -shell mobile/recompile-r56-modules.lisp
     # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
     export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
     ecl -norc -shell mobile/compile-native-hot.lisp
@@ -21,13 +19,13 @@ cross-toolchain setup described below:
     # Reuse the static valley only after verifying the hash and unchanged static inputs.
     sha256sum dist/android/precompiled/valley.bin
     # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
-    printf 'R55 verified unchanged R54 static valley\n' > dist/android/valley-r55.ok
+    printf 'R56 verified unchanged R55 static valley\n' > dist/android/valley-r56.ok
     # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
     # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
-    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R55-preview.xml sbcl --script build-android.lisp
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R56-preview.xml sbcl --script build-android.lisp
     sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
 
-Both game AOT libraries are rebuilt from R55 source; the current mobile entry,
+Both game AOT libraries are rebuilt from R56 source; the current mobile entry,
 UI and portable fallback use the same gameplay and performance policies. Native controls support simultaneous movement, camera and actions, a contextual spell workbench, direct conversation choices and an optional keyboard. Physical phone
 performance and audio remain unverified.
 
