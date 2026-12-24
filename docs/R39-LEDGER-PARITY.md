@@ -1,0 +1,7 @@
+# R39 ledger and chart parity (0.132)
+
+The source living world has 26 achievements, not 19. The seven missing original achievements now work, including all-region travel, the gliding timer, all four margin shrines, eight margin rings, margin notes, the Asterisk and all frontier settlements. Naturalist uses the actual eighteen visible source foe kinds and records per-kind defeat counts. Source customers count merchant purchases, the source spellbook uses five quick slots, max-heart deeds reflect actual heart capacity, and clearing every ring includes the two witness encounters. First region arrivals grant source praise rather than extra XP.
+
+The journal shows fourteen original progress counters plus the source achievement list; the field guide uses the registry's original names, descriptions, HP/damage values and per-kind counts. The 80-by-80 chart was already close to source behavior: a sequence of 162 original reveal-around snapshots checks every chart word with a 64-bit hash, number of cells seen and exactly 308 reach-counting cells.
+
+The exporter also evaluates fifteen independent/combined source achievement predicate scenarios using original registry functions, comparing every award bit and praise reward. Save v52 appends the original foe defeat counters and glide timer, migrating known prior foe identities without claiming unknown historical counts. Earlier non-reference game modes retain their existing ledger. Exact integrated combat, visual and story parity remains separate.

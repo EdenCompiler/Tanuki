@@ -36,11 +36,12 @@ int journal_count(const Game *g, const ModRegistry *mods, int tab) {
         for(int k=0;k<HERITAGE_COUNT;k++)count+=(g->heritage_seen&(1u<<k))!=0;
         return count;
     case JOURNAL_BESTIARY:
+        if(g->terrain->reference_grid&&g->mode==STORY){size_t n;deeds_source_guide(&n);return n;}
         for (int k = 0; k <= AMPERSAND; k++)
             count += is_foe(k);
         return count;
     case JOURNAL_DEEDS:
-        return DEED_COUNT;
+        return deeds_count(g)+(g->terrain->reference_grid&&g->mode==STORY?14:0);
     case JOURNAL_MAP:
         return 1;
     case JOURNAL_REPUTATION:
@@ -161,6 +162,15 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
         return true;
     }
     if (tab == JOURNAL_BESTIARY) {
+        if(g->terrain->reference_grid&&g->mode==STORY){
+            size_t n;const SourceGuide *guide=deeds_source_guide(&n);const SourceGuide *q=guide+index;
+            unsigned count=g->source_defeated[q->species];
+            if(count)snprintf(out->title,sizeof out->title,"%s (x%u)",q->title,count);
+            else snprintf(out->title,sizeof out->title,"%s",q->title);
+            char tail[80];if(count)snprintf(tail,sizeof tail,"Defeated %u time%s.",count,count==1?"":"s");else snprintf(tail,sizeof tail,"Not defeated yet.");
+            snprintf(out->detail,sizeof out->detail,"%s  HP %.0f, hits for %.0f. %s",q->lore,q->hp,q->damage,tail);
+            out->complete=true;return true;
+        }
         for (int k = 0; k <= AMPERSAND; k++)
             if (is_foe(k) && !index--) {
                 const BeastSpec *b = beast_spec((Species)k);
@@ -175,11 +185,35 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
             }
     }
     if (tab == JOURNAL_DEEDS) {
-        snprintf(out->title, sizeof out->title, "%s", deed_defs[index].title);
-        snprintf(out->detail, sizeof out->detail, "%s. Praise reward: %d.",
-                 deed_defs[index].description, deed_defs[index].praise);
-        out->complete = deeds_earned(g, (DeedId)index);
-        return true;
+        if(g->terrain->reference_grid&&g->mode==STORY){
+            if(index<14){
+                static const char *title[]={"Time in the Hollow","Foes defeated","Spells cast","Spells in the spellbook","Cast from the spellbook","Claw swings","Belly drums","Times the moon turned back","Times fallen","Ink rings cleared","Shrines restored","Trees in bloom","Scraps of lore","Valley charted"};
+                snprintf(out->title,sizeof out->title,"%s",title[index]);
+                const DeedState *d=&g->deeds;
+                switch(index){
+                case 0:{unsigned s=(unsigned)g->time;if(s>=3600)snprintf(out->detail,sizeof out->detail,"%uh %02um",s/3600,(s%3600)/60);else snprintf(out->detail,sizeof out->detail,"%um %02us",s/60,s%60);break;}
+                case 1:snprintf(out->detail,sizeof out->detail,"%u",d->foes);break;
+                case 2:snprintf(out->detail,sizeof out->detail,"%u",d->casts);break;
+                case 3:snprintf(out->detail,sizeof out->detail,"%d / 5",deeds_book_count(g));break;
+                case 4:snprintf(out->detail,sizeof out->detail,"%u",d->book_casts);break;
+                case 5:snprintf(out->detail,sizeof out->detail,"%u",d->claws);break;
+                case 6:snprintf(out->detail,sizeof out->detail,"%u",d->drums);break;
+                case 7:snprintf(out->detail,sizeof out->detail,"%u",d->rewinds);break;
+                case 8:snprintf(out->detail,sizeof out->detail,"%u",d->falls);break;
+                case 9:snprintf(out->detail,sizeof out->detail,"%d / %d",deeds_ring_count(g),deeds_ring_total(g));break;
+                case 10:snprintf(out->detail,sizeof out->detail,"%d / 8",deeds_shrine_count(g));break;
+                case 11:{int total,n=deeds_tree_count(g,&total);snprintf(out->detail,sizeof out->detail,"%d / %d",n,total);break;}
+                case 12:snprintf(out->detail,sizeof out->detail,"%d / %d",landmarks_lore_count(g),landmarks_lore_total(g));break;
+                case 13:snprintf(out->detail,sizeof out->detail,"%.0f%%",100*deeds_chart_fraction(g));break;
+                }
+                return true;
+            }
+            index-=14;
+        }
+        const DeedDef *def=deeds_definition(g,index);if(!def)return false;
+        snprintf(out->title,sizeof out->title,"%s",def->title);
+        snprintf(out->detail,sizeof out->detail,"%s. Praise reward: %d.",def->description,def->praise);
+        out->complete=deeds_earned(g,(DeedId)index);return true;
     }
     if (tab == JOURNAL_MAP) {
         snprintf(out->title, sizeof out->title, "Kindred Atlas");

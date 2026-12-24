@@ -522,6 +522,8 @@ typedef struct {
     uint8_t source_folk_flags; /* four frontier friends, leaf, margins */
     _Alignas(8) float source_forage_ready[21];
     float source_loot_born[MAX_LOOT];
+    _Alignas(8) uint32_t source_defeated[FROG+1];
+    float source_glide_time;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

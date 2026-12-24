@@ -6,6 +6,7 @@
 #include "encounters.h"
 #include "hero_models.h"
 #include "landmarks.h"
+#include "r39_ledger.h"
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +31,13 @@ const DeedDef deed_defs[DEED_COUNT] = {
     [DEED_QUICK_DRAW] = {"Quick Draw", "Cast five spells straight from the spellbook.", 0},
     [DEED_SENTENCE_WHOLE] = {"The Sentence Is Whole", "Close the Serpent's eight mouths.", 0},
     [DEED_NOT_A_HAIR] = {"Not a Hair Out of Place", "Close the sentence without ever falling.", 3},
+    [DEED_FAR_TRAVELLER]={"Far Traveller","Walk into every region of the map.",1},
+    [DEED_LEAF_GLIDER]={"Leaf-glider","Glide for thirty seconds in all.",0},
+    [DEED_MARGIN_KEEPER]={"Margin-keeper","Restore the four courts of the Margins.",2},
+    [DEED_MARGIN_WALKER]={"Margin Walker","Clear every ink ring in the far regions.",1},
+    [DEED_FOOTNOTE_COLLECTOR]={"Footnote Collector","Find every note in the far regions.",1},
+    [DEED_STAR_CLOSED]={"A Footnote Closed","Close the Great Asterisk.",3},
+    [DEED_BEYOND_MARGIN]={"Beyond the Margin","Visit all four frontier settlements.",4},
 };
 
 static unsigned bit_count(uint32_t v) {
@@ -52,18 +60,47 @@ static unsigned count_pages(const Game *g) {
         n += (g->hero.spell_pages[i][0] != 0);
     return n;
 }
+static bool source_ledger(const Game *g){return g->terrain&&g->terrain->reference_grid&&g->mode==STORY;}
+const SourceGuide *deeds_source_guide(size_t *count){
+    if(count)*count=sizeof source_guide/sizeof *source_guide;return source_guide;
+}
+int deeds_count(const Game *g){return source_ledger(g)?DEED_COUNT:DEED_FAR_TRAVELLER;}
+const DeedDef *deeds_definition(const Game *g,int k){return k>=0&&k<deeds_count(g)?(source_ledger(g)?source_deed_defs+k:deed_defs+k):NULL;}
+int deeds_book_count(const Game *g){
+    if(!source_ledger(g))return count_pages(g);
+    int n=0;for(int j=0;j<5;j++)n+=g->hero.spell_slots[j][0]!=0;return n;
+}
+int deeds_ring_count(const Game *g){
+    int n=bit_count(g->ring_cleared&65535u);
+    if(source_ledger(g)&&g->pilgrimage.witness){
+        n+=g->pilgrimage.finished||g->pilgrimage.stage>2;
+        n+=g->pilgrimage.finished||g->pilgrimage.stage>4;
+    }
+    return n;
+}
+int deeds_ring_total(const Game *g){return source_ledger(g)?SOURCE_RING_TOTAL:INK_RING_COUNT;}
+int deeds_shrine_count(const Game *g){return bit_count(g->shrine_solved&255u);}
+int deeds_tree_count(const Game *g,int *total){
+    int n=0,all=0;
+    for(int j=0;j<g->object_count;j++){
+        const WorldObject *o=g->objects+j;
+        if(o->kind!=(source_ledger(g)?OBJECT_WITHERED:OBJECT_SPROUT))continue;
+        all++;n+=o->active&&o->growth>=(source_ledger(g)?1.f:.9f);
+    }
+    if(total)*total=all;return n;
+}
 bool deeds_earned(const Game *g, DeedId id) {
-    return (unsigned)id < DEED_COUNT && (g->deeds.earned & (UINT32_C(1) << id)) != 0;
+    return (unsigned)id < (unsigned)deeds_count(g) && (g->deeds.earned & (UINT32_C(1) << id)) != 0;
 }
 static void award(Game *g, DeedId id, bool valid, const char **recent) {
-    if (!valid || deeds_earned(g, id))
-        return;
-    mark(&g->deeds.earned, id);
-    g->deeds.praise += deed_defs[id].praise;
+    const DeedDef *def=deeds_definition(g,id);
+    if (!def || !valid || deeds_earned(g,id))return;
+    mark(&g->deeds.earned,id);
+    g->deeds.praise+=def->praise;
     char line[96];
-    snprintf(line, sizeof line, "Deed earned: %s.", deed_defs[id].title);
+    snprintf(line, sizeof line, "Deed earned: %s.", def->title);
     game_history(g, line);
-    *recent = deed_defs[id].title;
+    *recent = def->title;
 }
 static uint32_t guide_bit(int species) {
     static const Species kinds[] = {
@@ -75,44 +112,49 @@ static uint32_t guide_bit(int species) {
             return UINT32_C(1) << i;
     return 0;
 }
-void deeds_refresh(Game *g) {
-    if (g->mode != STORY && g->mode != SANDBOX)
-        return;
-    DeedState *d = &g->deeds;
-    const char *recent = NULL;
-    unsigned rings = bit_count(g->ring_cleared & ((1u << INK_RING_COUNT) - 1)), shrubs = 0,
-             awake = 0;
-    for (int i = 0; i < g->object_count && i < MAX_OBJECTS; i++) {
-        const WorldObject *o = &g->objects[i];
-        if (o->kind == (g->terrain->reference_grid?OBJECT_WITHERED:OBJECT_SPROUT)) {
-            shrubs++;
-            awake += o->active && o->growth >= .9f;
-        }
+void deeds_migrate_foes(Game *g){
+    for(int j=0;j<=FROG;j++)if(guide_bit(j)&g->deeds.foe_kinds)g->source_defeated[j]=1;
+    g->source_defeated[IMP]=g->deeds.imps;
+}
+void deeds_refresh(Game *g){
+    if(g->mode!=STORY&&g->mode!=SANDBOX)return;
+    DeedState *d=&g->deeds;
+    const char *recent=NULL;
+    bool src=source_ledger(g);
+    int rings=deeds_ring_count(g),trees=0,awake=deeds_tree_count(g,&trees);
+    unsigned met=0,guide_count=sizeof source_guide/sizeof *source_guide;
+    if(src)for(unsigned j=0;j<guide_count;j++)met+=g->source_defeated[source_guide[j].species]>0;
+    unsigned bought=0;if(src)for(int j=0;j<5;j++)bought+=g->source_shop_bought[j];
+    award(g,DEED_FIRST_BLOT,d->foes>=1,&recent);
+    award(g,DEED_SPELL_SLINGER,d->casts>=20,&recent);
+    award(g,DEED_DO_DRUM,d->drums>=15,&recent);
+    award(g,DEED_RING_BREAKER,rings>=3,&recent);
+    award(g,DEED_MARGIN_MASTER,rings>=deeds_ring_total(g),&recent);
+    award(g,DEED_RESTORER,src?deeds_shrine_count(g)==8:bit_count(g->shrine_solved&15u)>=4,&recent);
+    award(g,DEED_GREEN_PAW,trees>0&&awake==trees,&recent);
+    award(g,DEED_BOOKWORM,landmarks_lore_count(g)>=landmarks_lore_total(g),&recent);
+    award(g,DEED_CARTOGRAPHER,deeds_chart_fraction(g)>=.5f,&recent);
+    award(g,DEED_CUSTOMER,(src?bought:d->purchases)>=5,&recent);
+    award(g,DEED_TURN_BACK,d->rewinds>=3,&recent);
+    award(g,DEED_HEARTY,(src?source_hero_hearts(g):d->hearts)>=12,&recent);
+    award(g,DEED_HUNDRED_BLOTS,d->foes>=100,&recent);
+    award(g,DEED_IMP_BANE,(src?g->source_defeated[IMP]:d->imps)>=20,&recent);
+    award(g,DEED_NATURALIST,src?met==guide_count:bit_count(d->foe_kinds)>=13,&recent);
+    award(g,DEED_SPELL_KEEPER,deeds_book_count(g)>=3,&recent);
+    award(g,DEED_QUICK_DRAW,d->book_casts>=5,&recent);
+    award(g,DEED_SENTENCE_WHOLE,d->won,&recent);
+    award(g,DEED_NOT_A_HAIR,d->won&&d->falls==0,&recent);
+    if(src){
+        uint32_t mask=((1u<<REGION_COUNT)-1u)&~((1u<<REGION_WILDS)|(1u<<REGION_DOJO));
+        award(g,DEED_FAR_TRAVELLER,(g->exploration.visited&mask)==mask,&recent);
+        award(g,DEED_LEAF_GLIDER,g->source_glide_time>=30.f,&recent);
+        award(g,DEED_MARGIN_KEEPER,(g->shrine_solved&240u)==240u,&recent);
+        award(g,DEED_MARGIN_WALKER,(g->ring_cleared&0x7f80u)==0x7f80u,&recent);
+        award(g,DEED_FOOTNOTE_COLLECTOR,(g->lore_found&0x0fffc000u)==0x0fffc000u,&recent);
+        award(g,DEED_STAR_CLOSED,(g->ring_cleared&(1u<<15))!=0,&recent);
+        award(g,DEED_BEYOND_MARGIN,(g->source_village_mask&63u)==63u,&recent);
     }
-    award(g, DEED_FIRST_BLOT, d->foes >= 1, &recent);
-    award(g, DEED_SPELL_SLINGER, d->casts >= 20, &recent);
-    award(g, DEED_DO_DRUM, d->drums >= 15, &recent);
-    award(g, DEED_RING_BREAKER, rings >= 3, &recent);
-    award(g, DEED_MARGIN_MASTER, rings >= INK_RING_COUNT, &recent);
-    award(g, DEED_RESTORER, g->terrain->reference_grid?bit_count(g->shrine_solved&255u)>=8:bit_count(g->shrine_solved & 15u) >= 4, &recent);
-    award(g, DEED_GREEN_PAW, shrubs > 0 && awake == shrubs, &recent);
-    award(g, DEED_BOOKWORM, landmarks_lore_count(g) >= landmarks_lore_total(g), &recent);
-    award(g, DEED_CARTOGRAPHER, deeds_chart_fraction(g) >= .5f, &recent);
-    award(g, DEED_CUSTOMER, d->purchases >= 5, &recent);
-    award(g, DEED_TURN_BACK, d->rewinds >= 3, &recent);
-    award(g, DEED_HEARTY, d->hearts >= 12, &recent);
-    award(g, DEED_HUNDRED_BLOTS, d->foes >= 100, &recent);
-    award(g, DEED_IMP_BANE, d->imps >= 20, &recent);
-    award(g, DEED_NATURALIST, bit_count(d->foe_kinds) >= 13, &recent);
-    award(g, DEED_SPELL_KEEPER, count_pages(g) >= 3, &recent);
-    award(g, DEED_QUICK_DRAW, d->book_casts >= 5, &recent);
-    award(g, DEED_SENTENCE_WHOLE, d->won, &recent);
-    award(g, DEED_NOT_A_HAIR, d->won && d->falls == 0, &recent);
-    if (recent) {
-        char line[96];
-        snprintf(line, sizeof line, "Deed earned: %s.", recent);
-        game_notice(g, line);
-    }
+    if(recent){char line[96];snprintf(line,sizeof line,"Deed earned: %s.",recent);game_notice(g,line);}
 }
 void deeds_note(Game *g, DeedEvent event, int value) {
     if (g->mode != STORY && g->mode != SANDBOX)
@@ -145,6 +187,7 @@ void deeds_note(Game *g, DeedEvent event, int value) {
         if (value == IMP)
             increment(&d->imps);
         d->foe_kinds |= guide_bit(value);
+        if(source_ledger(g)&&value>=0&&value<=FROG)increment(&g->source_defeated[value]);
         break;
     case DEED_EVENT_LORE:
         if (value>=0&&value<landmarks_lore_total(g) && d->praise < UINT16_MAX)

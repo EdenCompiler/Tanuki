@@ -24,7 +24,7 @@ int main(void){
     for(size_t i=0;i<sizeof discovery_cases/sizeof *discovery_cases;i++){
         const DiscoveryCase *q=discovery_cases+i;g->hero.body.pos=V3(q->x,terrain_height(t,q->x,q->z),q->z);
         int got=landmarks_collect(g,1.7f);
-        int bonus=deeds_earned(g,DEED_BOOKWORM)?deed_defs[DEED_BOOKWORM].praise:0;
+        int bonus=(deeds_earned(g,DEED_BOOKWORM)?deed_defs[DEED_BOOKWORM].praise:0)+(deeds_earned(g,DEED_FOOTNOTE_COLLECTOR)?deed_defs[DEED_FOOTNOTE_COLLECTOR].praise:0);
         if(got!=q->collected||landmarks_lore_count(g)!=q->count||g->deeds.praise-initial-bonus!=q->praise){
             fprintf(stderr,"%zu got %d/%d count %d/%d praise %d/%d\n",i,got,q->collected,landmarks_lore_count(g),q->count,g->deeds.praise-initial-bonus,q->praise);bad++;
         }

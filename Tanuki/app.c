@@ -7470,12 +7470,13 @@ void app_render(App *a, int width, int height) {
     } else if (a->screen == ACHIEVEMENTS) {
         panel(a, 60, 45, 1160, 635);
         txt(a, 90, 65, 36, "Deeds of the Ledger", teal);
-        for (int k = 0; k < DEED_COUNT; k++) {
-            float xx = 95 + (k / 10) * 555, yy = 125 + (k % 10) * 47;
-            snprintf(buf, sizeof buf, "%s  %s", deeds_earned(g, (DeedId)k) ? "*" : "-",
-                     deed_defs[k].title);
-            txt(a, xx, yy, 20, buf, deeds_earned(g, (DeedId)k) ? teal : ink);
-            txt(a, xx + 8, yy + 22, 14, deed_defs[k].description, ink);
+        int num=deeds_count(g);float width=num>20?370:555;
+        for(int k=0;k<num;k++){
+            float xx=95+(k/10)*width,yy=125+(k%10)*47;
+            const DeedDef *def=deeds_definition(g,k);
+            snprintf(buf,sizeof buf,"%s  %s",deeds_earned(g,(DeedId)k)?"*":"-",def->title);
+            story_fit(a,xx,yy,width-12,20,buf,deeds_earned(g,(DeedId)k)?teal:ink,false);
+            story_fit(a,xx+8,yy+22,width-20,14,def->description,ink,false);
         }
         button(a, 1030, 620, 160, 48, "Back", true);
     } else if (a->screen == LORE_VIEW) {

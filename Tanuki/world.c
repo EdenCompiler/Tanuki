@@ -1302,7 +1302,7 @@ void game_step(Game *g, MoveInput in, float dt) {
     if(jumping){h->body.velocity.y=magic_travel_jump(g);g->hero_wish=WISH_NONE;g->hero_jump_until=0;g->hero_grounded_at=-10;}
     bool sailing=(g->mode==STORY||g->mode==SANDBOX)&&(g->time<h->windstep_until||(g->source_folk_flags&SOURCE_LEAF))&&in.vertical>0&&
         !h->body.grounded&&h->body.velocity.y<1&&!g->combat.rolling&&!g->combat.slashing;
-    if(sailing)speed=11.f;
+    if(sailing){speed=11.f;if(g->terrain->reference_grid&&g->mode==STORY)g->source_glide_time+=dt;}
     Vec3 before=h->body.pos;
     Vec3 target=vmul(direction,speed);
     float rate=!h->body.grounded?7:len<.1f?26:19;
@@ -1430,7 +1430,7 @@ void game_step(Game *g, MoveInput in, float dt) {
                 char history[96];
                 snprintf(history, sizeof history, "Discovered %.80s.", region->name);
                 chronicle_player(g,-1,300+id,history);game_history(g, history);
-                h->xp++;
+                if(g->terrain->reference_grid&&g->mode==STORY)g->deeds.praise++;else h->xp++;
             } else
                 snprintf(arrival, sizeof arrival, "%s", region->name);
             game_notice(g, arrival);
@@ -1439,7 +1439,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 51 };
+enum { C_SAVE_VERSION = 52 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1464,6 +1464,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 51 && h.size == offsetof(Game,source_defeated)) ||
                (h.version == 50 && h.size == offsetof(Game,source_forage_ready)) ||
                (h.version == 49 && h.size == offsetof(Game,source_shop_bought)) ||
                (h.version == 48 && h.size == offsetof(Game,source_ring_lull)) ||
@@ -1533,6 +1534,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     for(int k=0;k<16;k++)if((tmp.source_ring_lull_mask&(1u<<k))&&(!isfinite(tmp.source_ring_lull[k])||tmp.source_ring_lull[k]<0||tmp.source_ring_lull[k]>tmp.time))return false;
     for(int k=0;k<21;k++)if(!isfinite(tmp.source_forage_ready[k])||tmp.source_forage_ready[k]<0)return false;
     for(int k=0;k<MAX_LOOT;k++)if(tmp.loot[k].active&&(!isfinite(tmp.source_loot_born[k])||tmp.source_loot_born[k]>tmp.time))return false;
+    if(!isfinite(tmp.source_glide_time)||tmp.source_glide_time<0)return false;
     if(tmp.source_story_flags>3||tmp.source_folk_flags>63||tmp.source_shop_bought[0]>3||tmp.source_shop_bought[1]>3||tmp.source_shop_bought[2]>2||tmp.source_shop_bought[3]>99||tmp.source_shop_bought[4]>99)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
@@ -1624,6 +1626,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(h.version<52)deeds_migrate_foes(g);
     if(h.version<51){
         g->source_forage_ready[0]=g->forage_ready[0];g->source_forage_ready[1]=g->forage_ready[1];
         for(int j=0;j<MAX_LOOT;j++)if(g->loot[j].active)g->source_loot_born[j]=g->time-.61f;

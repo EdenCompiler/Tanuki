@@ -22,6 +22,8 @@ typedef enum {
     DEED_QUICK_DRAW,
     DEED_SENTENCE_WHOLE,
     DEED_NOT_A_HAIR,
+    DEED_FAR_TRAVELLER,DEED_LEAF_GLIDER,DEED_MARGIN_KEEPER,DEED_MARGIN_WALKER,
+    DEED_FOOTNOTE_COLLECTOR,DEED_STAR_CLOSED,DEED_BEYOND_MARGIN,
     DEED_COUNT
 } DeedId;
 typedef enum {
@@ -42,6 +44,16 @@ typedef struct {
     int praise;
 } DeedDef;
 extern const DeedDef deed_defs[DEED_COUNT];
+typedef struct {Species species;const char *title,*lore;float hp,damage;} SourceGuide;
+const SourceGuide *deeds_source_guide(size_t *count);
+int deeds_count(const Game *g);
+const DeedDef *deeds_definition(const Game *g,int index);
+int deeds_book_count(const Game *g);
+int deeds_ring_count(const Game *g);
+int deeds_ring_total(const Game *g);
+int deeds_shrine_count(const Game *g);
+int deeds_tree_count(const Game *g,int *total);
+void deeds_migrate_foes(Game *g);
 
 void deeds_note(Game *g, DeedEvent event, int value);
 void deeds_refresh(Game *g);
