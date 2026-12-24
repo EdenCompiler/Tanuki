@@ -136,7 +136,7 @@
       (setf w (gear-gain-xp (world-set-flag w :journey-paid-rank rank) (* 3 (- rank paid)))))
     (setf w (journey-research w record))
     (when (> rank old-rank)
-      (setf w (world-note w (format nil "Journey rank ~D: ~A. Earned build points and crafting insight." rank (journey-rank-name w)))))
+      (setf w (world-note w (message-format "Journey rank ~D: ~A. Earned build points and crafting insight." rank (journey-rank-name w)))))
     w))
 (defun journey-step-loom-study (g w form)
   ;; Actual paid field applications, not previews or the Mandala's light
@@ -192,14 +192,14 @@
   (let* ((rank (progression-school-rank w school))
          (next (nth rank +progression-rank-requirements+)))
     (cond ((null next) "Mastery attained. Invent and test new designs.")
-          (t (format nil "Rank ~D: ~D/~D live designs, ~D/~D discoveries~A."
+          (t (message-format "Rank ~D: ~D/~D live designs, ~D/~D discoveries~A."
                      (1+ rank) (progression-school-practice w school) (first next)
                      (progression-school-knowledge w school) (second next)
                      (if (<= (magic-rank w) rank) "; advance the story" ""))))))
 (defun progression-research-rows (w)
   (append
    (loop for (id school title doc) in +progression-knowledge+
-         collect (list (format nil "~A | ~A" (if (eq school :covenant) "Mandala" "Loom") title)
+         collect (list (message-format "~A | ~A" (if (eq school :covenant) "Mandala" "Loom") title)
                        doc (progression-known-p w id)))
    (list (list "Interweaving | SEAL"
                "Master both schools to rank 3 and recover lost geometry. Bind a field, then SEAL a typed subject-field-value clause in the same Loom page. Both operations cost ink."
@@ -217,7 +217,7 @@
   (if (or (not (progression-active-p w)) (progression-known-p w id)) w
       (let ((entry (assoc id +progression-knowledge+)))
         (if entry (world-note (world-set-flag w (list :research-knowledge id) t)
-                             (format nil "Knowledge recorded: ~A." (third entry))) w))))
+                             (message-format "Knowledge recorded: ~A." (third entry))) w))))
 (defun progression-teacher-lesson (w nid)
   ;; Initial dialogue is never replaced; append a practical lesson to the
   ;; actual conversation. Cho's first Loom instruction is offered discreetly.
@@ -250,8 +250,8 @@
                (next (world-set-flag w key (cons (copy-tree signature) old)))
                (new-rank (progression-school-rank next school)))
           (world-note next (if (> new-rank rank)
-                               (format nil "~A mastery reached rank ~D!" (main-discipline-name school) new-rank)
-                               (format nil "New ~A design proven. ~D distinct live designs."
+                               (message-format "~A mastery reached rank ~D!" (main-discipline-name school) new-rank)
+                               (message-format "New ~A design proven. ~D distinct live designs."
                                        (main-discipline-name school) (length (world-flag next key)))))))))
 (defun progression-practice (g)
   (let* ((w (game-world g)) (cast (main-cast g)) (vm (and cast (cast-vm cast))))
@@ -316,4 +316,4 @@
                     (:vitality (world-hero-update new (lambda (h) (hero-with h :max-hp (1+ (hero-max-hp h)) :hp (1+ (hero-hp h))))))
                     (:reserve (world-hero-update new (lambda (h) (hero-with h :max-ink (1+ (hero-max-ink h)) :ink (+ 1f0 (hero-ink h))))))
                     (otherwise new))))
-        (values (world-note new (format nil "~A improved." (string-capitalize (symbol-name id)))) t))))
+        (values (world-note new (message-format "~A improved." (string-capitalize (symbol-name id)))) t))))

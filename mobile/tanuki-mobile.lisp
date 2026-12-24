@@ -15,7 +15,7 @@
          (*ui-language* (settings-language (game-settings g)))
          (leaf:*ui-text-transform* (when (eq *ui-language* :pt-br) #'localized))
          (message (cond ((mobile-shell-error shell) (mobile-shell-error shell))
-                        ((mobile-shell-pending shell) "Generating the seeded world...")
+                        ((mobile-shell-pending shell) "Preparing the adventure...")
                         (t "CHOOSE A PATH"))))
     (if (and cached (equal key (mobile-shell-title-frame-key shell))) cached
         (setf (mobile-shell-title-frame-key shell) key
@@ -92,27 +92,33 @@
                     (mobile-enter-world shell directory mods-directory selected)))))))
   shell)
 
+(defparameter +mobile-control-labels+
+  '("Claw" "Drum" "Dodge" "Jump" "Magic" "Talk" "Cho" "Pause" "Journal"
+    "Grimoire" "Map" "Satchel" "Ink" "Rice" "Tide" "Wind" "Seek"
+    "Spell 1" "Spell 2" "Spell 3" "Spell 4" "Spell 5" "Up" "Down"
+    "Keys" "Erase" "OK" "Back" "Space" "Done" "Hide"))
 (defun mobile-control-context (shell)
-  "A touch-only semantic view of the current shell. No independent gameplay
-   state: spell labels and consumable counts describe the real equipped slots."
-  (let ((g (mobile-shell-game shell)))
-    (if (null g) :menu
-        (case (game-mode g)
-          (:explore
-           (let* ((w (game-world g)) (hero (game-hero g))
-                  (*ui-language* (settings-language (game-settings g))))
-             (list :mode :explore
-                   :spell-labels (loop for n from 1 to +book-slots+ for source = (book-slot w n)
-                                       collect (if source (clip-text (grimoire-display-name w source) 12) "Empty"))
-                   :rice-label (format nil "Rice ~D" (hero-rice hero))
-                   :ink-label (format nil "Ink ~D" (hero-pots hero))
-                   :interact-label "Interact")))
-          (:draw (if (and (fboundp 'touch-spell-editor-p) (touch-spell-editor-p g)) :draw :legacy-draw))
-          (:menu (case (menu-screen g)
-                   (:inscribe :inscribe)
-                   ((:mods :grimoire :patterns) :typing)
-                   (t :menu)))
-          (otherwise (game-mode g))))))
+  "Touch presentation derives from the same game state; button IDs and input remain canonical."
+  (let* ((g (mobile-shell-game shell))
+         (title (mobile-shell-title shell))
+         (*ui-language* (settings-language (game-settings (or g title))))
+         (labels (when (eq *ui-language* :pt-br)
+                   (mapcar (lambda (s) (cons s (localized s))) +mobile-control-labels+)))
+         (mode (if (null g) :menu
+                   (case (game-mode g)
+                     (:draw (if (and (fboundp 'touch-spell-editor-p) (touch-spell-editor-p g)) :draw :legacy-draw))
+                     (:menu (case (menu-screen g) (:inscribe :inscribe)
+                              ((:mods :grimoire :patterns) :typing) (t :menu)))
+                     (otherwise (game-mode g))))))
+    (if (eq mode :explore)
+        (let ((w (game-world g)) (hero (game-hero g)))
+          (list :mode mode :labels labels
+                :spell-labels (loop for n from 1 to +book-slots+ for source = (book-slot w n)
+                                    collect (if source (clip-text (grimoire-display-name w source) 12) (localized "Empty")))
+                :rice-label (locale-format "Rice ~D" (hero-rice hero))
+                :ink-label (locale-format "Ink ~D" (hero-pots hero))
+                :interact-label (localized "Interact")))
+        (list :mode mode :labels labels))))
 (defun mobile-main (app-pointer root)
   (let* ((directory (merge-pathnames "saves/" (uiop:ensure-directory-pathname root)))
          (mods-directory (merge-pathnames "leaf-app/mods/" (uiop:ensure-directory-pathname root))))

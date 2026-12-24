@@ -140,6 +140,14 @@ Signals SAVE-ERROR when DATA is not a save this version understands."
   (when (> (second data) +save-version+)
     (error 'save-error :message (format nil "that save is from a newer version (~D)" (second data))))
   (let* ((fields (cddr data)) (world (migrate-world (game-registry g) (decode-world (getf fields :world)) (second data)))
+         ;; R57: serpent is an Extras actor, never a story actor. The
+         ;; migration changes only the active physical representation;
+         ;; all progress, world records and former lineage remain intact.
+         (old-serpent (serpent-p world))
+         (world (cond ((and old-serpent (pilgrimage-p world) (not (campaign-p world)))
+                       (error 'save-error :message "This older Serpent story save is preserved unchanged. Load a Tanuki save or begin a new campaign."))
+                      (old-serpent (world-set-flag (world-set-flag world :legacy-campaign-race :serpent) :hero-race :tanuki))
+                      (t world)))
          (g (dungeon-restore-geometry g world))
          (world (repair-lantern-pigment world))
          (world (journey-sync (progression-initialize world) (getf fields :solved)))
@@ -149,7 +157,9 @@ Signals SAVE-ERROR when DATA is not a save this version understands."
          (pos (ruin-recover-position (game-terrain g) (decode-value (getf (getf fields :player) :pos)))) (yaw (float (getf (getf fields :player) :yaw 0.0) 1.0))
          (rig (getf fields :rig)))
     (game-with g :registry (cond ((and (fboundp 'campaign-p) (campaign-p world)) (campaign-registry (game-registry g))) ((pilgrimage-p world) (pilgrimage-registry (game-registry g) (hero-race world))) (t (game-registry g))) :mode :explore :scene '() :queue '() :menu 0 :tab 0 :casts '() :snapshot nil :editor (make-editor) :coach nil :duel nil :trial nil
-                 :pace :normal :beat 0.0 :shake 0.0 :toast "" :toast-until -1.0 :hurt-at -10.0
+                 :pace :normal :beat 0.0 :shake 0.0
+                 :toast (if old-serpent "This Serpent adventure now resumes as Poko. Your world, progress and original lineage are preserved." "")
+                 :toast-at time :toast-until (if old-serpent (+ time 8f0) -1.0) :hurt-at -10.0
                  :time time :selected-race (hero-race world) :world (world-with world :time time) :solved (getf fields :solved)
                  :cast-count (getf fields :cast-count 0)
                  :won (if (and (not (living-world-p world)) (world-flag world :won)) (- time 100.0) nil)
@@ -274,11 +284,15 @@ Manual saves and save errors retain their explicit feedback."
                  (save-success-notification (game-with g :slots (scan-saves directory)) slot)))
         (:load (when (side-trip-p g) (error "Return to title before loading a story save"))
                 (let* ((slot (second request)) (data (read-text-file (slot-path directory slot)))
-                      (mods (getf (getf (cddr data) :header) :mods)) (now (registry-mods (game-registry g))))
-                 (game-say (restore-game g data)
-                           (format nil "Loaded ~(~A~).~:[~; (Some mods differ from the ones this save was made with.)~]" (slot-label slot) (and mods (not (equal mods now))))
-                           4.0))))
-    (error (c) (game-say g (format nil "Could not ~(~A~): ~A" (first request) c) 6.0))))
+                      (mods (getf (getf (cddr data) :header) :mods)) (now (registry-mods (game-registry g)))
+                      (restored (restore-game g data)))
+                 (if (and (world-flag (game-world restored) :legacy-campaign-race)
+                          (plusp (length (game-toast restored))))
+                     restored
+                     (game-say restored
+                               (format nil "Loaded ~(~A~).~:[~; (Some mods differ from the ones this save was made with.)~]" (slot-label slot) (and mods (not (equal mods now))))
+                               4.0)))))
+    (error (c) (game-say g (if (typep c 'save-error) (save-error-message c) (format nil "Could not ~(~A~): ~A" (first request) c)) 6.0))))
 
 (defun perform-requests (g directory &key (stamp (get-universal-time)) mods-directory)
   "Carry out everything in G's outbox, oldest first. Returns the new game with an empty outbox. MODS-DIRECTORY is where the Workshop reads mods from."

@@ -279,13 +279,13 @@ the valley keeper's default appearance for three different people."
            (first (not (world-flag world (list :met name)))))
       (values (list (list name (cond ((school-warning-line world id) (school-warning-line world id)) ((and human (< score 0)) "We remember the granary fire. We trust rails and sealed artifacts, not wandering spellcasters. Keep your brush closed in our streets.")
                                      ((< score 0) "We have been hurt before. Human machinery pollutes the old paths. I hope you respect our homes.")
-                                     (t (format nil "Welcome to our village. I am the ~A. Follow the main street to the keeper and market." (string-downcase role)))))
+                                     (t (message-format "Welcome to our village. I am the ~A. Follow the main street to the keeper and market." (string-downcase role)))))
                     (list name (cond ((equal role "Watch") "The beacon watches the outer road. If raiders come, our people retreat to the square.")
                                      ((equal role "Gardener") "The lanes are kept clear for travelers; the gardens grow behind the houses.")
                                      (t "When the market quiets, we return home along the side streets.")))
                     (list name (if (equal role "Merchant")
                                    (if (and (>= (+ score (if first 1 0)) 0) (not (school-trade-blocked-p world id)))
-                                       (format nil "~A Fresh stock arrives every three minutes. I buy raw materials too." (third (market-profile id)))
+                                       (message-format "~A Fresh stock arrives every three minutes. I buy raw materials too." (third (market-profile id)))
                                        "I cannot trade until the village trusts you.")
                                    (village-local-role-line id role))))
               (when first (list (list :flag (list :met name) t) (list :reputation id 1)))
@@ -306,7 +306,7 @@ trust once; the response depends on the current village reputation."
                         (not (world-flag w (list :local-thanks id))))))
       (values
        (append
-        (list (list name (format nil "~A. Your standing in ~A is ~A (~D)." (if (< score 0) "Keep your paws where I can see them" "Welcome, traveler") village (reputation-name score) score)))
+        (list (list name (message-format "~A. Your standing in ~A is ~A (~D)." (if (< score 0) "Keep your paws where I can see them" "Welcome, traveler") village (reputation-name score) score)))
         (when first
           (list (list name (if human
                               (if (eq id :whitepine) "A spell collapsed our winter watchtower. We have no magic of our own. Forgive us for fearing what animals can do." "The last blighted spell burned a granary. We have no magic of our own. Forgive us for fearing what animals can do.")
@@ -321,7 +321,7 @@ trust once; the response depends on the current village reputation."
           (list (list name "You protected us when ink raiders came. Lawful magic is not the enemy. Forbidden fields are still against the Covenant.")))
         (cond
           (keeper (list (list name (if (and (>= new-score 0) (not (school-trade-blocked-p w id)))
-                                       (format nil "Our supplies are available to you. Familiar faces pay less; your current discount is ~D percent." (reputation-discount new-score))
+                                       (message-format "Our supplies are available to you. Familiar faces pay less; your current discount is ~D percent." (reputation-discount new-score))
                                        "My neighbors will not sell to you while they fear you. Speak to our people and help with the beacon to earn trust."))))
           (courier (list (list name (cond (delivered "You found the old village tale! Thank you for keeping our memory alive. Take these coins.")
                                          (found "You have returned our story. We will remember it.")
@@ -345,7 +345,7 @@ trust once; the response depends on the current village reputation."
              for seed = (+ (* 1000 (1+ (position id +frontier-villages+ :key #'first))) lot)
              collect (place :frontier-house dx dz :yaw (+ (village-yaw v) yaw) :size scale :house-role role :house-seed seed :tradition (village-tradition-name id)))
        (list (add-fragment :id (intern (format nil "~A-TALE" id) :keyword)
-                           :title (format nil "A tale of ~A" name)
+                           :title (message-format "A tale of ~A" name)
                            :text (case theme (:orchard "Lanternmakers hang blossoms over windows to guide lost travelers.")
                                        (:steppe "Sunreed's caravans follow amber ridges during dust storms.")
                                        (:snow "Whitepine's couriers carry a bell so travelers can follow them through snow.")
@@ -655,9 +655,9 @@ the hero. Settlement discovery unlocks travel. Distant events clean up."
       (when v
         (when (and (< (village-distance v pp) +village-radius+) (not (world-flag w (list :settlement (first v)))))
           (setf w (world-set-flag w (list :settlement (first v)) t))
-          (setf g (game-say g (format nil "~A discovered! Waystone unlocked." (second v)) 5.0))
+          (setf g (game-say g (message-format "~A discovered! Waystone unlocked." (second v)) 5.0))
           (setf w (history-player-record (world-add-zone w (third v) (fourth v) +village-radius+) (first v) :discovery
-                            (format nil "The Wanderer discovered ~A." (second v)))))
+                            (message-format "The Wanderer discovered ~A." (second v)))))
         (unless (life-enabled-p w)
           (dolist (e (world-entities-near w '(:frontier-hare :frontier-bird) pp 82f0 t))
             (setf w (world-put w (frontier-wildlife-step e pp now dt (game-terrain g) (destructible-colliders g)))))))

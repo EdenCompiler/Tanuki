@@ -80,8 +80,8 @@ one, come along."
   (let* ((back (if (game-duel g) (duel-back (game-duel g)) g)) (registry (game-registry g))
          (mine (spellbook (game-world back)))
          (book (if (some #'identity mine) mine (mapcar #'form-tokens +duel-spells+)))
-         (fresh (game-reset g :difficulty (difficulty-of (game-world back)) :intro nil)))
-    (begin-round (game-with fresh :world (world-set-flag (duel-world (difficulty-of (game-world back)) book (game-time g)) :hero-race (game-selected-race g))
+         (fresh (game-reset (game-with g :selected-race :tanuki) :difficulty (difficulty-of (game-world back)) :intro nil)))
+    (begin-round (game-with fresh :world (world-set-flag (duel-world (difficulty-of (game-world back)) book (game-time g)) :hero-race :tanuki)
                                   :solved (mapcar #'shrine-id (registry-all-shrines registry))
                                   :duel (make-duel :rival rival :back back)))))
 

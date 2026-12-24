@@ -77,13 +77,13 @@ the answer) and, last, :ANSWER (shown by the guide). A shrine with neither clues
 (defun rung-text (g shrine k)
   "What Cho says for rung K (counting from 0) of SHRINE's ladder."
   (let* ((rungs (ladder-rungs shrine)) (n (length rungs)) (rung (nth k rungs)) (lessons (and (zerop k) (lessons-for (game-registry g) (shrine-id shrine)))))
-    (format nil "Cho (~D/~D): ~A~@[ The training grove has ~{lesson ~D, ~A~^, and ~}, for just this.~]"
+    (message-format "Cho (~D/~D): ~A~@[ The training grove has ~{lesson ~D, ~A~^, and ~}, for just this.~]"
             (1+ k) n
             (ecase (first rung)
               (:clue (second rung))
-              (:shape (format nil "The shape of it is ~A. The blanks are yours to fill. Ask me once more and I will guide your hand." (second rung)))
+              (:shape (message-format "The shape of it is ~A. The blanks are yours to fill. Ask me once more and I will guide your hand." (second rung)))
               (:answer (if (rest (shrine-answer shrine))
-                           (format nil "~D plays, one after another. Press E: the words glow in the mandala, and a marker shows where to stand." (length (shrine-answer shrine)))
+                           (message-format "~D plays, one after another. Press E: the words glow in the mandala, and a marker shows where to stand." (length (shrine-answer shrine)))
                            "Press E: the words glow in the mandala, and I will tell you when it is whole.")))
             (loop for (number . lesson) in lessons append (list number (lesson-title lesson))))))
 

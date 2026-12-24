@@ -3,7 +3,7 @@
 ;;;; authored consequences. World flags are stable per NPC and survive saves.
 (in-package :tanuki)
 
-(defun speech-pair (en pt) (unless (equal (gethash en *pt-br-catalog*) pt) (register-pt-br (list (cons en pt)))) en)
+(defun speech-pair (en pt) (unless (equal (pt-br-catalog-value en) pt) (register-pt-br (list (cons en pt)))) en)
 (defun speech-lines (speaker &rest texts) (mapcar (lambda (text) (list speaker text)) texts))
 (defun speech-name (g nid)
   (let ((npc (registry-npc (game-registry g) nid)))

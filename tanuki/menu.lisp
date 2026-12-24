@@ -54,7 +54,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
 
 (defun back-to-title (g)
   "Forget this adventure (the program still has the saves) and show the title screen again."
-  (open-screen (game-reset g :intro nil) :title))
+  (open-screen (game-reset (game-with g :selected-race :tanuki) :intro nil) :title))
 
 (defun quit-game (g) (game-with g :quit t))
 
@@ -66,7 +66,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
   "(slot . header) of the most recent save, or NIL."
   (first (sort (copy-list (game-slots g)) #'> :key (lambda (s) (getf (cdr s) :stamp 0)))))
 
-(defun slot-label (slot) (if (eq slot :auto) "Autosave" (format nil "Slot ~D" slot)))
+(defun slot-label (slot) (if (eq slot :auto) "Autosave" (message-format "Slot ~D" slot)))
 
 (defun format-stamp (stamp)
   "A universal time as 2026-11-16 17:40 (in the computer's own time zone)."
@@ -75,10 +75,10 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
     (format nil "~D-~2,'0D-~2,'0D ~2,'0D:~2,'0D" y mo d h m)))
 
 (defun slot-short (header)
-  (format nil "~D/~D shrines  ~A  ~A" (getf header :shrines 0) (getf header :shrine-total 0) (format-playtime (getf header :time 0.0)) (or (getf header :atlas-region-title) "The Quoted Valley")))
+  (message-format "~D/~D shrines  ~A  ~A" (getf header :shrines 0) (getf header :shrine-total 0) (format-playtime (getf header :time 0.0)) (or (getf header :atlas-region-title) "The Quoted Valley")))
 
 (defun slot-long (header)
-  (format nil "~A.  ~D of ~D scraps of lore.  ~(~A~) difficulty.  Saved ~A."
+  (message-format "~A.  ~D of ~D scraps of lore.  ~(~A~) difficulty.  Saved ~A."
           (getf header :chapter "") (getf header :lore 0) (getf header :lore-total 0) (getf header :difficulty :normal)
           (format-stamp (getf header :stamp 0))))
 
@@ -98,7 +98,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
 (defun settings-row () (submenu-row "Settings" "Difficulty, display, help and every key." :settings))
 (defun extras-row (g)
   (declare (ignore g))
-  (submenu-row "Extras" "Arena Trials, Waves, Workshop and mods." :extras))
+  (submenu-row "Extras" "Arena Trials, Waves, Serpent Trials, Workshop and mods." :extras))
 (defun chapter-title-rows (g)
   (let ((newest (newest-slot g)))
     (list (make-menu-row :label "Continue" :enabled (and newest t)
@@ -154,7 +154,9 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
   "Replayable challenges and side experiences, independent of story saves."
   (append (list (submenu-row "Arena Trials" "Four repeatable arena challenges." :trials)
                 (make-menu-row :label "Waves" :value ">" :hint "Ten escalating waves, restocks and two guardian battles."
-                               :action (lambda (g) (push-screen g :trial-loadout :trial-kind :waves))))
+                               :action (lambda (g) (push-screen g :trial-loadout :trial-kind :waves)))
+                (make-menu-row :label "Serpent Trials" :value ">" :hint "Play the Serpent in isolated arena challenges, outside Poko's campaign."
+                               :action (lambda (g) (push-screen g :trials :extra-race :serpent))))
           (when (menu-pause-p g) (list (submenu-row "Scribe's Satchel" "Materials, equipment and recipes." :satchel) (wardrobe-row) (photo-row)))
           (unless (or *chapter-release* (menu-pause-p g)) (list (make-menu-row :label "Lantern Accord (short)" :hint "Replay the original shorter chapter." :action (lambda (g) (demo-start g)))))
           (list (workshop-row) (mods-row) (back-row))))
@@ -203,57 +205,67 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
                        :action (lambda (g) (push-screen g :confirm :ask "Quit the game? Unsaved progress is lost." :then #'quit-game)))))
 
 (defun choose-character-before (g launch)
-  "Present the shared 3D character room before starting a shipped playable
-   mode. Return to the previous menu before invoking LAUNCH, so temporary
-   practice/arena worlds cannot overwrite a campaign's saved character."
+  "Poko is the sole story and ordinary training hero. Serpent Trials are a
+separate Extras route and do not use this character room."
   (if *chapter-release* (push-screen g :character-room :character-launch launch)
-      (funcall launch g)))
+      (funcall launch (game-with g :selected-race :tanuki))))
 (defun character-room-rows (g)
   (let ((launch (getf (game-scene g) :character-launch)))
-    (append (loop for race in '(:tanuki :serpent) collect
-              (let ((race race))
-                (make-menu-row :label (race-name race)
-                  :value (if (eq race :tanuki) "Main" "Alternate")
-                  :hint (if (eq race :tanuki)
-                            "Firstborn tanuki of the Hollow. Four paws, claws, belly drum."
-                            "Handborn serpent of the reeds. Two arms, coiling tail. Shape Accord lineage.")
-                  :action (lambda (g) (funcall launch (game-with (pop-screen g) :selected-race race))))))
-            (list (back-row)))))
+    (list (make-menu-row :label "Tanuki" :value "Poko"
+                         :hint "Poko, the hero of the Hollow. Four paws, claws, belly drum."
+                         :action (lambda (g) (when launch
+                                   (funcall launch (game-with (pop-screen g) :selected-race :tanuki)))))
+          (back-row))))
 
 (defun new-game-rows (g)
+  (declare (ignore g))
   (append (loop for (difficulty . plist) in +difficulties+
                 collect (let ((difficulty difficulty))
                           (make-menu-row :label (string-capitalize (symbol-name difficulty)) :hint (getf plist :doc)
-                                         :action (lambda (g) (choose-character-before g (lambda (g) (cond ((and *chapter-release* *living-sandbox-release*) (campaign-start g difficulty)) (*chapter-release* (pilgrimage-start g difficulty)) (t (game-reset g :difficulty difficulty :intro t)))))))))
-          (append (unless *chapter-release* (list (race-choice-row g))) (list (back-row)))))
+                                         :action (lambda (g)
+                                                   (choose-character-before g
+                                                     (lambda (g)
+                                                       (cond ((and *chapter-release* *living-sandbox-release*) (campaign-start g difficulty))
+                                                             (*chapter-release* (pilgrimage-start g difficulty))
+                                                             (t (game-reset g :difficulty difficulty :intro t)))))))))
+          (list (back-row))))
 
 ;;; Moon Arena — standalone challenge selection, loadouts and scores.
 (defun trial-menu-rows (g)
-  (append
-   (loop for (kind . conf) in +trial-modes+ unless (eq kind :waves)
-         collect (let ((id kind) (name (getf conf :name)) (description (getf conf :description)))
-                   (make-menu-row :label name :hint description
-                                  :value (trial-record-label (game-settings g) id (trial-menu-difficulty g))
-                                  :action (lambda (g) (push-screen g :trial-loadout :trial-kind id)))))
-   (list (back-row))))
+  (let ((race (if (eq (getf (game-scene g) :extra-race) :serpent) :serpent :tanuki)))
+    (append
+     (loop for (kind . conf) in +trial-modes+
+           when (or (eq race :serpent) (not (eq kind :waves)))
+           collect (let ((id kind) (name (getf conf :name)) (description (getf conf :description)))
+                     (make-menu-row :label name :hint description
+                                    :value (trial-record-label (game-settings g) id (trial-menu-difficulty g))
+                                    :action (lambda (g) (push-screen g :trial-loadout :trial-kind id :extra-race race)))))
+     (list (back-row)))))
 (defun trial-loadout-rows (g)
-  (let ((kind (getf (game-scene g) :trial-kind :gauntlet)))
+  (let ((kind (getf (game-scene g) :trial-kind :gauntlet))
+        (race (if (eq (getf (game-scene g) :extra-race) :serpent) :serpent :tanuki)))
     (append
      (loop for (id label description spells) in +trial-presets+
            collect (let ((id id) (label label) (hint (format nil "~A ~{~(~A~)~^ / ~}" description (mapcar #'first spells))))
-                     (make-menu-row :label label :hint hint :action (lambda (g) (choose-character-before g (lambda (g) (start-trial g kind id)))))))
-     (append (unless *chapter-release* (list (race-choice-row g))) (list (back-row))))))
+                     (make-menu-row :label label :hint hint
+                                    :action (lambda (g)
+                                              (if (eq race :serpent)
+                                                  (start-trial g kind id :race :serpent)
+                                                  (choose-character-before g (lambda (g) (start-trial g kind id :race :tanuki))))))))
+     (list (back-row)))))
+(defun choose-trial-again (g)
+  (push-screen g :trials :extra-race (if (serpent-p (game-world g)) :serpent :tanuki)))
 (defun trial-pause-rows (g)
   (list (make-menu-row :label "Resume" :action #'menu-resume)
         (make-menu-row :label "Restart Trial" :hint "Restart this challenge with the same build."
                        :action (lambda (g) (start-trial g (arena-run-kind (game-trial g)) (arena-run-loadout (game-trial g)))))
-        (make-menu-row :label "Choose Trial" :action (lambda (g) (push-screen g :trials)))
+        (make-menu-row :label "Choose Trial" :action #'choose-trial-again)
         (settings-row)
         (make-menu-row :label "Leave Arena" :hint "Return to your untouched adventure."
                        :action (lambda (g) (push-screen g :confirm :ask "Give up this trial?" :then #'leave-trial)))))
 (defun trial-results-rows (g)
   (list (make-menu-row :label "Rematch" :action (lambda (g) (start-trial g (arena-run-kind (game-trial g)) (arena-run-loadout (game-trial g)))))
-        (make-menu-row :label "Choose Trial" :action (lambda (g) (push-screen g :trials)))
+        (make-menu-row :label "Choose Trial" :action #'choose-trial-again)
         (make-menu-row :label "Leave Arena" :action #'leave-trial :hint "Your score is recorded. The adventure is unchanged.")))
 
 ;;; The Moon Dojo's screens
@@ -267,7 +279,7 @@ its record against you."
                             (make-menu-row :label (rival-name rival) :value (if open (rival-epithet rival) "locked") :enabled open
                                            :hint (if open
                                                      (format nil "~A ~A" (rival-blurb rival) (format-record (duel-record settings (rival-kind rival))))
-                                                     (format nil "Beat ~{~A~^, ~} first."
+                                                     (message-format "Beat ~{~A~^, ~} first."
                                                              (mapcar (lambda (kind) (rival-name (registry-rival registry kind))) (rival-needs rival))))
                                            :action (lambda (g) (choose-character-before g (lambda (g) (start-duel g (rival-kind rival))))))))
             (list (back-row)))))
@@ -317,7 +329,7 @@ its record against you."
             (loop for lesson in lessons for previous in (cons nil lessons) for i from 0
                   collect (let ((i i))
                             (make-menu-row :label (format nil "~D. ~A" (1+ i) (lesson-title lesson)) :section (lesson-caption lesson previous)
-                                           :hint (format nil "~A (~D steps)" (lesson-blurb lesson) (length (lesson-steps lesson)))
+                                           :hint (message-format "~A (~D steps)" (lesson-blurb lesson) (length (lesson-steps lesson)))
                                            :action (lambda (g) (choose-character-before g (lambda (g) (start-tutorial g :lesson i :all nil)))))))
             (list (back-row)))))
 
@@ -334,7 +346,7 @@ its record against you."
               (list (make-menu-row :label "Next Lesson" :hint (lesson-title (nth next (lesson-list g)))
                                    :action (lambda (g) (enter-lesson g (lesson-done-next g))))))
             (when primer
-              (list (make-menu-row :label "On to the Primer" :hint (format nil "Four more lessons, on the ideas behind the puzzles: ~A first." (lesson-title (nth primer (lesson-list g))))
+              (list (make-menu-row :label "On to the Primer" :hint (message-format "Four more lessons, on the ideas behind the puzzles: ~A first." (lesson-title (nth primer (lesson-list g))))
                                    :action (lambda (g) (enter-lesson (game-with g :coach (coach-with (game-coach g) :all t)) primer)))))
             (list (make-menu-row :label "Repeat This Lesson" :action (lambda (g) (enter-lesson g (coach-lesson (game-coach g)))))
                   (make-menu-row :label "Choose a Lesson" :action (lambda (g) (push-screen g :lessons))))
@@ -512,7 +524,7 @@ its record against you."
                            :action (lambda (g) (game-with g :workshop (workshop-set-group (game-workshop g) (cycle-in (mapcar #'first +workshop-groups+) (workshop-group (game-workshop g)) 1))))
                            :adjust (lambda (g d) (game-with g :workshop (workshop-set-group (game-workshop g) (cycle-in (mapcar #'first +workshop-groups+) (workshop-group (game-workshop g)) d)))))
             (make-menu-row :label "Subject" :value (first (workshop-current w))
-                           :hint (format nil "~D of ~D. Mods add their own models and meshes to this list." (1+ (mod (workshop-pick w) (max 1 (length subjects)))) (length subjects))
+                           :hint (message-format "~D of ~D. Mods add their own models and meshes to this list." (1+ (mod (workshop-pick w) (max 1 (length subjects)))) (length subjects))
                            :action (lambda (g) (game-with g :workshop (workshop-step-pick (game-workshop g) 1)))
                            :adjust (lambda (g d) (game-with g :workshop (workshop-step-pick (game-workshop g) d))))
             (make-menu-row :label "Surface" :value (if (workshop-dress w) (key-label (workshop-dress w)) "its own")

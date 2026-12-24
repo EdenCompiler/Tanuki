@@ -46,7 +46,7 @@
     (world-note
      (world-set-flag (world-set-flag w (list :weaving-incidents id) (1+ (school-witnessed-count w id))) :last-weaving-alarm
                      (list :village id :loss penalty :heat (weaving-suspicion w id) :until (+ (world-clock w) 5.0)))
-     (format nil "~A: forbidden Margin weaving witnessed. Trust ~@D; suspicion ~D."
+     (message-format "~A: forbidden Margin weaving witnessed. Trust ~@D; suspicion ~D."
              (second (village-by-id id)) (- penalty) (weaving-suspicion w id)))))
 
 (defun school-witness-field (w f &optional caster-pos)
@@ -107,7 +107,7 @@ real world, arena, or Creative Sandbox."
               (world-note (let ((next (world-set-flag w (list :reputation id) score)))
                             (if (and (plusp d) (plusp (weaving-suspicion next id)))
                                 (school-suspicion-set next id (- (weaving-suspicion next id) (* 2 d))) next))
-                          (format nil "~A reputation ~@D: ~A (~D)." (second v) d (reputation-name score) score)))))))
+                          (message-format "~A reputation ~@D: ~A (~D)." (second v) d (reputation-name score) score)))))))
 (defun reputation-effect (w fx) (change-reputation w (second fx) (third fx)))
 
 (defun settlement-at (pp &optional (radius +village-radius+))

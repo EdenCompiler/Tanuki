@@ -316,7 +316,7 @@
   ;; Interact button. Do not show desktop keyboard instructions.
   (mapcar (lambda (item)
             (if (and (eq (first item) :text) (string= (fifth item) "ENTER"))
-                (list :text (second item) (third item) (fourth item) "TAP" (sixth item))
+                (list :text (second item) (third item) (fourth item) (localized "TAP") (sixth item))
                 item))
           (hud-prompt g)))
 (defun mobile-game-ui (g)

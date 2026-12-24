@@ -1107,13 +1107,10 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
               (model-part-with part :inst (draw-inst-with inst :params (v4 (v4-x p) 0 (v4-z p) (v4-w p))))))
           parts))
 (defun character-room-frame (g)
-  "A real procedural room. Both live character models are animated on
-   stone platforms; selection highlights the corresponding platform."
+  "The procedural Poko preview room. Serpent is played only in Extras."
   (let* ((m (game-meshes g)) (surfaces (game-surfaces g)) (time (game-time g))
-         (selected (game-menu g))
          (pose (locomotion-pose :time time))
-         (tan-root (mat4-mul (mat4-translation (v3 .35 .18 0)) (mat4-rotation-y .22)))
-         (snake-root (mat4-mul (mat4-translation (v3 2.70 .18 .0)) (mat4-rotation-y -.92)))
+         (tan-root (mat4-mul (mat4-translation (v3 1.45 .18 0)) (mat4-rotation-y .22)))
          (outfit '(:head :leaf :hip :gourd))
          (boxes (list (list (v3 0 -.11 0) (v3 8 .10 6) (rgb .43 .36 .30))
                       (list (v3 0 2.1 -2.75) (v3 8 2.1 .12) (rgb .47 .37 .30))
@@ -1126,9 +1123,9 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
                  (loop for (pos size color) in boxes collect
                    (make-draw-inst :matrix (mat4-trs pos (quat-identity) size) :color color :params (v4 0 0 0 0)))))
          (stage (batch-of :character-room-platforms (pmap-get m :disc) :toon
-                  (loop for x in '(.35 2.70) for i from 0 collect
+                  (loop for x in '(1.45) collect
                     (make-draw-inst :matrix (mat4-trs (v3 x .15 0) (quat-identity) (v3 1.05 1f0 1.30))
-                         :color (if (= i selected) (rgb .89 .68 .34) (rgb .49 .46 .40)) :params (v4 0 0 0 0)))))
+                         :color (rgb .89 .68 .34) :params (v4 0 0 0 0)))))
          (lanterns (batch-of :character-room-lanterns (pmap-get m :sphere) :toon
                       (loop for x in '(-.95 1.55 4.05) collect
                         (make-draw-inst :matrix (mat4-trs (v3 x 2.63 -2.30) (quat-identity) (v3 .15 .22 .13))
@@ -1136,8 +1133,7 @@ smoke inside a sealed ring, and a burst when a ring is cleared."
     (make-frame :time time :camera (make-camera :eye (v3 -.65 2.30 7.0) :target (v3 -.65 1.10 0) :fov .75)
       :atmosphere (workshop-atmosphere :studio)
       :batches (append (list room stage lanterns)
-                  (model-parts->batches :room-tanuki m (character-room-parts (tanuki-model tan-root time pose outfit)) :outline 2.5 :surfaces surfaces)
-                  (model-parts->batches :room-serpent m (character-room-parts (serpent-model snake-root time pose outfit)) :outline 2.5 :surfaces surfaces))
+                  (model-parts->batches :room-tanuki m (character-room-parts (tanuki-model tan-root time pose outfit)) :outline 2.5 :surfaces surfaces))
       :postfx (make-postfx :vignette .20 :bloom .22)
       :ui (game-ui g))))
 

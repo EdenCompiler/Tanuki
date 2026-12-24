@@ -72,7 +72,7 @@
            (t
             (list (list "Ume" "I am the plum who remembers. Those grey trees are not dead; they only stopped believing in spring.")
                   (list "Ume" "Cast BLOOM on one, from close by. The Hollow gives you its thanks: PRAISE. Bunbuku sells strength for it.")
-                  (list "Ume" (format nil "~D of ~D trees are awake. You are holding ~D praise." awake (length trees) praise)))))
+                  (list "Ume" (message-format "~D of ~D trees are awake. You are holding ~D praise." awake (length trees) praise)))))
      '() nil)))
 
 ;;; --- The mod ------------------------------------------------------------------------------------------------------------------------

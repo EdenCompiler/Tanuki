@@ -203,11 +203,11 @@
              (person (and (life-enabled-p world) (find nid (world-of-kind world :frontier-folk) :key (lambda (e) (entity-prop e :npc)))))
              (activity (if person (entity-prop person :npc-activity (life-activity person profile (world-clock world))) (resident-activity profile (world-clock world))))
              (personal (cond
-                         ((not met) (format nil "~A I'm ~A, the ~A. You will usually find me near the ~A."
+                         ((not met) (message-format "~A I'm ~A, the ~A. You will usually find me near the ~A."
                                             (getf profile :voice) name (string-downcase (getf profile :role)) job))
                          ((and (< score 0) (< (getf profile :courage) .5))
                           "I remember you, but I need more time before I feel at ease.")
-                         ((eq activity :work) (format nil "I'm working near the ~A today. ~A" job (getf profile :voice)))
+                         ((eq activity :work) (message-format "I'm working near the ~A today. ~A" job (getf profile :voice)))
                          ((eq activity :home) "The day is quiet now. My home is just down the street.")
                          ((eq activity :meal) "I'm taking a break at the market before returning to work.")
                          (t (getf profile :voice)))))
@@ -216,11 +216,11 @@
                           (let ((parents (entity-prop person :life-parents)))
                             (cond ((>= (entity-prop person :life-hunger 0) 6)
                                    (list (list name "Our food is running low. I hope the next harvest comes soon.")))
-                                  (parents (list (list name (format nil "My family: ~{~A~^ and ~}." (loop for pid in parents for parent = (world-entity world pid) when parent collect (life-resident-name parent))))))
+                                  (parents (list (list name (message-format "My family: ~{~A~^ and ~}." (loop for pid in parents for parent = (world-entity world pid) when parent collect (life-resident-name parent))))))
                                   ((not (life-home-valid world person)) (list (list name "I still need a place to live."))))))
                         (unless met (list (list name (lineage-history-line profile))))
                         (when (and (not met) (member (getf profile :role) '("Keeper" "Teacher" "Scribe") :test #'equal))
-                          (list (list name (format nil "Our patron is ~A, honored by the ~A. Offerings are welcome, but no faith is mandatory." (shrine-god-name id) (shrine-faith-name id)))))
+                          (list (list name (message-format "Our patron is ~A, honored by the ~A. Offerings are welcome, but no faith is mandatory." (shrine-god-name id) (shrine-faith-name id)))))
                         (let ((political (lineage-political-line profile world met score)))
                           (when political (list (list name political)))) lines)
                 (append effects (unless met (list (list :flag (list :known-resident nid) t))))

@@ -54,14 +54,14 @@ real one would, everything else is placed as the shrines place theirs. All are t
   (let* ((lesson (nth lesson-index (lesson-list g)))
          (coach (coach-with (game-coach g) :lesson lesson-index :step 0))
          (fresh (game-with (game-reset g :intro nil) :coach coach)))
-    (enter-step (game-say (put-out-props fresh (lesson-props lesson)) (format nil "Lesson ~D: ~A" (1+ lesson-index) (lesson-title lesson)) 3.0)
+    (enter-step (game-say (put-out-props fresh (lesson-props lesson)) (message-format "Lesson ~D: ~A" (1+ lesson-index) (lesson-title lesson)) 3.0)
                 lesson-index 0)))
 
 (defun start-tutorial (g &key (lesson 0) (all t))
   "G taken to the training grove, to begin at LESSON. With ALL the lessons follow one another; without, only this one is played.
 What G was (the title screen, or the paused adventure) is kept in the coach so that leaving gives it back untouched."
   (let ((coach (game-coach g)))
-    (enter-lesson (game-with g :coach (make-coach :all all :back (if coach (coach-back coach) g))) lesson)))
+    (enter-lesson (game-with g :selected-race :tanuki :coach (make-coach :all all :back (if coach (coach-back coach) g))) lesson)))
 
 (defun leave-tutorial (g)
   "PURE: the game the tutorial was started from, with the settings, saves-on-disk list and requests the program has

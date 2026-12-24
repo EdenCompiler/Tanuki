@@ -91,3 +91,7 @@ More: [Modding SDK](docs/MODDING-SDK.md) · [The Living World](docs/THE-LIVING-W
 
 ### R56 mobile workbench
 See [R56 mobile spell readability](docs/R56-MOBILE-SPELL-READABILITY.md) for the native touch editor update and regression checks.
+
+### R57 — bilingual localization
+
+English and Brazilian Portuguese use the same campaign and spell mechanics. R57 adds five authored locale catalogs, typed dynamic messages, native touch labels, compiler/preview localization, and bilingual replay checks. See [localization notes](docs/R57-LOCALIZATION-PARITY.md) and [Serpent Extras](docs/R57-SERPENT-EXTRAS.md).

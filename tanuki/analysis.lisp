@@ -18,7 +18,7 @@ START and END are the tokens it is about, [START, END)."
     (:filter 2 2) (:find 2 2) (:any 2 2) (:all 2 2) (:sort-by 2 2) (:fold 3 3) (:is 2 2) (:has 2 2))
   "How many things each special form takes: (name least most), where NIL is no limit. LET is checked by its own rules.")
 
-(defun things (n) (format nil "~D thing~:P" n))
+(defun things (n) (message-format "~D thing~:P" n))
 
 (defun locking-shrine (registry name)
   "The shrine whose restoring hands out NAME, or NIL."
@@ -30,7 +30,7 @@ START and END are the tokens it is about, [START, END)."
   (let ((diags '()))
     (labels
         ((report (severity node control &rest args)
-           (push (make-diag :severity severity :start (tnode-start node) :end (tnode-end node) :message (apply #'format nil control args)) diags))
+           (push (make-diag :severity severity :start (tnode-start node) :end (tnode-end node) :message (apply #'message-format control args)) diags))
          (name-of (token) (string-downcase (symbol-name token)))
          (locked-p (node token)
            (unless (funcall usable token)

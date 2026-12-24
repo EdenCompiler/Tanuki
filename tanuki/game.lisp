@@ -564,18 +564,18 @@ turned, so the pause costs nothing but a beat of weight."
 else she reads the next objective aloud."
   (when (cho-opening-p g) (return-from cho-hint (cho-open g)))
   (when (dungeon-active-p (game-world g))
-    (return-from cho-hint (game-say g (format nil "Cho: ~A" (quest-text (current-quest g))) 7f0)))
+    (return-from cho-hint (game-say g (message-format "Cho: ~A" (quest-text (current-quest g))) 7f0)))
   (when (and (not (side-trip-p g)) (campaign-p (game-world g)))
-    (let ((q (campaign-current-quest g))) (return-from cho-hint (game-say g (format nil "Cho: ~A" (if q (quest-text q) "The covenant is complete. You can still explore, trade, and take side quests.")) 9f0))))
+    (let ((q (campaign-current-quest g))) (return-from cho-hint (game-say g (message-format "Cho: ~A" (if q (quest-text q) "The covenant is complete. You can still explore, trade, and take side quests.")) 9f0))))
   (when (living-world-p (game-world g)) (return-from cho-hint (game-say g "Cho: This is your life. Explore, trade, study glyphs, visit a temple or choose how to face the border wars." 7.0)))
   (when (and (not (side-trip-p g)) (or (pilgrimage-p (game-world g)) (world-flag (game-world g) :witness-demo)))
     (let ((q (current-quest g)))
-      (return-from cho-hint (game-say g (format nil "Cho: ~A" (if q (quest-text q) "The bell's story is complete. Explore freely or return to the title.")) 9.0))))
+      (return-from cho-hint (game-say g (message-format "Cho: ~A" (if q (quest-text q) "The bell's story is complete. Explore freely or return to the title.")) 9.0))))
   (multiple-value-bind (asked text) (ask-cho g)
     (if text
         (game-say asked text 14.0)
         (let ((q (current-quest g)))
-          (game-say g (format nil "Cho: ~A" (if q (quest-text q) "Everything is written down. Go and enjoy the quiet."))
+          (game-say g (message-format "Cho: ~A" (if q (quest-text q) "Everything is written down. Go and enjoy the quiet."))
                     9.0)))))
 
 ;;; --- Exploring and fighting ---------------------------------------------------------------------------------------

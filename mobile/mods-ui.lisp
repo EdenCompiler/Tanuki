@@ -62,11 +62,11 @@
                ;; Validate structure before publishing pending data. No source runs here.
                (read-portable-mod incoming)
                (uiop:rename-file-overwriting-target incoming *mobile-mod-source*))
-           (error (e) (setf *mobile-mod-note* (format nil "Import: ~A" e))))
+           (error (e) (setf *mobile-mod-note* (message-format "Import: ~A" e))))
       (when (probe-file incoming) (ignore-errors (delete-file incoming)))))
   (when (probe-file *mobile-mod-source*)
     (handler-case (setf *mobile-mod-id* (read-portable-mod *mobile-mod-source*))
-      (error (e) (setf *mobile-mod-note* (format nil "Import: ~A" e))
+      (error (e) (setf *mobile-mod-note* (message-format "Import: ~A" e))
         (ignore-errors (delete-file *mobile-mod-source*)))))
   (mobile-refresh-mods))
 
@@ -80,9 +80,9 @@
                    (mobile-refresh-mods)
                    (setf *mobile-mod-note*
                          (if (find id *mobile-mods* :key (lambda (mod) (symbol-name (game-mod-name mod))) :test #'string-equal)
-                             (format nil "Mod installed: ~A" id)
+                             (message-format "Mod installed: ~A" id)
                              "Mod copied. Check its dependencies and source.")))
-          (error (e) (setf *mobile-mod-note* (format nil "Import: ~A" e)))))
+          (error (e) (setf *mobile-mod-note* (message-format "Import: ~A" e)))))
       (ignore-errors (delete-file *mobile-mod-source*))
       (setf (mobile-shell-title shell) (mobile-title directory)
             (mobile-shell-title-frame-cache shell) nil
@@ -91,7 +91,9 @@
 
 (defvar *mobile-mod-prior-frame* (symbol-function 'mobile-title-frame))
 (defun mobile-title-frame (shell)
-  (let ((base (funcall *mobile-mod-prior-frame* shell)))
+  (let* ((base (funcall *mobile-mod-prior-frame* shell))
+         (*ui-language* (settings-language (game-settings (mobile-shell-title shell))))
+         (leaf:*ui-text-transform* (when (eq *ui-language* :pt-br) #'localized)))
     (if (not *mobile-mod-id*) base
         (frame-with base :ui
           (append (frame-ui base)

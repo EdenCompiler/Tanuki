@@ -86,7 +86,7 @@
              (w (world-hero-update w (lambda (h) (let ((hp (+ (hero-max-hp h) (- rank old))))
                                                   (hero-with h :max-hp hp :hp hp :max-ink cap :ink (float cap 1f0))))))
              (w (magic-teach-slots w rank)))
-        (world-note w (format nil "Glyphcraft rank ~D: ~A! Brush capacity ~D." rank (magic-rank-name w) cap)))))
+        (world-note w (message-format "Glyphcraft rank ~D: ~A! Brush capacity ~D." rank (magic-rank-name w) cap)))))
 
 (defun pilgrimage-magic-rank (n)
   (cond ((>= n 22) 5) ((>= n 13) 4) ((>= n 7) 3) ((>= n 3) 2) (t 1)))
@@ -119,10 +119,10 @@
 (defun magic-word-doc (w name doc)
   (if (not (magic-balanced-p w)) doc
       (case name
-        (:lance (format nil "(LANCE self) Aim a straight bolt. ~D max damage, 1 ink. Shield and scenery can block it." (magic-shot-cap w)))
-        (:burst (format nil "(BURST self) A short ring. Up to ~D damage per foe, 2 ink, shields block." (if (= (magic-rank w) 2) 1 2)))
-        (:strike (format nil "(STRIKE foe) Guaranteed piercing hit. 5 ink per foe, up to ~D damage." (magic-damage-cap w)))
-        (:mend (format nil "(MEND self) Restores up to ~D hearts. ~D ink." (magic-heal-cap w) (magic-mend-price w)))
+        (:lance (message-format "(LANCE self) Aim a straight bolt. ~D max damage, 1 ink. Shield and scenery can block it." (magic-shot-cap w)))
+        (:burst (message-format "(BURST self) A short ring. Up to ~D damage per foe, 2 ink, shields block." (if (= (magic-rank w) 2) 1 2)))
+        (:strike (message-format "(STRIKE foe) Guaranteed piercing hit. 5 ink per foe, up to ~D damage." (magic-damage-cap w)))
+        (:mend (message-format "(MEND self) Restores up to ~D hearts. ~D ink." (magic-heal-cap w) (magic-mend-price w)))
         (:ward "(WARD self) Absorbs one hit for a short window. 4 ink.")
         (:mirror "(MIRROR self) Reflects one hit during a brief window. 5 ink.")
         (otherwise doc))))
@@ -199,11 +199,11 @@
     (let ((r (magic-rank w)))
       (append (list (list "Covenant Scribes" "Licensed school: READ, DRAFT, COMMIT and REWRITE existing lawful properties. Humans distrust even lawful magic until they trust its caster." t)
                     (list "Margin Weavers" "Outlawed school: BORROW-FIELD, MANIFEST-FIELD and SEND-FIELD construct independent fields. Natural and pure ink are both forbidden; pure ink brings greater suspicion if witnessed." t)
-                    (list (format nil "Glyphcraft R~D / 5" r)
-                         (format nil "~A: ~D ink; ~D paid glyph~:P per cast. Choose energy source, shape, mode, size, power and lifetime. READ/REWRITE still manipulate existing matter. Hits interrupt casting."
+                    (list (message-format "Glyphcraft R~D / 5" r)
+                         (message-format "~A: ~D ink; ~D paid glyph~:P per cast. Choose energy source, shape, mode, size, power and lifetime. READ/REWRITE still manipulate existing matter. Hits interrupt casting."
                                  (magic-rank-name w) (magic-capacity w) (magic-budget w)) t))
               (loop for row in +magic-ranks+
-                    collect (list (format nil "Rank ~D: ~A" (first row) (second row))
+                    collect (list (message-format "Rank ~D: ~A" (first row) (second row))
                                   (case (first row)
                                     (1 "NOVICE: SEND-FIELD and BORROW-FIELD use small natural forces. Read lantern RADIANCE. Four ink.")
                                     (2 "APPRENTICE: LAUNCH, TURN, MOVE, FEED fields; elemental reactions. GROWTH and MENDING remain available. Five ink.")

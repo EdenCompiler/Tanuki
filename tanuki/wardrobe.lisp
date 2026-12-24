@@ -63,8 +63,8 @@
 (defun wardrobe-hint (registry world slot)
   "PURE: what to say under SLOT's row: what is worn, and which things are still to be earned and how."
   (let ((locked (remove-if (lambda (item) (item-unlocked-p world item)) (wardrobe-items slot))))
-    (format nil "~A~@[  Still to earn: ~{~A~^; ~}.~]" (item-doc (worn-item world slot))
-            (mapcar (lambda (item) (format nil "~A (deed: ~A)" (item-name item) (item-deed-title registry item))) locked))))
+    (message-format "~A~@[  Still to earn: ~{~A~^; ~}.~]" (item-doc (worn-item world slot))
+            (mapcar (lambda (item) (message-format "~A (deed: ~A)" (item-name item) (item-deed-title registry item))) locked))))
 
 (defun wardrobe-open-p (g)
   "True while the Wardrobe screen is showing."

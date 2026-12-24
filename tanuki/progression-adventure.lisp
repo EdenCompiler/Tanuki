@@ -79,8 +79,8 @@
 (defun adventure-accept (w id)
   (if (eq (adventure-stage w id) :unheard)
       (chronicle-add (world-note (adventure-stage-set w id :accepted)
-                                (format nil "Local request: ~A" (fourth (adventure-request id))))
-                     (format nil "Poko offered to help with ~A." (fourth (adventure-request id))))
+                                (message-format "Local request: ~A" (fourth (adventure-request id))))
+                     (message-format "Poko offered to help with ~A." (fourth (adventure-request id))))
       w))
 (defun adventure-finish (w id)
   (let* ((r (adventure-request id)) (task (fifth r)) (town (seventh r)))
@@ -101,7 +101,7 @@
                   (:rice :rice-grain) (otherwise :ink-shard)) 2) 3))
     (setf w (world-hero-update w (lambda (h) (hero-with h :mon (+ 12 (hero-mon h)) :praise (1+ (hero-praise h))))))
     (campaign-log (world-note (adventure-stage-set w id :done)
-                              (format nil "~A resolved. Local trust +6." (fourth r)))
+                              (message-format "~A resolved. Local trust +6." (fourth r)))
                   (ninth r) town)))
 (defun adventure-effect (w fx)
   (case (second fx) (:accept (adventure-accept w (third fx))) (:finish (adventure-finish w (third fx))) (otherwise w)))
@@ -280,7 +280,7 @@
         (loop for kind in (sixth site) for point in (subseq plan 6 9) for i from 0
               do (setf w (eco-spawn w kind (terrain-point (game-terrain g) (first point) (second point))
                                    id (if (evenp i) :female :male))))
-        (eco-event w :migration-arrival (format nil "Wildlife returned to ~A." (second site)))))))
+        (eco-event w :migration-arrival (message-format "Wildlife returned to ~A." (second site)))))))
 (defun regional-recovery-complete (g site)
   (let* ((w (game-world g)) (anchor (regional-recovery-anchor w site))
          (town (eighth site)) (benefits (ninth site)))
@@ -296,7 +296,7 @@
           w (campaign-log w (nth 10 site) town)
           w (world-flourish w :ring (first anchor) (second anchor) :size 6f0 :hue :leaf :life 2.5f0))
     (game-request (presentation-say (game-with g :world w) :restoration (second site)
-                   (format nil "~A restored. ~A" (second site) (nth 10 site)) 7f0) '(:save :auto))))
+                   (message-format "~A restored. ~A" (second site) (nth 10 site)) 7f0) '(:save :auto))))
 (defun regional-recovery-tick (g)
   (let ((site (regional-recovery-site (game-world g))))
     (unless site (return-from regional-recovery-tick g))
@@ -349,13 +349,13 @@ No catch-up avalanche: credit at most three missed days, no closed towns."
   (when (regional-recovery-near-p g)
     (let* ((w (game-world g)) (site (regional-recovery-site w)))
       (if (regional-recovery-done-p w site)
-          (format nil "Enter the recovered path to ~A" (third (find (first site) +dungeon-sites+ :key #'second)))
-          (format nil "~A: ~D/~D marks restored" (second site) (regional-recovery-count w site) (length (fourth site)))))))
+          (message-format "Enter the recovered path to ~A" (third (find (first site) +dungeon-sites+ :key #'second)))
+          (message-format "~A: ~D/~D marks restored" (second site) (regional-recovery-count w site) (length (fourth site)))))))
 (defun regional-recovery-interact (g)
   (let* ((w (game-world g)) (site (regional-recovery-site w)))
     (if (regional-recovery-done-p w site)
         (dungeon-enter g (find (first site) +dungeon-sites+ :key #'second))
-        (game-say g (format nil "~A needs ~A. Cast near the marked objects."
+        (game-say g (message-format "~A needs ~A. Cast near the marked objects."
                             (second site) (if (member :bloom (fourth site)) "light and growth" "light at both lanterns")) 5f0))))
 (defvar *regional-recovery-collider-cache* (make-hash-table :test #'eq :weakness :key))
 (defun regional-recovery-colliders (g base)
@@ -433,8 +433,8 @@ No catch-up avalanche: credit at most three missed days, no closed towns."
           (let* ((done (regional-recovery-done-p w site)) (here (eq id current))
                  (point (if here (regional-recovery-anchor w site) '(0f0 8f0)))
                  (text (cond (done (nth 10 site))
-                             ((not here) (format nil "Travel to ~A and restore its refuge." (campaign-atlas-title id)))
-                             (t (format nil "Restore ~D marks (~A), then return to the recovered path."
+                             ((not here) (message-format "Travel to ~A and restore its refuge." (campaign-atlas-title id)))
+                             (t (message-format "Restore ~D marks (~A), then return to the recovered path."
                                         (length (fourth site)) (if (member :bloom (fourth site)) "light and growth" "light"))))))
             (cons (make-quest :id (regional-recovery-id site 9) :title (second site)
                               :text text :at point :side t) (not (null done)))))))
@@ -443,7 +443,7 @@ No catch-up avalanche: credit at most three missed days, no closed towns."
     (when (and info (eq nid (campaign-atlas-npc-id (first site) 2)))
       (list (list (first info)
                   (if (regional-recovery-done-p w site) (nth 10 site)
-                      (format nil "There is a sealed path near ~A. Restore the ~A and the land can recover."
+                      (message-format "There is a sealed path near ~A. Restore the ~A and the land can recover."
                               (second site) (if (member :bloom (fourth site)) "lamp and withered seed" "two lanterns"))))))))
 
 (defun adventure-active-p (g)
@@ -546,7 +546,7 @@ the visible gate set or exact terrain/asset catalogue changes."
             ((regional-recovery-prompt g))
             ((regional-chapter-prompt g))
             ((exploration-prompt g))
-            (gate (format nil "Cross ~A to ~A" (second gate) (campaign-atlas-title (first gate))))
+            (gate (message-format "Cross ~A to ~A" (second gate) (campaign-atlas-title (first gate))))
             (r (if (adventure-objective-ready-p w r) "Recover the neighbor's token" nil))
             (s (if (adventure-secret-ready-p w s) "Discover the hidden cache"
                    (case (fourth s) (:light "Light the two old lamps") (:bloom "Wake the two withered seeds"))))))))
@@ -564,7 +564,7 @@ the visible gate set or exact terrain/asset catalogue changes."
           ((and s (adventure-secret-ready-p w s))
            (let* ((id (first s)) (w (world-set-flag (material-add w (sixth s) 3) (list :adventure-secret-found id) t)))
              (game-request (game-say (game-with g :world (world-hero-update w (lambda (h) (hero-with h :praise (1+ (hero-praise h))))))
-                                     (format nil "~A discovered. Materials +3." (third s)) 4f0) '(:save :auto))))
+                                     (message-format "~A discovered. Materials +3." (third s)) 4f0) '(:save :auto))))
           (t (game-say g (or (adventure-prompt g) "The cache is not ready.") 3f0)))))
 (defun adventure-quest-list (g)
   (let ((w (game-world g)))
@@ -575,7 +575,7 @@ the visible gate set or exact terrain/asset catalogue changes."
              (p (and contact (entity-pos contact)))
              (point (if (and same (sixth r) (not (world-flag w (list :adventure-token id)))) (sixth r)
                         (if (and same p) (list (v3-x p) (v3-z p)) '(0f0 8f0))))
-             (desc (cond ((not same) (format nil "Travel to ~A. ~A" (campaign-atlas-title (second r)) (eighth r)))
+             (desc (cond ((not same) (message-format "Travel to ~A. ~A" (campaign-atlas-title (second r)) (eighth r)))
                          ((or (world-flag w (list :adventure-token id)) (and (null (sixth r)) (adventure-objective-ready-p w r)))
                           "Return to your neighbor.")
                          (t (eighth r)))))
@@ -603,7 +603,7 @@ the visible gate set or exact terrain/asset catalogue changes."
       (let ((kind (second need)))
         (list (list :village-aid
                     (if (eq kind :rice) "Donate emergency food" "Help repair village tools")
-                    (format nil "~A needs ~A. Local trust +3."
+                    (message-format "~A needs ~A. Local trust +3."
                             (second (village-by-id (first need))) (social-resource-label kind))
                     (social-resource-p w kind)))))))
 (defun adventure-aid-select (g)
@@ -616,7 +616,7 @@ the visible gate set or exact terrain/asset catalogue changes."
                      (civic-update next town (lambda (s) (incf (getf s :tools) 2) s))))
            (next (world-set-flag (change-reputation next town 3) (list :adventure-aid-day town) (social-day w)))
            (next (if (social-resident-p nid) (social-change next nid 4) next)))
-      (social-response g (chronicle-add next (format nil "Poko supplied ~A's ~A." (second (village-by-id town)) kind))
+      (social-response g (chronicle-add next (message-format "Poko supplied ~A's ~A." (second (village-by-id town)) kind))
                        (if (eq kind :rice) "This will go straight into the communal pantry. Thank you."
                            "We can repair the worn tools before the next shift. Thank you.")))))
 
@@ -730,14 +730,14 @@ the visible gate set or exact terrain/asset catalogue changes."
           (when (and (exploration-state w r :point) (< distance 22f0)
                      (not (exploration-state w r :seen)))
             (setf w (exploration-set w r :seen t))
-            (setf w (world-note w (format nil "Charted: ~A. Approach to investigate." (third r))))))))
+            (setf w (world-note w (message-format "Charted: ~A. Approach to investigate." (third r))))))))
     (if (eq w old) g (game-request (game-with g :world w) '(:save :auto)))))
 (defun exploration-prompt (g)
   (let* ((r (exploration-near g)) (w (game-world g)))
     (when r
       (cond ((exploration-state w r :done)
-             (if (eq (fourth r) :camp) "Rest at the charted shelter" (format nil "Read ~A" (third r))))
-            ((exploration-ready-p w r) (format nil "Record ~A" (third r)))
+             (if (eq (fourth r) :camp) "Rest at the charted shelter" (message-format "Read ~A" (third r))))
+            ((exploration-ready-p w r) (message-format "Record ~A" (third r)))
             ((eq (seventh r) :light) "Restore the old lamp marks")
             (t "Wake the dormant seeds")))))
 (defun exploration-rest (g r)
@@ -767,7 +767,7 @@ the visible gate set or exact terrain/asset catalogue changes."
                     (w (if (eq (world-flag w :exploration-tracked) (first r)) (world-set-flag w :exploration-tracked nil) w)))
                (game-request (presentation-say (game-with g :world w)
                                        (case kind (:camp :shelter) (:relic :archive) (t :discovery)) (third r)
-                                       (format nil "~A recorded. ~A" (third r) (nth 10 r)) 7f0) '(:save :auto)))))))
+                                       (message-format "~A recorded. ~A" (third r) (nth 10 r)) 7f0) '(:save :auto)))))))
 (defun exploration-visible-sites (w)
   (append (exploration-local-sites w)
           (remove-if (lambda (r) (or (eq (second r) (campaign-atlas-region-id w))
@@ -775,9 +775,9 @@ the visible gate set or exact terrain/asset catalogue changes."
 (defun exploration-journal-rows (g)
   (let ((w (game-world g)))
     (loop for r in (exploration-visible-sites w) collect
-          (list (format nil "~A | ~A" (if (exploration-state w r :seen) (third r) "Uncharted trail")
+          (list (message-format "~A | ~A" (if (exploration-state w r :seen) (third r) "Uncharted trail")
                         (case (fourth r) (:vista "Vista") (:camp "Shelter") (:relic "Relic")))
-                (format nil "~A. ~A~A" (campaign-atlas-title (second r))
+                (message-format "~A. ~A~A" (campaign-atlas-title (second r))
                         (cond ((exploration-state w r :done) (nth 10 r))
                               ((exploration-state w r :seen) "Found; investigate the site or restore its marks.")
                               ((exploration-state w r :seek-revealed) "Revealed by Seekpath; follow the chart mark.")
@@ -799,7 +799,7 @@ the visible gate set or exact terrain/asset catalogue changes."
                                  #'< :key (lambda (r) (xz-distance p (exploration-pos w r))))))))
         (if r (game-request (game-say (game-with g :mode :explore :scene nil :world
                                                 (exploration-set (world-set-flag w :exploration-tracked (first r)) r :rumor t))
-                                      (format nil "Cho: ~A" (tenth r)) 7f0) '(:save :auto))
+                                      (message-format "Cho: ~A" (tenth r)) 7f0) '(:save :auto))
             (game-say (game-with g :mode :explore :scene nil) "Cho: We've recorded every trail here." 4f0)))))
 (defun exploration-map-pins (g)
   (let ((w (game-world g)))
@@ -820,11 +820,11 @@ the visible gate set or exact terrain/asset catalogue changes."
              (not (side-trip-p g)) (not (magic-threat-p g)) (not (game-casts g)))
         (let* ((pt (exploration-point w r)) (x (first pt)) (z (second pt))
                (next (teleport (game-with g :mode :explore :scene nil :world (world-with w :clock (+ (world-clock w) 20f0))) x z)))
-          (game-request (presentation-say next :shelter (third r) (format nil "Returned to ~A." (third r)) 4f0) '(:save :auto)))
+          (game-request (presentation-say next :shelter (third r) (message-format "Returned to ~A." (third r)) 4f0) '(:save :auto)))
         (game-say g "Return to an explored, safe district before using a shelter." 3f0))))
 (defun exploration-camp-row (g)
   (let* ((w (game-world g)) (r (find-if (lambda (r) (and (eq (fourth r) :camp) (exploration-state w r :done))) (exploration-local-sites w))))
-    (when r (make-menu-row :label (format nil "Return to ~A" (third r)) :value "+20s"
+    (when r (make-menu-row :label (message-format "Return to ~A" (third r)) :value "+20s"
                            :hint "Only a restored shelter in this district. Unavailable in danger."
                            :action (lambda (g) (exploration-camp-travel g r))))))
 (defun r55-build-exploration-batches (g)

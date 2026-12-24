@@ -140,23 +140,161 @@
     ("Find Bunbuku in the stone circle. WASD move / ENTER talk." . "Encontre Bunbuku no círculo de pedras. WASD mover / ENTER falar.")))
 
 (defparameter *pt-br-catalog* (make-hash-table :test #'equal))
+(defparameter *locale-catalog-lock*
+  #+ecl (mp:make-lock :name "Tanuki localization")
+  #+sb-thread (sb-thread:make-mutex :name "Tanuki localization")
+  #-(or ecl sb-thread) nil)
+(defmacro with-locale-catalog-lock (&body body)
+  #+ecl `(mp:with-lock (*locale-catalog-lock*) ,@body)
+  #+sb-thread `(sb-thread:with-mutex (*locale-catalog-lock*) ,@body)
+  #-(or ecl sb-thread) `(progn ,@body))
+(defun pt-br-catalog-value (text)
+  (with-locale-catalog-lock (gethash text *pt-br-catalog*)))
 (defun register-pt-br (pairs)
-  (dolist (pair pairs)
+  (with-locale-catalog-lock
+   (dolist (pair pairs)
     (setf (gethash (car pair) *pt-br-catalog*) (cdr pair))
     ;; Titles are often uppercased at the layout boundary. Retain code tokens
     ;; and user input, which use their own unlocalized draw helpers.
     (when (and (plusp (length (car pair))) (upper-case-p (char (car pair) 0)))
-      (setf (gethash (string-upcase (car pair)) *pt-br-catalog*) (string-upcase (cdr pair))))))
+      (setf (gethash (string-upcase (car pair)) *pt-br-catalog*) (string-upcase (cdr pair)))))))
 (register-pt-br +pt-br-messages+)
+
+(defparameter *pt-br-format-catalog* (make-hash-table :test #'equal))
+(defparameter *pt-br-template-rules* nil)
+(defparameter *pt-br-rendered-templates* (make-hash-table :test #'equal))
+
+(defun localization-template-parts (template)
+  "Split the safe one-argument FORMAT subset into literal strings and directive keywords.
+Complex CL FORMAT controls are still supported by MESSAGE-FORMAT at the producing site."
+  (let ((out nil) (start 0) (i 0) (n (length template)))
+    (loop while (< i n) do
+      (if (char/= (char template i) #\~) (incf i)
+          (let ((at i))
+            (push (subseq template start at) out)
+            (incf i)
+            (when (>= i n) (return-from localization-template-parts nil))
+            (cond ((and (<= (+ i 5) n) (string-equal "(~A~)" template :start2 i :end2 (+ i 5)))
+                   (push :a out) (incf i 5))
+                  (t (loop while (and (< i n) (find (char template i) "0123456789,.@:+-")) do (incf i))
+                     (unless (< i n) (return-from localization-template-parts nil))
+                     (let ((d (char-upcase (char template i))))
+                       (unless (find d "ADFSL") (return-from localization-template-parts nil))
+                       (push (case d (#\A :a) (#\D :d) (#\F :f) (#\S :s) (#\L :l)) out))
+                     (incf i)))
+            (setf start i))))
+    (push (subseq template start) out)
+    (nreverse out)))
+
+(defun register-pt-br-formats (pairs)
+  "Register format strings before interpolation; both use the same typed arguments.
+Simple controls also match pre-existing canonical English messages after loading a save."
+  (dolist (pair pairs)
+    (setf (gethash (car pair) *pt-br-format-catalog*) (cdr pair))
+    (let* ((src (localization-template-parts (car pair)))
+           (dst (localization-template-parts (cdr pair)))
+           (src-types (remove-if #'stringp src)) (dst-types (remove-if #'stringp dst)))
+      (when (and src dst src-types (equal src-types (substitute :a :l dst-types))
+                 ;; Avoid broad matches of arbitrary user strings.
+                 (some (lambda (part) (and (stringp part) (>= (length part) 3) (some #'alpha-char-p part))) src)
+                 ;; Adjacent placeholders have no unambiguous boundaries.
+                 (loop for tail on src for j from 0 always
+                       (or (evenp j) (null (cddr tail)) (plusp (length (second tail))))))
+        (pushnew (list src dst) *pt-br-template-rules* :test #'equal))))
+  nil)
+
+(defun localization-numeric-p (text kind)
+  (and (plusp (length text))
+       (some #'digit-char-p text)
+       (every (lambda (c) (or (digit-char-p c) (find c (if (eq kind :d) "+-" "+-.eE"))))
+              text)))
+
+(defun localization-template-captures (text parts)
+  "Match only an anchored known template. Never interpret program source or read/eval text."
+  (labels ((literal-at (literal pos)
+             (and (<= (+ pos (length literal)) (length text))
+                  (string= literal text :start2 pos :end2 (+ pos (length literal)))))
+           (walk (parts pos captures)
+             (let ((literal (first parts)))
+               (unless (literal-at literal pos) (return-from walk nil))
+               (incf pos (length literal))
+               (if (null (rest parts))
+                   (and (= pos (length text)) (cons t (nreverse captures)))
+                   (let* ((kind (second parts)) (delimiter (third parts))
+                          (end (if (zerop (length delimiter)) (length text)
+                                   (search delimiter text :start2 pos))))
+                     (when end
+                       (let ((value (subseq text pos end)))
+                         (when (or (member kind '(:a :s)) (localization-numeric-p value kind))
+                           (walk (cddr parts) end (cons value captures))))))))))
+    (walk parts 0 nil)))
+
+(defun pt-br-template (text)
+  (loop for (src dst) in *pt-br-template-rules*
+        for captures = (localization-template-captures text src)
+        when captures return
+          (with-output-to-string (out)
+            (let ((values (cdr captures)))
+              (dolist (part dst)
+                (princ (if (stringp part) part
+                           (let ((value (pop values)))
+                             (if (eq part :l) (localized value :pt-br) value))) out))))))
+
+(defun write-localized-format-argument (stream value colon atsign &rest parameters)
+  ;; Whitelisted CL FORMAT ~/function/ directive. No source evaluation; only
+  ;; explicitly marked display operands are localized, even inside loops.
+  (declare (ignore colon atsign parameters))
+  (princ (localized (princ-to-string value) :pt-br) stream))
+(defun localization-format-control (template)
+  (with-output-to-string (out)
+    (loop with start = 0
+          for at = (search "~L" template :start2 start)
+          do (write-string template out :start start :end at)
+          while at
+          do (write-string "~/tanuki::write-localized-format-argument/" out)
+             (setf start (+ at 2)))))
+(defun localization-format-pt (template args)
+  "FORMAT's standard numeric, plural, optional and list controls remain intact.
+~L is a bounded explicit display-operand extension, never applied to source tokens."
+  (handler-case (apply #'format nil (localization-format-control template) args)
+    (error () nil)))
+
+(defun message-format (control &rest args)
+  "Produce the canonical English string, preserving save/logic semantics.
+Cache a translated rendering only when the registered template is valid."
+  (let* ((en (apply #'format nil control args))
+         (pt (gethash control *pt-br-format-catalog*)))
+    (when (and pt (not (with-locale-catalog-lock (gethash en *pt-br-rendered-templates*))))
+      (let ((translated (localization-format-pt pt args)))
+        (when translated
+          (with-locale-catalog-lock
+            (when (> (hash-table-count *pt-br-rendered-templates*) 4096)
+              (clrhash *pt-br-rendered-templates*))
+            (setf (gethash en *pt-br-rendered-templates*) translated)))))
+    en))
+
+(defun locale-format (control &rest args)
+  "Render display-only formatted text in the current locale."
+  (if (eq *ui-language* :pt-br)
+      (let ((pt (gethash control *pt-br-format-catalog*)))
+        (or (and pt (localization-format-pt pt args))
+            (localized (apply #'format nil control args))))
+      (apply #'format nil control args)))
 
 (defparameter *pt-br-dynamic-cache* (make-hash-table :test #'equal))
 (defun localized (text &optional (language *ui-language*))
   (if (and (stringp text) (eq language :pt-br))
       (or (and *mod-text-catalog* (pmap-get *mod-text-catalog* (list language text)))
-          (gethash text *pt-br-catalog*)
-          (gethash text *pt-br-dynamic-cache*)
-          (progn (when (> (hash-table-count *pt-br-dynamic-cache*) 2048) (clrhash *pt-br-dynamic-cache*))
-                 (setf (gethash text *pt-br-dynamic-cache*) (or (pt-br-dynamic text) text))))
+          (pt-br-catalog-value text)
+          (with-locale-catalog-lock (gethash text *pt-br-rendered-templates*))
+          (with-locale-catalog-lock (gethash text *pt-br-dynamic-cache*))
+          ;; Template expansion may localize a known display operand recursively.
+          ;; Compute outside the mutex, then publish atomically.
+          (let ((result (or (pt-br-template text) (pt-br-dynamic text) text)))
+            (with-locale-catalog-lock
+              (when (> (hash-table-count *pt-br-dynamic-cache*) 2048)
+                (clrhash *pt-br-dynamic-cache*))
+              (setf (gethash text *pt-br-dynamic-cache*) result))))
       text))
 (defun localized-for (g text)
   (let ((*mod-text-catalog* (registry-mod-translations (game-registry g))))

@@ -33,15 +33,15 @@ given one) its own NAME, so that it can call itself."
 (defun value-text (value)
   (typecase value
     (null "nothing")
-    (world-field (format nil "field ~A" (world-field-name value)))
+    (world-field (message-format "field ~A" (world-field-name value)))
     (world-inscription (format nil "~A: ~{~A~^, ~}" (world-inscription-kind value)
                                 (loop for (key . val) in (world-inscription-fields value) collect (format nil "~A=~A" key val))))
     (world-revision (format nil "~A: ~A > ~A" (world-field-name (world-revision-field value))
                             (world-revision-before value) (world-revision-after value)))
-    (closure (format nil "a function of ~D thing~:P" (length (closure-params value))))
-    (ref (if (zerop (ref-id value)) "yourself" (format nil "thing #~D" (ref-id value))))
-    (leaf-value (format nil "a leaf holding ~A" (form-text (leaf-value-form value))))
-    (list (format nil "~D things" (length value)))
+    (closure (message-format "a function of ~D thing~:P" (length (closure-params value))))
+    (ref (if (zerop (ref-id value)) "yourself" (message-format "thing #~D" (ref-id value))))
+    (leaf-value (message-format "a leaf holding ~A" (form-text (leaf-value-form value))))
+    (list (message-format "~D things" (length value)))
     (t (princ-to-string value))))
 
 ;;; --- Tokens ---------------------------------------------------------------------------------
@@ -95,7 +95,7 @@ highlight the form being evaluated."
 
 (defun glyph-fail (kind control &rest args)
   "Word authors call this to report a problem; the VM turns it into a BLOT."
-  (error 'glyph-error :kind kind :message (apply #'format nil control args)))
+  (error 'glyph-error :kind kind :message (apply #'message-format control args)))
 
 (define-condition glyph-blot (error)
   ((blot :initarg :blot :reader glyph-blot-blot))
@@ -117,7 +117,7 @@ highlight the form being evaluated."
                       (if stack (push form (first stack)) (push form top)))))
         (t (if stack (push token (first stack)) (push token top)))))
     (cond (stack (values nil (make-blot :kind :unclosed-ring :restarts '(:close-rings)
-                                        :message (format nil "~D ring~:P left open — the Open Parenthesis curse has been here."
+                                        :message (message-format "~D ring~:P left open — the Open Parenthesis curse has been here."
                                                          (length stack))
                                         :substitute-value (length stack))))
           ((null top) (values nil (make-blot :kind :empty :message "The mandala is empty." :restarts '())))

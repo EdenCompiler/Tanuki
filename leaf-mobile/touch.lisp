@@ -183,6 +183,8 @@
                            (case code (81 (getf (touch-state-context state) :rice-label))
                                       (90 (getf (touch-state-context state) :ink-label))
                                       (257 (getf (touch-state-context state) :interact-label))))
+                      (when (consp (touch-state-context state))
+                        (cdr (assoc name (getf (touch-state-context state) :labels) :test #'string=)))
                       name))
            (combat (member name '("Claw" "Drum" "Dodge" "Jump" "Magic" "Talk" "Cho") :test #'string=))
            (radius (if combat (/ (min w h) 2f0) 14f0))
@@ -198,7 +200,8 @@
                                    (min 1.3 (/ (- w 10f0) (max 6 (ui-text-width label 1)))) +touch-paper+)))
                     (icon (append icon (list (touch-center-label cx (+ cy (if (> h 60) 15 9)) label
                                                    (min 1.15 (/ (- w 8f0) (max 6 (ui-text-width label 1)))) +touch-paper+))))
-                    (t (list (touch-center-label cx (- cy 8) label 1.65 +touch-paper+))))))))
+                    (t (list (touch-center-label cx (- cy 8) label
+                               (min 1.65 (/ (- w 8f0) (max 6 (ui-text-width label 1)))) +touch-paper+))))))))
 (defun touch-overlay-layout (state playing)
   (let* ((keys (touch-keys state))
          (f (and playing (find :move (touch-state-fingers state) :key #'finger-role)))

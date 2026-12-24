@@ -95,7 +95,7 @@
                                     (list :epoch (market-epoch w) :purse (+ (getf ledger :purse) (* delta price)) :stock stock))))
           (when (and (world-flag next :civic-active) (member id '(:rice :rice-grain)))
             (setf next (civic-adjust-food next village (- delta))))
-          (values next (format nil "~A ~A for ~D mon." (if buy "Bought" "Sold") (market-label id) price) t)))))
+          (values next (message-format "~A ~A for ~D mon." (if buy "Bought" "Sold") (market-label id) price) t)))))
 (defun market-direction (g) (getf (game-scene g) :trade :buy))
 (defun market-rows (g)
   (let ((rows (market-goods (shop-village g))))

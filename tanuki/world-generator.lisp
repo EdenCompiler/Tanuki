@@ -971,7 +971,7 @@ not build obsolete queued chunks, even though old geometry remains safe."
                     (w (game-world g))
                     (w (world-with w :clock (+ (world-clock w) (* 2f0 (first route))))))
                (game-request (presentation-say (game-with g :world w) :arrival (campaign-atlas-title id)
-                                       (format nil "Arrived at ~A after ~D km of road travel." (campaign-atlas-title id) (round (first route))) 5f0)
+                                       (message-format "Arrived at ~A after ~D km of road travel." (campaign-atlas-title id) (round (first route))) 5f0)
                              '(:save :auto)))))))
 
 (defun campaign-atlas-near-landmark (g)
@@ -983,7 +983,7 @@ not build obsolete queued chunks, even though old geometry remains safe."
   (let* ((w (game-world g)) (key (list :campaign-atlas-landmark (campaign-atlas-region-id w) (first site))))
     (if (world-flag w key) (game-say g (second site) 3f0)
         (game-request (game-say (game-with g :world (world-set-flag (world-hero-update w (lambda (h) (hero-with h :praise (1+ (hero-praise h))))) key t))
-                  (format nil "Discovered ~A. +1 praise." (second site)) 4f0) '(:save :auto)))))
+                  (message-format "Discovered ~A. +1 praise." (second site)) 4f0) '(:save :auto)))))
 
 (defun campaign-atlas-open (g)
   (push-screen (open-screen g :pause) :campaign-atlas))
@@ -993,13 +993,13 @@ not build obsolete queued chunks, even though old geometry remains safe."
                   for route = (campaign-atlas-route w id)
                   collect (make-menu-row :label (if (if (eq id :quoted-valley) (opening-recovered-p w)
                                            (world-flag w (list :regional-recovery id :restored)))
-                                       (format nil "~A [Restored]" (second region)) (second region))
+                                       (message-format "~A [Restored]" (second region)) (second region))
                             :value (cond ((eq id (campaign-atlas-region-id w)) "Here")
                                          (route (format nil "~D km" (round (first route)))) (t "Uncharted"))
                             :enabled (and route t)
-                            :hint (format nil "Danger ~D/5: ~A. ~D km E / ~D km N. ~A"
+                            :hint (message-format "Danger ~D/5: ~A. ~D km E / ~D km N. ~A"
                                           (adventure-region-tier id) (adventure-region-label id) (third region) (fourth region)
-                                          (if route (format nil "~A; +~D world-clock seconds. Local district loads on arrival."
+                                          (if route (message-format "~A; +~D world-clock seconds. Local district loads on arrival."
                                                             (or (third (campaign-atlas-road (campaign-atlas-region-id w) id)) "Known connected roads")
                                                             (round (* 2f0 (first route))))
                                                     "Find a connecting road first."))

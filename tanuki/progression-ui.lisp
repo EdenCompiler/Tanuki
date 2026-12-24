@@ -48,7 +48,7 @@
     (if (or (not (grimoire-editable-p g)) (side-trip-p g))
         (grimoire-note g "Return to live play before investing points.")
         (multiple-value-bind (world ok) (progression-invest w id)
-          (if ok (grimoire-note g (format nil "~A increased to ~D." (second row) (progression-attribute world id)) world)
+          (if ok (grimoire-note g (message-format "~A increased to ~D." (second row) (progression-attribute world id)) world)
               (grimoire-note g (if (>= (progression-attribute w id) 3) "This attribute is already mastered." "No earned build points remain.")))))))
 (defun progression-calling-index (g)
   (clampf-int (getf (game-scene g) :calling-index 0) 0 (1- (length +journey-callings+))))
@@ -62,7 +62,7 @@
            (grimoire-note g "Choose a calling in safety, outside combat."))
           (t (multiple-value-bind (world ok)
                  (journey-calling-equip w (unless (eq id (journey-active-calling w)) id))
-               (if ok (grimoire-note g (format nil "Active calling: ~A." (journey-calling-name world)) world)
+               (if ok (grimoire-note g (message-format "Active calling: ~A." (journey-calling-name world)) world)
                    (grimoire-note g "Prove the first milestone to unlock this calling.")))))))
 (defun progression-primary (g)
   (case (progression-section g)
@@ -76,9 +76,9 @@
   (ecase (progression-section g)
     (:overview "Study disciplines") (:arts "Open skill trees")
     (:equipment "Open loadout") (:journey "Open field journal")
-    (:attributes (format nil "Invest 1 point in ~A" (second (nth (progression-attribute-index g) +progression-attribute-cards+))))
+    (:attributes (message-format "Invest 1 point in ~A" (second (nth (progression-attribute-index g) +progression-attribute-cards+))))
     (:callings (if (eq (first (progression-selected-calling g)) (journey-active-calling (game-world g)))
-                   "Clear active calling" (format nil "Equip ~A" (second (progression-selected-calling g)))))))
+                   "Clear active calling" (message-format "Equip ~A" (second (progression-selected-calling g)))))))
 (defun progression-open (g)
   (if (grimoire-screen-p g) (grimoire-tab g :character)
       (open-grimoire g :character)))
@@ -169,7 +169,7 @@
          (id (if (campaign-p w) (campaign-atlas-region-id w) (world-flag w :region)))
          (region (and id (find id (registry-regions (game-registry g)) :key #'region-id))))
     (cond ((and id (fboundp 'adventure-region-label) (campaign-p w))
-           (format nil "~A  /  Threat ~D" (adventure-region-label id) (adventure-region-tier id)))
+           (message-format "~A  /  Threat ~D" (adventure-region-label id) (adventure-region-tier id)))
           (region (region-title region))
           (t "The valley"))))
 
@@ -181,14 +181,14 @@
      (progression-stat-rows
       (list (list "Active school" (main-discipline-name (main-discipline w)))
             (list "Attunement" (mastery-name (mastery-discipline w)))
-            (list "Glyph capacity" (format nil "R~D | ~A" (magic-rank w) (magic-rank-name w)))
-            (list "Effective reach" (format nil "~,1F paces" (magic-reach w)))
-            (list "Paid clause budget" (if balanced (format nil "~D effects" (magic-budget w)) "Practice mode"))
+            (list "Glyph capacity" (message-format "R~D | ~A" (magic-rank w) (magic-rank-name w)))
+            (list "Effective reach" (message-format "~,1F paces" (magic-reach w)))
+            (list "Paid clause budget" (if balanced (message-format "~D effects" (magic-budget w)) "Practice mode"))
             (list "Build" style)
             (list "Calling" (journey-calling-name w))
             (list "Claw / spell might" (format nil "~D / ~D" (gear-claw-might w) (gear-spell-might w))))
       687 235 :pitch 31)
-     (list (ui-text 688 496 1.3 (format nil "Mon ~D | Praise ~D | Rice ~D | Ink pots ~D" (hero-mon h) (hero-praise h) (hero-rice h) (hero-pots h))
+     (list (ui-text 688 496 1.3 (message-format "Mon ~D | Praise ~D | Rice ~D | Ink pots ~D" (hero-mon h) (hero-praise h) (hero-rice h) (hero-pots h))
                     +progression-gold+)))))
 (defun progression-arts-items (g)
   (let* ((w (game-world g)) (schools '(:covenant :margin)))
@@ -199,11 +199,11 @@
            append (append
                    (list (brush-paper 686 y 447 114 (v4 .89 .77 .55 .76) 6)
                          (progression-fit 699 (+ y 10) 290 1.9 (main-discipline-name school) color)
-                         (progression-fit 1014 (+ y 12) 107 1.55 (format nil "Rank ~D / 5" rank) color))
+                         (progression-fit 1014 (+ y 12) 107 1.55 (message-format "Rank ~D / 5" rank) color))
                    (loop for k from 1 to 5 collect (ui-round (+ 699 (* (1- k) 83)) (+ y 36) 76 8 4
                                                             (if (<= k rank) color (v4 .52 .35 .27 .18))))
                    (list (progression-fit 699 (+ y 52) 420 1.55
-                                          (format nil "~D designs | ~D knowledge | ~D points"
+                                          (message-format "~D designs | ~D knowledge | ~D points"
                                                   (progression-school-practice-display w school)
                                                   (progression-school-knowledge-display w school)
                                                   (skill-tree-points w school)) +progression-ink+))
@@ -214,15 +214,15 @@
                             +progression-gold+))
      (let* ((rows (progression-research-rows w)) (next (find-if-not #'third rows)))
        (list (progression-fit 689 511 440 1.45
-                              (format nil "~D / ~D research notes learned~A" (count-if #'third rows) (length rows)
-                                      (if next (format nil " | Next: ~A" (first next)) "")) +progression-muted+))))))
+                              (message-format "~D / ~D research notes learned~A" (count-if #'third rows) (length rows)
+                                      (if next (message-format " | Next: ~A" (first next)) "")) +progression-muted+))))))
 (defun progression-open-research (g)
   (let ((back (progression-open-journal g)))
     (if (eq (game-mode back) :journal) (game-with back :tab 7 :menu 0) back)))
 (defun progression-attributes-items (g)
   (let* ((w (game-world g)) (points (progression-points w)) (chosen (progression-attribute-index g)))
     (append
-     (list (progression-fit 688 235 440 1.8 (format nil "~D earned points available" points) +progression-gold+))
+     (list (progression-fit 688 235 440 1.8 (message-format "~D earned points available" points) +progression-gold+))
      (loop for (id name hint) in +progression-attribute-cards+ for i from 0 for y from 262 by 47
            for n = (progression-attribute w id)
            append (append
@@ -241,9 +241,9 @@
           append (list (brush-paper 688 y 445 72
                                     (if (= i (progression-calling-index g)) (v4 .94 .76 .46 1) (v4 .88 .77 .57 .75)) 6)
                        (progression-fit 700 (+ y 7) 300 1.9 title +progression-ink+)
-                       (progression-fit 1000 (+ y 8) 120 1.3 (if active "ACTIVE" (format nil "Tier ~D / 3" tier)) +progression-gold+)
+                       (progression-fit 1000 (+ y 8) 120 1.3 (if active "ACTIVE" (message-format "Tier ~D / 3" tier)) +progression-gold+)
                        (progression-fit 700 (+ y 29) 420 1.25
-                                        (format nil "~A | ~D~@[ / ~D~]" method count (nth tier thresholds)) +progression-muted+)
+                                        (message-format "~A | ~D~@[ / ~D~]" method count (nth tier thresholds)) +progression-muted+)
                        (progression-fit 700 (+ y 49) 420 1.25 passive +progression-green+)))))
 (defun progression-equipment-items (g)
   (let ((w (game-world g)))
@@ -255,19 +255,19 @@
                         (progression-fit 716 (+ y 8) 98 1.55 (string-capitalize (symbol-name slot)) +progression-muted+)
                         (progression-fit 816 (+ y 8) 300 1.8 (gear-name id) +progression-ink+)
                         (progression-fit 816 (+ y 28) 300 1.22
-                                         (if (getf item :tier) (format nil "Tier ~D | ~:(~A~)" (getf item :tier) (or (getf item :style) :neutral))
+                                         (if (getf item :tier) (message-format "Tier ~D | ~:(~A~)" (getf item :tier) (or (getf item :style) :neutral))
                                              (or (getf item :doc) "")) +progression-muted+)))
      (progression-stat-rows
-      (list (list "Craft rank" (format nil "~A | ~D XP" (gear-rank-name w) (gear-xp w)))
+      (list (list "Craft rank" (message-format "~A | ~D XP" (gear-rank-name w) (gear-xp w)))
             (list "Spell / claw / guard" (format nil "+~D / +~D / +~D" (gear-bonus w :spell) (gear-bonus w :claw) (gear-bonus w :guard)))
-            (list "Ink recovery" (format nil "+~,2F / sec" (gear-bonus w :regen)))
-            (list "Range / speed modifiers" (format nil "+~,1F reach  |  ~,0F% windup" (gear-bonus w :reach) (* 100 (gear-bonus w :windup)))))
+            (list "Ink recovery" (message-format "+~,2F / sec" (gear-bonus w :regen)))
+            (list "Range / speed modifiers" (message-format "+~,1F reach  |  ~,0F% windup" (gear-bonus w :reach) (* 100 (gear-bonus w :windup)))))
       688 397 :pitch 32))))
 (defun progression-journey-items (g)
   (let* ((w (game-world g)) (q (current-quest g)) (record (journey-record w))
          (next (journey-next-rank w)))
     (append
-     (list (progression-fit 688 232 444 2.0 (format nil "Rank ~D | ~A" (journey-rank w) (journey-rank-name w)) +progression-gold+))
+     (list (progression-fit 688 232 444 2.0 (message-format "Rank ~D | ~A" (journey-rank w) (journey-rank-name w)) +progression-gold+))
      (progression-bar 688 258 443 "Journey merit" (journey-score w) (if next (first next) (journey-score w)) +progression-gold+)
      (progression-stat-rows
       (list (list "Refuges restored" (format nil "~D / 10" (getf record :restore 0)))
@@ -296,7 +296,7 @@
            (ui-disc 204 257 60 (v4 .94 .81 .58 1)))
      (poko-stamp 204 257 51 race)
      (list (progression-fit 284 198 320 2.6 (if (eq race :serpent) "Serpent" "Poko") +progression-ink+)
-           (progression-fit 284 230 320 1.5 (format nil "~A | ~A" (journey-rank-name w) (main-discipline-name (main-discipline w))) +progression-gold+))
+           (progression-fit 284 230 320 1.5 (message-format "~A | ~A" (journey-rank-name w) (main-discipline-name (main-discipline w))) +progression-gold+))
      (progression-bar 284 258 305 "Health" (hero-hp h) (hero-max-hp h) (v4 .72 .26 .29 1))
      (progression-bar 284 302 305 "Ink" (hero-ink h) (hero-max-ink h) (v4 .26 .42 .70 1))
      (loop for box in +progression-card-layout+ for i from 0 append (progression-card-items g i box))
@@ -329,9 +329,9 @@
            (progression-fit 680 480 453 1.5 (progression-region-info g) +ui-gold+)
            (progression-fit 680 505 450 1.65
                             (cond ((and row (cdr row)) "Completed objective")
-                                  (distance (format nil "Distance to marked objective: ~D paces" (round distance)))
+                                  (distance (message-format "Distance to marked objective: ~D paces" (round distance)))
                                   (t "No fixed location for this objective.")) +ui-white+))
-     (when q (list (progression-fit 680 529 450 1.4 (format nil "Tracked: ~A" (quest-title q)) +ui-dim+))))))
+     (when q (list (progression-fit 680 529 450 1.4 (message-format "Tracked: ~A" (quest-title q)) +ui-dim+))))))
 (defparameter +progression-journal-nav+
   '((:previous-tab 124 631 150 35 "Prev tab") (:next-tab 280 631 150 35 "Next tab")
     (:previous-page 452 631 150 35 "Prev page") (:next-page 608 631 150 35 "Next page")

@@ -80,7 +80,7 @@
            (famine (civ-ticks ruined 15)))
       (check (< (getf (tk-call "MILITARY-STATE" famine :sunreed) :troops) (getf (tk-call "MILITARY-STATE" after :sunreed) :troops))))))
 
-(deftest character-room-precedes-every-shipped-playable-mode
+(deftest serpent-is-exclusive-to-extras
   (let* ((tanuki::*chapter-release* t) (tanuki::*public-demo-only* t)
          (title (title-game :settings (seen-tutorial)))
          (campaign (via title "New Game" "Normal"))
@@ -88,18 +88,20 @@
          (waves (via title "Extras" "Waves" "Storm Scribe"))
          (lesson (via title "Training" "Training Grove" "Play All Lessons"))
          (dojo (via title "Training" "Moon Dojo"))
-         (rival (first (menu-labels dojo)))
-         (duel (choose dojo rival)))
+         (duel (choose dojo (first (menu-labels dojo))))
+         (snake (via title "Extras" "Serpent Trials" "Lantern Gauntlet" "Storm Scribe")))
     (check= :tanuki (tk-call "HERO-RACE" (world-of title)))
     (dolist (room (list campaign arena waves lesson duel))
       (check= :character-room (screen-of room))
-      (check= '("Tanuki" "Serpent" "Back") (menu-labels room))
+      (check= '("Tanuki" "Back") (menu-labels room))
       (check= "Tanuki" (selected-label room))
       (let ((frame (tk-call "GAME-FRAME" room)))
         (check (find :character-room-walls (frame-batches frame) :key #'batch-key))
-        (check (some (lambda (b) (eq :serpent-head (mesh-data-key (batch-mesh b)))) (frame-batches frame))))
-      (check= :serpent (tk-call "HERO-RACE" (world-of (choose room "Serpent"))))
+        (check (not (some (lambda (b) (eq :serpent-head (mesh-data-key (batch-mesh b)))) (frame-batches frame)))))
       (check= :tanuki (tk-call "HERO-RACE" (world-of (choose room "Tanuki")))))
+    (check= :serpent (tk-call "HERO-RACE" (world-of snake)))
+    (check (tk-call "TRIAL-P" snake))
+    (check (not (tk-call "CAMPAIGN-P" (world-of snake))))
     (check= :new (screen-of (press campaign 256)))))
 
 (deftest animal-lineages-are-historical-not-intellectual-castes

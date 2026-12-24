@@ -100,4 +100,4 @@ becomes the tokens the mandala is drawn with). NOTE says in a sentence what this
                 (let ((p (shrine-pos shrine)))
                   (list (list :restore (v3-x p) (v3-z p) (shrine-reach shrine))
                         (list :flag (list :solved (shrine-id shrine)) t)
-                        (list :note (format nil "~A is restored." (shrine-title shrine)))))))))
+                        (list :note (message-format "~A is restored." (shrine-title shrine)))))))))

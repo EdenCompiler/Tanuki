@@ -1,0 +1,5 @@
+(("module-262.fasc" "tanuki/localization-r57-campaign.lisp" "module-149.fasc")
+ ("module-263.fasc" "tanuki/localization-r57-progression.lisp" "module-262.fasc")
+ ("module-264.fasc" "tanuki/localization-r57-world.lisp" "module-263.fasc")
+ ("module-265.fasc" "tanuki/localization-r57-legacy.lisp" "module-264.fasc")
+ ("module-266.fasc" "tanuki/localization-r57-ui.lisp" "module-265.fasc"))

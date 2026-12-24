@@ -143,7 +143,7 @@
     (case kind
       (:start (if (regional-chapter-state w c :started) w
                   (campaign-log (regional-chapter-set w c :started t)
-                                (format nil "Opened inquiry: ~A." (second c)))))
+                                (message-format "Opened inquiry: ~A." (second c)))))
       (:interview (if (or (not (regional-chapter-state w c :started)) (regional-chapter-state w c :interview)) w
                       (regional-chapter-set w c :interview t)))
       (otherwise w))))
@@ -161,8 +161,8 @@
              ((regional-chapter-ready-p w c)
               (values (list (list name (nth 12 c))) nil))
              (t (values (list (list name (if (regional-chapter-state w c :interview)
-                                       (format nil "You can check ~A, or bring back a trusted record through the refuge or reliquary." (fifth c))
-                                       (format nil "Talk with ~A. They were there when the old record was lost."
+                                       (message-format "You can check ~A, or bring back a trusted record through the refuge or reliquary." (fifth c))
+                                       (message-format "Talk with ~A. They were there when the old record was lost."
                                                (first (campaign-atlas-npc-info w (regional-chapter-witness c))))))) nil))))
       ((eq nid (regional-chapter-witness c))
        (cond (done (values (list (list name (regional-chapter-aftermath-line c done))) nil))
@@ -214,7 +214,7 @@
             ;; A restored refuge or recovered archive supplies a trusted copy.
             ;; Unneeded spawned hostiles are not removed from the living world.
             (game-request (game-say (game-with g :world next)
-               (format nil "~A: ~A Return to the witness." (second c)
+               (message-format "~A: ~A Return to the witness." (second c)
                        (if (eq alternate :refuge) "The recovered refuge's keepers brought you the missing copy."
                            "The reliquary contains a copy of the original account.")) 6f0) '(:save :auto)))
           (regional-chapter-prepare g c)))))
@@ -234,7 +234,7 @@
 (defun regional-chapter-prompt (g)
   (let ((c (regional-chapter-site-near g)) (w (game-world g)))
     (when c (if (regional-chapter-proof-ready-p w c)
-                (if (eq (seventh c) :relief) "Share 2 rice and read the ration slips" (format nil "Examine ~A" (fifth c)))
+                (if (eq (seventh c) :relief) "Share 2 rice and read the ration slips" (message-format "Examine ~A" (fifth c)))
                 (case (seventh c) (:light "Restore the record's signal lamp") (:battle "Clear the ink creatures guarding the record")
                   (:relief "Bring 2 rice balls to the basket"))))))
 (defun regional-chapter-interact (g)
@@ -287,13 +287,13 @@
             collect
             (multiple-value-bind (desc point)
                 (cond (done (values (regional-chapter-state w c :consequence) nil))
-                      ((not here) (values (format nil "Travel to ~A to continue the inquiry." (campaign-atlas-title id)) '(0f0 8f0)))
+                      ((not here) (values (message-format "Travel to ~A to continue the inquiry." (campaign-atlas-title id)) '(0f0 8f0)))
                       ((not (regional-chapter-state w c :started))
                        (values "Speak to the local road, trade or mill keeper." (regional-chapter-npc-point w (regional-chapter-sponsor c))))
                       ((not (regional-chapter-state w c :interview))
                        (values "Interview the second witness to find the original record." (regional-chapter-npc-point w (regional-chapter-witness c))))
                       ((not (regional-chapter-state w c :evidence))
-                       (values (format nil "Investigate ~A. ~A; a restored refuge or recovered reliquary also yields a trusted copy."
+                       (values (message-format "Investigate ~A. ~A; a restored refuge or recovered reliquary also yields a trusted copy."
                                        (fifth c) (case (seventh c) (:search "Read the record") (:light "Light the lamp") (:battle "Clear the ink creatures") (:relief "Share two rice balls")))
                                (regional-chapter-point w c)))
                       (t (values "Return to the keeper. Choose how the evidence will be used." (regional-chapter-npc-point w (regional-chapter-sponsor c)))))
@@ -398,8 +398,8 @@
   (unless (and (campaign-p w) (eq (campaign-arc-state w id) :unheard)) (return-from campaign-accept w))
   (let* ((arc (campaign-arc id))
          (w (world-set-flag w (list :campaign-arc id) :accepted)))
-    (campaign-log (world-note w (format nil "Quest started: ~A" (campaign-title arc)))
-                  (format nil "Accepted ~A's request." (second (village-by-id id))) id)))
+    (campaign-log (world-note w (message-format "Quest started: ~A" (campaign-title arc)))
+                  (message-format "Accepted ~A's request." (second (village-by-id id))) id)))
 (defun campaign-ensure-task (w arc)
   (let* ((id (first arc)) (site (campaign-coordinates arc)))
     (unless (and (eq (campaign-arc-state w id) :accepted)
@@ -458,8 +458,8 @@
                                            :praise (+ (hero-praise h) 2)))))
       (when (member id +campaign-primary-towns+)
         (setf w (campaign-supplies (magic-promote w (min 4 (+ 2 (floor (campaign-witnesses w) 2)))))))
-      (campaign-log (world-note w (format nil "Quest complete: ~A" (campaign-title arc)))
-                    (format nil "~A completed. The record remembers ~A." (campaign-title arc) choice) id))))
+      (campaign-log (world-note w (message-format "Quest complete: ~A" (campaign-title arc)))
+                    (message-format "~A completed. The record remembers ~A." (campaign-title arc) choice) id))))
 
 (defun campaign-charter (w choice)
   (unless (and (campaign-council-ready-p w) (not (world-flag w :campaign-charter)) (member choice '(:open :regulated :local)))
@@ -485,7 +485,7 @@
           w (campaign-supplies (magic-promote w 4))
           w (world-add w :arena (v3 23f0 0f0 43f0) :encounter :campaign-redactor :state :idle :wave 0 :radius 10f0))
     (campaign-log (world-note w "The Witness Council has agreed on a charter. Bell Court is open.")
-                  (format nil "The council adopted the ~A charter. The companies stood down." choice) :petalbrook)))
+                  (message-format "The council adopted the ~A charter. The companies stood down." choice) :petalbrook)))
 
 (defun campaign-effect (w fx)
   (case (second fx)
@@ -545,11 +545,9 @@
       (setf r (funcall (apply #'add-story story) r))) r))
 
 (defun campaign-start (g &optional (difficulty :normal))
-  (let* ((g (living-world-start g difficulty))
+  (let* ((g (living-world-start (game-with g :selected-race :tanuki) difficulty))
          (w (progression-initialize (world-set-flag (world-set-flag (game-world g) :campaign-v1 t) :campaign-extended-v1 t) :fresh t))
          (w (world-with w :zones nil))
-         (w (if (serpent-p w) (world-set-flag (change-reputation (change-reputation w :lotus-landing 12) :sunreed -6)
-                                              :race-origin :reed-exile) w))
          ;; The legacy Bell witness remains available in older sandbox saves.
          ;; Remove its competing arena only in this authored campaign.
          (w (reduce (lambda (w e) (if (member (entity-prop e :encounter) (cons :witness-redactor (cons :campaign-redactor (mapcar (lambda (a) (campaign-encounter-id (first a))) +campaign-arcs+)))) (world-remove w (entity-id e)) w))
@@ -653,7 +651,7 @@
       (task
        (if (eq region task-region)
            (values (campaign-task-line arc) (campaign-coordinates arc))
-           (values (format nil "Travel by Atlas to ~A. ~A" (campaign-atlas-title task-region) (campaign-task-line arc)) '(0f0 8f0))))
+           (values (message-format "Travel by Atlas to ~A. ~A" (campaign-atlas-title task-region) (campaign-task-line arc)) '(0f0 8f0))))
       ((eq region task-region)
        (values (cond (ready "Return to the local witness. Hear the account and decide.")
                      ((eq state :accepted) (campaign-task-line arc))
@@ -663,7 +661,7 @@
        (values "Travel by Atlas to the Quoted Valley and speak to the witness." '(0f0 8f0)))
       (ready (values "Return to the witness. Hear their account and choose in conversation." (campaign-contact-point w id)))
       ((eq state :accepted) (values (campaign-task-line arc) (campaign-contact-point w id)))
-      (t (values (format nil "Speak to ~A's ~A." (second (village-by-id id)) (string-downcase (campaign-contact-role arc)))
+      (t (values (message-format "Speak to ~A's ~A." (second (village-by-id id)) (string-downcase (campaign-contact-role arc)))
                  (campaign-contact-point w id))))))
 (defun campaign-quest-list (g)
   "Only relevant main beats are shown; all four regional arcs become available
@@ -671,7 +669,7 @@
   (let* ((w (game-world g)) (solved (game-solved g)) (rows nil))
     (labels ((row (id title text point done &optional side)
                (when (and (campaign-atlas-remote-p w) (not done) (not (find id +campaign-arcs+ :key (lambda (a) (campaign-encounter-id (first a))))))
-                 (setf text (format nil "Return to the Quoted Valley. ~A" text) point (list 0f0 8f0)))
+                 (setf text (message-format "Return to the Quoted Valley. ~A" text) point (list 0f0 8f0)))
                (push (cons (make-quest :id id :title title :text text :at point :side side) (not (null done))) rows))
              (arc-row (arc)
                (multiple-value-bind (text point) (campaign-arc-objective w arc)
@@ -716,7 +714,7 @@
           (when (and (eq (campaign-region arc) (campaign-atlas-region-id w)) (eq (campaign-arc-state w id) :accepted) (not (eq (campaign-task arc) :supplies))
                      (campaign-objective-ready-p w arc) (not (world-flag w (list :campaign-ready id))))
             (setf w (world-note (world-set-flag (campaign-color w id) (list :campaign-ready id) t)
-                                (format nil "~A: return to the witness." (campaign-title arc)))))))
+                                (message-format "~A: return to the witness." (campaign-title arc)))))))
       (when (and (world-flag w '(:cleared :campaign-redactor)) (not (world-flag w :campaign-bell-restored)))
         (setf w (campaign-restore-color (world-set-flag (campaign-supplies (magic-promote w 5)) :campaign-bell-restored t)
                                         :quoted-valley 23f0 43f0 55f0)))

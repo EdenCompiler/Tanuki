@@ -74,9 +74,9 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
             (list (ui-text 272 78 1.35 (if (creative-infinite-ink-p (game-world g)) "INF" (format nil "~D/~D" (floor ink) (hero-max-ink h))) +ui-dim+)
                   (rule 30 99 298))
             (coin-icon 39 115 6 +ui-gold+)
-            (list (ui-text 50 108 1.55 (format nil "~D mon" (hero-mon h)) +ui-gold+)
-                  (ui-text 137 108 1.5 (format nil "Praise ~D" (hero-praise h)) +ui-dim+)
-                  (ui-text 30 128 1.45 (format nil "SHRINES ~D/~D  LORE ~D/~D  Q~D Z~D" (length (game-solved g)) total
+            (list (ui-text 50 108 1.55 (message-format "~D mon" (hero-mon h)) +ui-gold+)
+                  (ui-text 137 108 1.5 (message-format "Praise ~D" (hero-praise h)) +ui-dim+)
+                  (ui-text 30 128 1.45 (message-format "SHRINES ~D/~D  LORE ~D/~D  Q~D Z~D" (length (game-solved g)) total
                                                       (length (world-found (game-world g))) (length (registry-fragments (game-registry g)))
                                                       (hero-rice h) (hero-pots h)) +ui-dim+)))))
 
@@ -119,7 +119,7 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                 (list (ui-text 27 107 1.6 (clip-text (shrine-title shrine) 24) +ui-white+)
                       (ui-text 27 124 1.45
                                (if locked "Restore another shrine first"
-                                   (format nil "Stuck? H asks Cho~:[~; (~D/~D)~]" (plusp asked) (min asked rungs) rungs)) +ui-gold+)))))))
+                                   (message-format "Stuck? H asks Cho~:[~; (~D/~D)~]" (plusp asked) (min asked rungs) rungs)) +ui-gold+)))))))
 
 ;; Shared button bounds are also used by UI-CLICK; the drawn label is the hit region.
 (defun quick-links (g)
@@ -131,8 +131,8 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
               (list 356 671 119 33 "H" "Cho" :cho)
               (list 356 671 119 33 "F9" "Help" :controls))
           (list 479 671 111 33 "Esc" "Pause" :pause)
-          (list 610 671 108 33 "Q" (format nil "Rice ~D" (hero-rice h)) :rice)
-          (list 722 671 104 33 "Z" (format nil "Ink ~D" (hero-pots h)) :ink)
+          (list 610 671 108 33 "Q" (message-format "Rice ~D" (hero-rice h)) :rice)
+          (list 722 671 104 33 "Z" (message-format "Ink ~D" (hero-pots h)) :ink)
           (list 836 671 128 33 "I" "Satchel" :satchel)
           (list 974 671 145 33 "K" "Grimoire" :grimoire))))
 
@@ -167,7 +167,7 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
           for label = (if (null tokens)
                           (case n (2 (if (pilgrimage-p w) "R2 Bloom" "R3 Bloom")) (4 "R2 Burst") (5 (if (pilgrimage-p w) "R2 Mend" "R3 Mend")) (otherwise "Empty"))
                           (case (second tokens) (:lance "Lance 1 ink") (:burst "Burst 2 ink") (:strike "Strike 5 ink")
-                            (:mend (if (magic-balanced-p w) (format nil "Mend ~D ink" (magic-mend-price w)) "Mend 2 ink"))
+                            (:mend (if (magic-balanced-p w) (message-format "Mend ~D ink" (magic-mend-price w)) "Mend 2 ink"))
                             (otherwise (grimoire-display-name w tokens))))
           append (action-button x 630 154 33 (format nil "~D" n) (clip-text label 12) (and tokens (magic-ready-p w))))))
 
@@ -209,7 +209,7 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
     (when tip
       (let ((y (if (compact-hud-p g) 102 154)))
         (append (folio-card 16 y 294 45 :r 7 :fill +ui-muted+)
-                (list (ui-text 26 (+ y 6) 1.45 (if (pilgrimage-p (game-world g)) (format nil "COLOR ~D/~D    H / J" (pilgrimage-index (game-world g)) (length +pilgrimage-stages+)) "CHO'S GUIDE   H / J") +ui-gold+)
+                (list (ui-text 26 (+ y 6) 1.45 (if (pilgrimage-p (game-world g)) (message-format "COLOR ~D/~D    H / J" (pilgrimage-index (game-world g)) (length +pilgrimage-stages+)) "CHO'S GUIDE   H / J") +ui-gold+)
                       (ui-text 26 (+ y 24) 1.45 tip +ui-white+)))))))
 
 (defun hud-combat-cue (g)
@@ -226,8 +226,8 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                   (when wave
                     (list (ui-text 26 (+ y 5) 1.45
                                    (if lull
-                                       (format nil "WAVE ~D/~D  CLEAR" wave total)
-                                       (format nil "WAVE ~D/~D   ~D LEFT" wave total left)) +ui-gold+)))
+                                       (message-format "WAVE ~D/~D  CLEAR" wave total)
+                                       (message-format "WAVE ~D/~D   ~D LEFT" wave total left)) +ui-gold+)))
                   (when cue
                     (destructuring-bind (title instruction fraction) cue
                       (append (list (ui-text 26 (+ y 25) 1.55 title col)
@@ -304,8 +304,8 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                                            (ui-rect x y (* w frac) 5 (v4 0.85 0.3 0.55 1.0)))
                                      (let* ((clock (world-clock (game-world g)))
                                             (ice (icebound-p e clock)) (wet (wet-p e clock))
-                                            (label (cond (ice (format nil "ICE ~,1F" (- (entity-prop e :frozen-until) clock)))
-                                                         (wet (format nil "WET ~D" (ceiling (- (entity-prop e :wet-until) clock)))))))
+                                            (label (cond (ice (message-format "ICE ~,1F" (- (entity-prop e :frozen-until) clock)))
+                                                         (wet (message-format "WET ~D" (ceiling (- (entity-prop e :wet-until) clock)))))))
                                        (when label
                                          (let* ((tw (ui-text-width label 1.2)) (tx (- (first s) (/ tw 2))))
                                            (list (ui-round (- tx 4) (- y 19) (+ tw 8) 15 4 (v4 .08 .18 .24 .85))
@@ -372,7 +372,7 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
     (when r
       (let* ((id (first r)) (kind (getf (caravan-state (game-world g) id) :active))
              (label (case kind (:ambush "Defend the caravan!") (:repair "Repair wagon: 2 fiber or 1 scale")
-                          (otherwise (format nil "Trade with ~A" (second (village-by-id id)))))))
+                          (otherwise (message-format "Trade with ~A" (second (village-by-id id)))))))
         (return-from hud-prompt (append (folio-card 385 568 510 38 :r 9)
                                          (keycap 397 576 "ENTER" 1.25)
                                          (list (ui-text 471 579 1.55 label +ui-white+)))))))
@@ -380,7 +380,7 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
     (when record
       (return-from hud-prompt
         (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25)
-                (list (ui-text 480 579 1.55 (format nil "Read: ~A" (getf (heritage-site (entity-prop record :heritage)) :title)) +ui-paper+))))))
+                (list (ui-text 480 579 1.55 (message-format "Read: ~A" (getf (heritage-site (entity-prop record :heritage)) :title)) +ui-paper+))))))
   (when (and (gear-near-node g) (not (nearby-npc g))) (return-from hud-prompt (hud-gear-harvest g)))
   (let ((npc (nearby-npc g)))
     (when npc
@@ -393,7 +393,7 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                   (list (ui-text (+ x 68) 579 1.8 title +ui-white+)))))))
   (let ((e (eco-near g)))
     (when e (append (folio-card 394 568 492 38 :r 9) (keycap 407 576 "ENTER" 1.25)
-                    (list (ui-text 480 579 1.65 (format nil "Observe wild ~A (~A)" (eco-name e)
+                    (list (ui-text 480 579 1.65 (message-format "Observe wild ~A (~A)" (eco-name e)
                                                        (string-downcase (symbol-name (entity-prop e :eco-state :wander)))) +ui-paper+))))))
 
 (defun hud-shrine-hint (g)
@@ -420,7 +420,7 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                 (unless (or done locked)
                   (let ((rungs (length (ladder-rungs shrine))) (asked (cho-asked g shrine)))
                     (list (ui-text 30 (+ 191 (* 15 (length lines))) 1.3
-                                   (format nil "Stuck? H asks Cho~:[~; (~D/~D)~]" (plusp asked) (min asked rungs) rungs) +ui-dim+)))))))))
+                                   (message-format "Stuck? H asks Cho~:[~; (~D/~D)~]" (plusp asked) (min asked rungs) rungs) +ui-dim+)))))))))
 
 (defun hud-notes (g)
   "Keep one compact event notification instead of stacking permanent debug text."
@@ -680,14 +680,14 @@ checker objects to underlined, and the cursor as a bar between two words."
                            (push (ui-rect x (+ y 15) w 2 (diag-color (diag-severity diag))) items)))))))
         (append (list (ui-text +code-x+ 449 1.6 (if (and (school-dsl-active-p g) (margin-apparatus-p g)) "THREAD SCRIPT" "THE CLAUSE") +ui-gold+)
                       (ui-text (+ +code-x+ 158) 451 1.2 (let ((words (count-if-not (lambda (tok) (member tok '(:open :close))) tokens)))
-                                                       (if (and (school-dsl-active-p g) (margin-apparatus-p g)) (format nil "~D tokens" words) (format nil (if (eq *ui-language* :pt-br) "~D palavra~:P, ~D círculo~:P" "~D word~:P, ~D ring~:P") words (count :open tokens)))) +ui-dim+))
+                                                       (if (and (school-dsl-active-p g) (margin-apparatus-p g)) (message-format "~D tokens" words) (format nil (if (eq *ui-language* :pt-br) "~D palavra~:P, ~D círculo~:P" "~D word~:P, ~D ring~:P") words (count :open tokens)))) +ui-dim+))
                 (nreverse items)
                 (when (null tokens)
                   (loop for line in (wrap-text (if (and (school-dsl-active-p g) (margin-apparatus-p g)) "Choose WARP to anchor a volume; write commands without parentheses. Enter inserts tokens." "An empty page. Write an instruction, select a subject and a property. Press [ to open a clause.") 41)
                         for row from 0 collect (ui-text +code-x+ (+ +code-y+ 4 (* row +code-row-height+)) 2 line +ui-dim+)))
                 (list (ui-rect (+ +code-x+ (* 12 cursor-column) -2) (+ +code-y+ (* (- cursor-line start) +code-row-height+) -1) 2 17
                                (v4 0.27 0.13 0.21 (if (< (mod (game-time g) 1.0) 0.65) 1.0 0.35))))
-                (when (> n +code-rows+) (list (ui-text (+ +code-x+ 465) 450 1 (format nil "line ~D of ~D" (1+ cursor-line) n) +ui-dim+))))))))
+                (when (> n +code-rows+) (list (ui-text (+ +code-x+ 465) 450 1 (message-format "line ~D of ~D" (1+ cursor-line) n) +ui-dim+))))))))
 
 (defun ghost-lines (ghost fuel)
   "What a trial cast came to, as lines of (text color)."
@@ -695,12 +695,12 @@ checker objects to underlined, and the cursor as a bar between two words."
     (case status
       (:nothing (list (list (getf ghost :message) +ui-dim+)))
       (:blot (list (list "It would blot:" +ui-bad+) (list (getf ghost :message) +ui-white+)
-                   (list (format nil "after ~D steps" (getf ghost :steps)) +ui-dim+)))
-      (:exhausted (list (list "It would run out of moonlight." +ui-bad+) (list (format nil "~D steps were not enough." fuel) +ui-dim+)))
-      (t (append (list (list (format nil "It comes to ~A" (let ((v (getf ghost :value))) (if v (value-text v) "nothing"))) +ui-green+)
-                       (list (format nil "~D of ~D steps of moonlight, ~D effect~:P, ~,1F ink"
+                   (list (locale-format "after ~D steps" (getf ghost :steps)) +ui-dim+)))
+      (:exhausted (list (list "It would run out of moonlight." +ui-bad+) (list (locale-format "~D steps were not enough." fuel) +ui-dim+)))
+      (t (append (list (list (locale-format "It comes to ~A" (localized (let ((v (getf ghost :value))) (if v (value-text v) "nothing")))) +ui-green+)
+                       (list (locale-format "~D of ~D steps of moonlight, ~D effect~:P, ~,1F ink"
                                      (getf ghost :steps) fuel (getf ghost :effects) (getf ghost :ink)) +ui-dim+))
-                 (loop for note in (getf ghost :notes) for i below 2 collect (list (format nil "said: ~A" (clip-text note 50)) +ui-white+)))))))
+                 (loop for note in (getf ghost :notes) for i below 2 collect (list (locale-format "said: ~A" (clip-text note 50)) +ui-white+)))))))
 
 (defun workbench-tip (g)
   (if (margin-apparatus-p g)
@@ -764,7 +764,7 @@ checker objects to underlined, and the cursor as a bar between two words."
                   (append (folio-card 413 130 454 42 :r 7 :fill +paper-cream+)
                           (list (centered (if (margin-apparatus-p g) "MARGIN LOOM" "GLYPHCRAFT") 134 1.85 +ui-white+)
                                 (centered (cond ((trial-p g) "Enemies remain active. ESC to cancel.") ((magic-threat-p g) "Danger continues. ESC to cancel.") (t "ESC returns to play.")) 153 1.35 +ui-dim+)))
-                  (list (centered (if (margin-apparatus-p g) "MARGIN LOOM" (if (creative-p g) "CREATIVE GLYPHCRAFT" (if (magic-balanced-p (game-world g)) (format nil "~A R~D: ~A" (localized "Glyphcraft") (magic-rank (game-world g)) (localized (magic-rank-name (game-world g)))) "Glyphcraft"))) 16 3.0 +ui-paper+) (centered (if (magic-threat-p g) "Danger continues while writing. ESC to evade." (if (margin-apparatus-p g) (let ((spec (loom-focus-spec g))) (if spec (format nil "WARP  ~Dx~D  /  ~D paces ahead" (* 2 (getf spec :size)) (getf spec :height) (getf spec :distance)) "ANCHOR  /  WEAVE  /  BIND")) "INSPECT a subject  /  REWRITE a field  /  TEST safely")) 47 1.6 +ui-dim+))))
+                  (list (centered (if (margin-apparatus-p g) "MARGIN LOOM" (if (creative-p g) "CREATIVE GLYPHCRAFT" (if (magic-balanced-p (game-world g)) (format nil "~A R~D: ~A" (localized "Glyphcraft") (magic-rank (game-world g)) (localized (magic-rank-name (game-world g)))) "Glyphcraft"))) 16 3.0 +ui-paper+) (centered (if (magic-threat-p g) "Danger continues while writing. ESC to evade." (if (margin-apparatus-p g) (let ((spec (loom-focus-spec g))) (if spec (message-format "WARP  ~Dx~D  /  ~D paces ahead" (* 2 (getf spec :size)) (getf spec :height) (getf spec :distance)) "ANCHOR  /  WEAVE  /  BIND")) "INSPECT a subject  /  REWRITE a field  /  TEST safely")) 47 1.6 +ui-dim+))))
             (folio-card 8 440 1264 277 :r 12)
             (list (ui-round 14 444 322 235 8 +ui-muted+)
                   (ui-round 342 444 552 235 8 +ui-muted+)
@@ -814,11 +814,11 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
               ((null next) "The spell is whole.")
               ((eq next :close) "NEXT  press ] to step out of the ring")
               ((null target) nil)
-              ((and (plusp (length query)) (not (prefix-p query name))) (format nil "NEXT  ~A  (BACKSPACE takes back what you typed)" name))
+              ((and (plusp (length query)) (not (prefix-p query name))) (message-format "NEXT  ~A  (BACKSPACE takes back what you typed)" name))
               ((let ((entry (editor-selected-entry editor (game-shown g)))) (and entry (eql (first entry) target)))
-               (format nil "NEXT  ~A  (press ENTER to write it)" name))
-              ((plusp (length query)) (format nil "NEXT  ~A  (keep typing, then ENTER)" name))
-              (t (format nil "NEXT  type  ~A  and press ENTER" name)))))))
+               (message-format "NEXT  ~A  (press ENTER to write it)" name))
+              ((plusp (length query)) (message-format "NEXT  ~A  (keep typing, then ENTER)" name))
+              (t (message-format "NEXT  type  ~A  and press ENTER" name)))))))
 
 (defun hud-coach (g)
   "The lesson panel where the objective usually is: lesson and step, what to do, the keys, and a spell to draw if it asks for one."
@@ -844,7 +844,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
                 (list (ui-rect x (+ y h -4) w 4 (v4 1.0 1.0 1.0 0.12)) (ui-rect x (+ y h -4) (* w (/ (float i) n)) 4 +ui-gold+))
                 (when (and (< age 1.8) (plusp (length (coach-cheer coach))))
                   (list (panel x (+ y h 6) w 28)
-                        (ui-text (+ x 14) (+ y h 13) 2 (format nil "DONE  ~A" (string-upcase (coach-cheer coach))) (v4 0.55 1.0 0.7 (- 1.0 (smoothstep 1.2 1.8 age))))))))))) 
+                        (ui-text (+ x 14) (+ y h 13) 2 (message-format "DONE  ~A" (string-upcase (coach-cheer coach))) (v4 0.55 1.0 0.7 (- 1.0 (smoothstep 1.2 1.8 age))))))))))) 
 
 (defun guide-advice (g recipe)
   "One line for Cho's guide: open the mandala, draw the next word, or cast the finished spell."
@@ -861,7 +861,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
       (let* ((play (getf state :play)) (recipe (getf play :spell)) (total (getf state :total)) (index (getf state :index))
              (x 376) (w 516) (y 14) (lines (wrap-text (getf play :note) 40)) (cy (+ y 34 (* 19 (length lines)) 6))
              (count (format nil "~D/~D" (1+ index) total))
-             (head (list (ui-text (+ x 14) (+ y 9) 2 (format nil "CHO'S GUIDE  ~A" (string-upcase (shrine-title (getf state :shrine)))) +ui-gold+)
+             (head (list (ui-text (+ x 14) (+ y 9) 2 (message-format "CHO'S GUIDE  ~A" (string-upcase (shrine-title (getf state :shrine)))) +ui-gold+)
                          (ui-text (- (+ x w 14) (ui-text-width count 2) 28) (+ y 9) 2 count +ui-dim+)))
              (body (text-block (+ x 14) (+ y 34) 2 lines +ui-white+))
              (spell (multiple-value-bind (items next-y extra) (recipe-items (game-registry g) recipe (game-editor g) (+ x 14) cy (+ x w -14))
@@ -913,16 +913,16 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
     (append (list (panel 10 560 1260 150))
             (token-line registry (cast-tokens cast) 24 568 2 1240 :focus-range focus-range)
             ;; the moonlight left in the spell
-            (list (ui-text 24 650 2 (format nil "~A  ~D steps used" (if (margin-apparatus-p g) "THREADS" "MOONLIGHT") (vm-steps vm)) +ui-dim+)
+            (list (ui-text 24 650 2 (message-format "~A  ~D steps used" (if (margin-apparatus-p g) "THREADS" "MOONLIGHT") (vm-steps vm)) +ui-dim+)
                   (ui-rect 24 672 400 10 (v4 1 1 1 0.15))
                   (ui-rect 24 672 (* 400 fuel) 10 (if (< fuel 0.25) (v4 1.0 0.4 0.4 1.0) +ui-gold+))
                   (ui-text 460 650 1.7
                            (if (magic-balanced-p (game-world g))
-                               (format nil "R~D ~A | ~D/~D paid glyphs | ~A"
+                               (message-format "R~D ~A | ~D/~D paid glyphs | ~A"
                                        (magic-rank (game-world g)) (magic-rank-name (game-world g))
                                        (world-flag (game-world g) :glyph-uses 0) (magic-budget (game-world g))
                                        (if (< (game-time g) (cast-release-at cast)) "CHANNELING" "WRITING"))
-                               (format nil "TIME: ~A" (ecase (game-pace g) (:normal "NORMAL") (:slow "MOON TIME (slow)") (:paused "PAUSED - N steps one beat")))) +ui-white+)
+                               (message-format "TIME: ~A" (ecase (game-pace g) (:normal "NORMAL") (:slow "MOON TIME (slow)") (:paused "PAUSED - N steps one beat")))) +ui-white+)
                   (ui-text 460 672 1.65 (cond ((trial-p g) "Arena clock and foes continue. ESC cancel; no rewind.") ((magic-threat-p g) "Danger continues. A hit interrupts you. ESC cancel.") (t "M pace   N step   ESC let go; puzzle rewind only.")) +ui-dim+))
             (when (main-blotted-p g)
               (let* ((blot (vm-blot vm)) (lines (wrap-text (blot-message blot) 60)))
@@ -930,7 +930,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
                               (ui-text 316 262 3 "INK BLOT" (v4 0.8 0.55 1.0 1.0)))
                         (text-block 316 292 2 lines +ui-white+)
                         (list (ui-text 316 (+ 298 (* 19 (length lines))) 2
-                                       (format nil "R retry   S skip~:[~; ~:*   U use ~A~]"
+                                       (message-format "R retry   S skip~:[~; ~:*   U use ~A~]"
                                                (and (member :substitute (blot-restarts blot)) (value-text (blot-substitute-value blot))))
                                        +ui-gold+))))))))
 
@@ -959,7 +959,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
                   (ui-rect 0 704 1280 16 (v4 .035 .055 .075 .90)))
             (moon-seal 48 31 19 +ui-gold+ +ui-paper+)
             (list (ui-text 80 16 3.1 (string-upcase (story-title story)) +ui-paper+)
-                  (ui-text 900 24 1.7 (format nil "CHAPTER ~A  /  ~D OF ~D" (case id (:demo-intro "I") (:demo-court "I") (:demo-boss "III") (:demo-boss-win "III") (t "EPILOGUE")) (1+ page) (length (story-pages story))) +ui-gold+))
+                  (ui-text 900 24 1.7 (message-format "CHAPTER ~A  /  ~D OF ~D" (case id (:demo-intro "I") (:demo-court "I") (:demo-boss "III") (:demo-boss-win "III") (t "EPILOGUE")) (1+ page) (length (story-pages story))) +ui-gold+))
             (folio-card 110 450 1060 229 :r 16 :fill +ui-paper+ :edge +ui-gold+)
             (list (rule 150 470 980 (v4 .45 .34 .24 .7)))
             (loop for line in lines for i from 0 collect (centered line (+ 489 (* i 27)) 2.25 +ui-paper-ink+))
@@ -979,7 +979,7 @@ Returns (values items next-y extra-p); EXTRA-P says the page holds something tha
                       (rule 260 237 760 (v4 0.42 0.37 0.23 0.7)))
                 (loop for line in lines for i from 0 collect (centered line (+ 270 (* i (if (> (length lines) 9) 24 30))) (if (> (length lines) 9) 2.25 2.5) +ui-paper-ink+))
                 (list (rule 260 552 760 (v4 0.42 0.37 0.23 0.7))
-                      (centered (format nil "PAGE ~D / ~D" (1+ page) (length (story-pages story))) 567 1.7 +ui-paper-ink+)
+                      (centered (message-format "PAGE ~D / ~D" (1+ page) (length (story-pages story))) 567 1.7 +ui-paper-ink+)
                       (centered "ENTER continue     ESC skip" 590 1.7 +ui-paper-ink+)))))))
 
 (defun social-color (score)
@@ -1089,9 +1089,9 @@ layout before the typewriter begins, so the panel never jumps while reading."
 
 (defun offer-row-text (g offer)
   (let* ((world (game-world g)) (bought (times-bought world offer)))
-    (cond ((>= bought (offer-limit offer)) (format nil "~A   sold out" (offer-label offer)))
+    (cond ((>= bought (offer-limit offer)) (message-format "~A   sold out" (offer-label offer)))
           ((offer-held offer)
-           (format nil "~A   ~D ~(~A~)   (bag ~D)" (offer-label offer) (effective-offer-price world offer (shop-village g)) (offer-currency offer)
+           (message-format "~A   ~D ~(~A~)   (bag ~D)" (offer-label offer) (effective-offer-price world offer (shop-village g)) (offer-currency offer)
                    (funcall (offer-held offer) (game-hero g))))
           (t (format nil "~A   ~D ~(~A~)" (offer-label offer) (effective-offer-price world offer (shop-village g)) (offer-currency offer))))))
 
@@ -1102,10 +1102,10 @@ layout before the typewriter begins, so the panel never jumps while reading."
     (append (list (ui-rect 0 0 1280 720 (v4 0.02 0.05 0.07 0.48)))
             (folio-card 160 86 960 550 :r 16)
             (moon-seal 205 129 24)
-            (list (ui-text 244 102 3.5 (if village (format nil "~A Market" (second (village-by-id village))) "Merchant's Teapot") +ui-paper+)
-                  (ui-text 244 137 1.65 (if village (format nil "~A  ~@D  /  ~D% discount" (reputation-name score) score (reputation-discount score))
+            (list (ui-text 244 102 3.5 (if village (message-format "~A Market" (second (village-by-id village))) "Merchant's Teapot") +ui-paper+)
+                  (ui-text 244 137 1.65 (if village (message-format "~A  ~@D  /  ~D% discount" (reputation-name score) score (reputation-discount score))
                                           "Supplies and blessings") +ui-dim+)
-                  (ui-text 845 120 2.0 (format nil "~D mon   ~D praise" (hero-mon h) (hero-praise h)) +ui-gold+)
+                  (ui-text 845 120 2.0 (message-format "~D mon   ~D praise" (hero-mon h) (hero-praise h)) +ui-gold+)
                   (rule 184 166 912) (ui-text 200 181 1.5 "STOCK" +ui-dim+) (ui-text 759 181 1.5 "ITEM DETAILS" +ui-dim+))
             (loop for o in offers for i from 0
                   for y = (+ 211 (* i 58))
@@ -1116,7 +1116,7 @@ layout before the typewriter begins, so the panel never jumps while reading."
                                  (list (ui-text 230 (+ y 8) 2 (offer-label o) +ui-white+)
                                        (ui-text 230 (+ y 28) 1.5 (if (>= (times-bought (game-world g) o) (offer-limit o)) "Sold out"
                                                                      (format nil "~D ~(~A~)~A" (effective-offer-price (game-world g) o village) (offer-currency o)
-                                                                             (if (offer-held o) (format nil "  |  Bag ~D" (funcall (offer-held o) h)) ""))) +ui-gold+))))
+                                                                             (if (offer-held o) (message-format "  |  Bag ~D" (funcall (offer-held o) h)) ""))) +ui-gold+))))
             (folio-card 750 211 344 283 :r 10 :fill +ui-muted+)
             (when offer
               (append (list (ui-text 766 230 2.5 (clip-text (offer-label offer) 20) +ui-paper+)
@@ -1128,7 +1128,7 @@ layout before the typewriter begins, so the panel never jumps while reading."
               (let* ((price (effective-offer-price (game-world g) offer village))
                      (enough (>= (purse h (offer-currency offer)) price)))
                 (append (action-button 750 509 344 40 "ENTER" (if enough "Buy selected" "Not enough funds") enough)
-                        (list (ui-text 766 555 1.45 (format nil "Price: ~D ~(~A~)" price (offer-currency offer)) +ui-dim+)))))
+                        (list (ui-text 766 555 1.45 (message-format "Price: ~D ~(~A~)" price (offer-currency offer)) +ui-dim+)))))
             (list (rule 184 580 912) (centered "Click item or use arrows    ENTER buy    ESC leave" 600 1.8 +ui-dim+)))))
 
 (defun resident-journal-rows (g)
@@ -1146,7 +1146,7 @@ layout before the typewriter begins, so the panel never jumps while reading."
                                        (cond ((eq (social-memory w :favor (getf p :id)) :accepted) "[!] ")
                                              ((>= (social-score w (getf p :id)) 25) "[*] ") (t ""))
                                        (resident-name p) (getf p :role))
-                        (format nil "~A. ~A / ~A. ~A. Workplace: ~A. ~A. ~A ~A"
+                        (message-format "~A. ~A / ~A. ~A. Workplace: ~A. ~A. ~A ~A"
                                 (second (village-by-id (getf p :village))) (getf p :temperament-label)
                                 (format nil "~A, ~A (~(~A~))" (format nil "~A~@[ ~A~]" (lineage-name (getf p :lineage)) (and (getf p :office) (string-capitalize (symbol-name (getf p :office))))) (string-capitalize (symbol-name (getf p :species))) (getf p :body-form))
                                 (resident-activity-label (entity-prop e :npc-activity (resident-activity p clock)))
@@ -1168,7 +1168,7 @@ layout before the typewriter begins, so the panel never jumps while reading."
 
 (defun journal-list-rows (g tab)
   (ecase tab
-    (0 (mapcar (lambda (entry) (list (format nil "~:[ ~;x~] ~A~:[~; (optional)~]" (cdr entry) (localized (quest-title (car entry))) (quest-side (car entry)))
+    (0 (mapcar (lambda (entry) (list (message-format "~:[ ~;x~] ~A~:[~; (optional)~]" (cdr entry) (localized (quest-title (car entry))) (quest-side (car entry)))
                                      (localized (quest-text (car entry))) (cdr entry)))
                (quest-list g)))
     (1 (let ((found (world-found (game-world g))))
@@ -1178,7 +1178,7 @@ layout before the typewriter begins, so the panel never jumps while reading."
          (mapcar (lambda (def)
                    (let ((n (defeated-count world (foe-kind def))))
                      (list (format nil "~A~:[~; (x~D)~]" (foe-title def) (plusp n) n)
-                           (format nil "~A  HP ~D, hits for ~D.  ~:[Not defeated yet.~;Defeated ~:*~D time~:P.~]" (foe-lore def) (foe-hp def) (foe-damage def) (and (plusp n) n))
+                           (message-format "~A  HP ~D, hits for ~D.  ~:[Not defeated yet.~;Defeated ~:*~D time~:P.~]" (foe-lore def) (foe-hp def) (foe-damage def) (and (plusp n) n))
                            t)))
                  (remove-if #'foe-hidden (pmap-values (registry-foes (game-registry g)))))))))
 
@@ -1194,7 +1194,7 @@ layout before the typewriter begins, so the panel never jumps while reading."
                                                           (list "Rice / Ink pots" (format nil "~D / ~D" (hero-rice (game-hero g)) (hero-pots (game-hero g)))))) for i from 0 below 18
                   append (list (ui-text 143 (+ 173 (* i 22)) 1.55 (clip-text label 32) +ui-dim+)
                                (ui-text (- 575 (ui-text-width value 1.55)) (+ 173 (* i 22)) 1.55 value +ui-white+)))
-            (list (ui-text 626 138 2 (format nil "DEEDS  ~D / ~D" earned (length deeds)) +ui-gold+))
+            (list (ui-text 626 138 2 (message-format "DEEDS  ~D / ~D" earned (length deeds)) +ui-gold+))
             (loop for a in (subseq deeds start (min (length deeds) (+ start 11))) for i from start for k from 0
                   for got = (deed-earned-p world a) for y = (+ 175 (* k 30))
                   append (list (if (= i sel) (ui-round 624 y 518 27 6 +ui-accent+) (rule 636 (+ y 27) 493 (v4 0.36 0.26 0.24 0.2)))
@@ -1240,7 +1240,7 @@ layout before the typewriter begins, so the panel never jumps while reading."
 trade access, pricing and response to magic. Scores are not pooled."
   (let ((w (game-world g)))
     (append (list (ui-text 176 120 2 "RELATIONS OF THE FRONTIER" +ui-gold+)
-                  (ui-text 176 146 2 (format nil "HUMAN ~@D      ANIMAL ~@D" (culture-reputation w :human) (culture-reputation w :animal)) +ui-white+)
+                  (ui-text 176 146 2 (message-format "HUMAN ~@D      ANIMAL ~@D" (culture-reputation w :human) (culture-reputation w :animal)) +ui-white+)
                   (ui-text 176 174 1.55 "Covenant editing is lawful; witnessed Margin weaving is forbidden." +ui-dim+))
             (loop for v in +frontier-villages+ for i from 0
                   for id = (first v) for score = (village-reputation w id)
@@ -1248,12 +1248,12 @@ trade access, pricing and response to magic. Scores are not pooled."
                   append (list (ui-rect 174 y 902 54 +ui-muted+)
                                (ui-text 188 (+ y 4) 1.8 (format nil "~A / ~A" (second v) (village-tradition-name id)) +ui-white+)
                                (ui-text 718 (+ y 4) 1.8 (format nil "~A ~@D" (reputation-name score) score) col)
-                               (ui-text 925 (+ y 6) 1.30 (format nil "Accord ~@D" (social-accord w id)) +ui-gold+)
+                               (ui-text 925 (+ y 6) 1.30 (message-format "Accord ~@D" (social-accord w id)) +ui-gold+)
                                (ui-rect 188 (+ y 23) 350 8 (v4 0.07 0.07 0.10 1.0))
                                (ui-rect (+ 188 175) (+ y 23) 2 8 +ui-white+)
                                (ui-rect (if (minusp score) (+ 188 175 (* 1.75 score)) (+ 188 175))
                                         (+ y 23) (max 1.0 (* 1.75 (abs score))) 8 col)
-                               (ui-text 556 (+ y 22) 1.35 (if (or (civic-closed-p w id) (not (village-trade-allowed-p w id))) "TRADE CLOSED" (format nil "TRADE OPEN  |  ~D% OFF" (reputation-discount score))) col)
+                               (ui-text 556 (+ y 22) 1.35 (if (or (civic-closed-p w id) (not (village-trade-allowed-p w id))) "TRADE CLOSED" (message-format "TRADE OPEN  |  ~D% OFF" (reputation-discount score))) col)
                                (ui-text 188 (+ y 37) 1.3
                                  (format nil "~A  ~D/100 | ~A: ~D" (localized "Forbidden-magic suspicion") (weaving-suspicion w id) (localized "Incidents") (school-witnessed-count w id)) +ui-dim+)))
             (list (ui-text 176 566 1.45 "Known 10 | Trusted 25 (20% off) | Honored 50 (35% off)" +ui-gold+)
@@ -1265,7 +1265,7 @@ trade access, pricing and response to magic. Scores are not pooled."
       (append (folio-card 914 98 346 72 :r 10)
               (list (ui-text 930 105 1.65 (format nil "~A / ~A" (second v) (village-tradition-name (first v))) +ui-white+)
                     (ui-text 930 127 1.5 (format nil "~A ~@D | ~A ~D" (reputation-name score) score (localized "Suspicion") (weaving-suspicion (game-world g) (first v))) (rep-color score))
-                    (ui-text 930 148 1.1 (format nil "~A | F8 ledger" (civic-label (game-world g) (first v))) +ui-dim+))))))
+                    (ui-text 930 148 1.1 (message-format "~A | F8 ledger" (civic-label (game-world g) (first v))) +ui-dim+))))))
 
 (defun hud-journal (g)
   (let* ((tab (game-tab g)) (rows (journal-rows g tab)) (n (length rows))
@@ -1427,10 +1427,10 @@ pause panel, 39 on the title's)."
       (:practice (and (menu-pause-p g) (wrap-text "Your adventure waits exactly as it is." width)))
       (:chapter-complete (list "The four bells answer. Your journey continues; the valley is yours to explore."))
       (:demo-complete
-       (when (pilgrimage-p (game-world g)) (return-from menu-intro-lines (wrap-text (format nil "THE COLORS OF THE COVENANT: ~D/~D restored. All four villages remember. Thank you for playing!" (pilgrimage-index (game-world g)) (length +pilgrimage-stages+)) width)))
-       (append (wrap-text (format nil "THE LANTERN ACCORD: ~D/7 completed." (demo-quest-progress (game-world g) (game-solved g))) width)
+       (when (pilgrimage-p (game-world g)) (return-from menu-intro-lines (wrap-text (message-format "THE COLORS OF THE COVENANT: ~D/~D restored. All four villages remember. Thank you for playing!" (pilgrimage-index (game-world g)) (length +pilgrimage-stages+)) width)))
+       (append (wrap-text (message-format "THE LANTERN ACCORD: ~D/7 completed." (demo-quest-progress (game-world g) (game-solved g))) width)
                (wrap-text "Two peoples, one light. Thank you for playing!" width)
-               (wrap-text (format nil "Spells cast: ~D  |  Ink foes: ~D." (world-flag (game-world g) :casts 0) (world-kills (game-world g))) width)))
+               (wrap-text (message-format "Spells cast: ~D  |  Ink foes: ~D." (world-flag (game-world g) :casts 0) (world-kills (game-world g))) width)))
       (:trials (wrap-text "Choose a challenge. Records are saved for each difficulty." width))
       (:trial-loadout (wrap-text (format nil "~A. ~A" (localized (trial-name (getf (game-scene g) :trial-kind :gauntlet))) (localized "All glyphs unlocked; five prepared spells.")) width))
       (:trial-results (mapcan (lambda (line) (wrap-text line width)) (trial-summary-lines g)))
@@ -1491,28 +1491,28 @@ not load across the bottom."
             (let ((hint (menu-row-hint (nth sel rows)))) (when (plusp (length hint)) (text-block 50 (+ 120 (rows-height rows 34) 14) 2 (wrap-text hint 40) +ui-dim+)))
             (list (ui-text 50 686 1 "UP / DOWN choose   LEFT / RIGHT change   ENTER do   ESC back" +ui-dim+))
             (when (plusp (workshop-reloads w))
-              (list (ui-text 600 686 1 (format nil "mods read ~D time~:P" (workshop-reloads w)) +ui-dim+)))
+              (list (ui-text 600 686 1 (message-format "mods read ~D time~:P" (workshop-reloads w)) +ui-dim+)))
             (unless (eq (workshop-overlay w) :none)
               (let* ((topology (getf report :topology))
                      (top-mode (eq (workshop-overlay w) :topology))
                      (surfaces (and (not top-mode) (getf stats :surfaces) (wrap-text (format nil "~{~(~A~)~^, ~}" (getf stats :surfaces)) 28))))
                 (append (list (ui-rect 880 24 376 (+ 152 (if top-mode 108 (if surfaces (+ 8 (* 19 (length surfaces))) 0))) (v4 0.02 0.01 0.06 0.6))
                               (ui-text 896 36 2.4 (clip-text label 23) +ui-gold+)
-                              (ui-text 896 74 2 (format nil "~D part~:P   ~D mesh~:[es~;~]" (getf stats :parts) (getf stats :meshes) (= 1 (getf stats :meshes))) +ui-white+)
-                              (ui-text 896 98 2 (format nil "~:D triangles" (getf stats :triangles)) +ui-white+)
-                              (ui-text 896 122 2 (format nil "~:D vertices" (getf stats :vertices)) +ui-white+)
+                              (ui-text 896 74 2 (message-format "~D part~:P   ~D mesh~:[es~;~]" (getf stats :parts) (getf stats :meshes) (= 1 (getf stats :meshes))) +ui-white+)
+                              (ui-text 896 98 2 (message-format "~:D triangles" (getf stats :triangles)) +ui-white+)
+                              (ui-text 896 122 2 (message-format "~:D vertices" (getf stats :vertices)) +ui-white+)
                               (ui-text 896 146 2 (format nil "~,2F x ~,2F x ~,2F" (first size) (second size) (third size)) +ui-white+))
                         (cond
                           (topology
                            (list (ui-text 896 173 1.7 (if (getf topology :watertight) "WATERTIGHT" "OPEN / NONMANIFOLD")
                                           (if (getf topology :watertight) +ui-green+ +ui-warn+))
-                                 (ui-text 896 195 1.65 (format nil "Boundary edges: ~D" (getf topology :boundary-edges)) +ui-white+)
-                                 (ui-text 896 216 1.65 (format nil "Nonmanifold: ~D" (getf topology :nonmanifold-edges)) +ui-white+)
-                                 (ui-text 896 237 1.65 (format nil "Components: ~D  Euler: ~D" (getf topology :components) (getf topology :euler)) +ui-dim+)))
+                                 (ui-text 896 195 1.65 (message-format "Boundary edges: ~D" (getf topology :boundary-edges)) +ui-white+)
+                                 (ui-text 896 216 1.65 (message-format "Nonmanifold: ~D" (getf topology :nonmanifold-edges)) +ui-white+)
+                                 (ui-text 896 237 1.65 (message-format "Components: ~D  Euler: ~D" (getf topology :components) (getf topology :euler)) +ui-dim+)))
                           (top-mode (list (ui-text 896 176 1.65 "Select a mesh for topology" +ui-dim+)))
                           (surfaces (text-block 896 176 2 surfaces +ui-dim+))))))
             (when (getf report :problem)
-              (text-block 600 400 2 (wrap-text (format nil "This model would not draw on a plain stage: ~A" (getf report :problem)) 50) +ui-warn+))
+              (text-block 600 400 2 (wrap-text (message-format "This model would not draw on a plain stage: ~A" (getf report :problem)) 50) +ui-warn+))
             (when problems
               (append (list (ui-rect 580 560 680 (+ 28 (* 19 (min 5 (length problems)))) (v4 0.25 0.02 0.04 0.7))
                             (ui-text 596 566 2 "MODS THAT WOULD NOT LOAD" +ui-bad+))
@@ -1547,7 +1547,7 @@ The rows take the widest spacing at which they all fit, and only scroll when eve
 (defun menu-footer (g)
   "The line of keys under a menu. The base screen of the title has nothing to go back to; the pause menu goes back into the game."
   (let* ((base (getf (game-scene g) :base)) (top (eq (menu-screen g) (if (eq base :title) :title :pause))))
-    (format nil "CLICK / ENTER select~@[   ESC ~A~]" (cond ((and top (eq base :title)) nil) (top "resume") (t "back")))))
+    (message-format "CLICK / ENTER select~@[   ESC ~A~]" (cond ((and top (eq base :title)) nil) (top "resume") (t "back")))))
 
 (defun menu-scrollbar (layout total window)
   "A thin track and thumb beside a list of TOTAL rows that scrolls: the thumb is as long as the part shown and sits where the WINDOW (the first
@@ -1565,13 +1565,12 @@ row shown) is. NIL when every row fits."
                 (ui-rect 484 0 3 720 +ui-gold+)
                 (painted-banner 18 31 446 144 (v4 .40 .19 .19 1))
                 (ui-text 48 57 2 "THE HALL OF TRAVELERS" +ui-paper+)
-                (ui-text 48 99 4 "CHOOSE YOUR HERO" +ui-gold+)
-                (ui-text 48 185 2 "Two paths through the same world." +ui-paper+))
+                (ui-text 48 99 4 "POKO'S JOURNEY" +ui-gold+)
+                (ui-text 48 185 2 "Poko is the hero of the campaign." +ui-paper+))
           (menu-row-items rows sel 48 260 400 :spacing 61)
           (text-block 48 500 2 (wrap-text (menu-row-hint (nth sel rows)) 33) +ui-paper+)
           (list (ui-text 48 674 1.8 "ENTER select  /  ESC back" +ui-dim+)
-                (ui-text 740 602 3 "TANUKI" +ui-paper+)
-                (ui-text 1015 602 3 "SERPENT" +ui-paper+))))
+                (ui-text 855 602 3 "POKO" +ui-paper+))))
 (defun hud-menu (g)
   (let* ((screen (menu-screen g)) (title-p (and (not (eq screen :settings)) (eq (getf (game-scene g) :base) :title))) (rows (menu-rows g))
          (sel (next-enabled rows (min (game-menu g) (max 0 (1- (length rows)))) 1)))
@@ -1619,26 +1618,26 @@ row shown) is. NIL when every row fits."
   (let* ((d (game-duel g)) (age (duel-age g)) (tint (hue-rgb (rival-hue (duel-rival-def g)) :a)))
     (flet ((word (text scale color y) (list (centered text y scale color))))
       (ecase (duel-phase d)
-        (:intro (cond ((< age 0.9) (append (word (format nil "ROUND ~D" (duel-round d)) 8 +ui-gold+ 250)
+        (:intro (cond ((< age 0.9) (append (word (message-format "ROUND ~D" (duel-round d)) 8 +ui-gold+ 250)
                                            (word (format nil "~D - ~D" (duel-wins d) (duel-losses d)) 3 +ui-white+ 330)))
                       ((< age 1.4) (word "3" 14 +ui-white+ 230)) ((< age 1.9) (word "2" 14 +ui-white+ 230))
                       (t (word "1" 14 +ui-gold+ 230))))
         (:fight (when (< age 0.8) (word "FIGHT!" 12 (v4 1.0 0.9 0.5 (- 1.0 (smoothstep 0.4 0.8 age))) 240)))
         (:ko (append (word "K.O." 16 (if (eq (duel-winner d) :you) +ui-gold+ tint) 210)
-                     (word (if (eq (duel-winner d) :you) "YOU TAKE THE ROUND" (format nil "ROUND TO ~A" (string-upcase (rival-name (duel-rival-def g))))) 3 +ui-white+ 340)))
+                     (word (if (eq (duel-winner d) :you) "YOU TAKE THE ROUND" (message-format "ROUND TO ~A" (string-upcase (rival-name (duel-rival-def g))))) 3 +ui-white+ 340)))
         (:over nil)))))
 
 (defun hud-trial-banner (g)
   (let* ((r (game-trial g)) (age (trial-age g)) (phase (arena-run-phase r)))
     (cond ((eq phase :ready)
            (append (folio-card 364 266 552 152 :r 15)
-                   (list (centered (format nil "WAVE ~D" (arena-run-wave r)) 284 4 +ui-paper+)
+                   (list (centered (message-format "WAVE ~D" (arena-run-wave r)) 284 4 +ui-paper+)
                          (centered (format nil "~D" (max 1 (ceiling (- +trial-ready+ age)))) 331 6 +ui-gold+))))
           ((eq phase :intermission)
            (append (folio-card 345 274 590 118 :r 12)
                    (list (centered "WAVE CLEARED" 286 4 +ui-gold+)
                          (centered (if (and (eq (arena-run-kind r) :waves) (zerop (mod (arena-run-cleared r) 3))) "+3 hearts / +5 ink / supplies" "+3 hearts / +5 ink") 330 2.0 +ui-paper+)
-                         (centered (format nil "Next wave in ~D" (max 1 (ceiling (- +trial-rest+ age)))) 355 1.8 +ui-dim+))))
+                         (centered (message-format "Next wave in ~D" (max 1 (ceiling (- +trial-rest+ age)))) 355 1.8 +ui-dim+))))
           ((and (eq phase :fight) (< age .65))
            (list (centered "FIGHT!" 265 7 (v4 1 .85 .40 (- 1.0 (smoothstep .35 .65 age))))))
           (t nil))))
@@ -1649,7 +1648,7 @@ row shown) is. NIL when every row fits."
         (append (folio-card 1036 282 228 52 :r 8)
                 (list (ui-text 1047 290 1.35 "G tide / R wind / T seek" +ui-paper+)
                       (ui-text 1047 310 1.35 (if (or (plusp tide) (plusp wind))
-                                               (format nil "Tide ~Ds    Wind ~Ds" (ceiling tide) (ceiling wind))
+                                               (message-format "Tide ~Ds    Wind ~Ds" (ceiling tide) (ceiling wind))
                                                "T reveals hidden treasures.") +ui-gold+)))))))
 
 (defun ruin-hud (g)
@@ -1675,7 +1674,7 @@ row shown) is. NIL when every row fits."
                      when (> until (world-clock w))
                      collect (format nil "~A ~D% / ~Ds" law value (ceiling (- until (world-clock w))))))
          (p (physics-momentum-of w nil)))
-    (when p (setf rows (append rows (list (format nil "MOMENTUM ~,1F" (sqrt (+ (expt (first p) 2) (expt (second p) 2))))))))
+    (when p (setf rows (append rows (list (message-format "MOMENTUM ~,1F" (sqrt (+ (expt (first p) 2) (expt (second p) 2))))))))
     (when (and rows (not (side-trip-p g)))
       (append (folio-card 1018 345 246 (+ 29 (* 19 (length rows))) :r 7)
               (list (ui-text 1029 351 1.45 "KINETIC CODEX" +ui-gold+))
@@ -1690,11 +1689,11 @@ row shown) is. NIL when every row fits."
       (let* ((a (air-state r w p)) (base (air-baseline r w p)))
         (append (folio-card 16 245 285 85 :r 7 :fill +ui-muted+)
                 (list (ui-text 27 251 1.45 "LOCAL ATMOSPHERE" +ui-gold+)
-                      (ui-text 27 271 1.35 (format nil "P ~DhPa  Humidity ~D%" (getf a :pressure) (getf a :humidity)) +ui-white+)
-                      (ui-text 27 288 1.35 (format nil "Temp ~DC  Shear ~D" (getf a :temperature) (getf a :wind-shear)) +ui-white+)
+                      (ui-text 27 271 1.35 (message-format "P ~DhPa  Humidity ~D%" (getf a :pressure) (getf a :humidity)) +ui-white+)
+                      (ui-text 27 288 1.35 (message-format "Temp ~DC  Shear ~D" (getf a :temperature) (getf a :wind-shear)) +ui-white+)
                       (ui-text 27 306 1.35 (if v
-                                              (format nil "~A vortex ~Ds" (string-capitalize (symbol-name (or (vortex-dose v (world-clock w)) (getf v :kind)))) (ceiling (- (getf v :until) (world-clock w))))
-                                              (format nil "Instability ~D%" (round (* 100 (air-energy base a))))) +ui-gold+)))))))
+                                              (message-format "~A vortex ~Ds" (string-capitalize (symbol-name (or (vortex-dose v (world-clock w)) (getf v :kind)))) (ceiling (- (getf v :until) (world-clock w))))
+                                              (message-format "Instability ~D%" (round (* 100 (air-energy base a))))) +ui-gold+)))))))
 
 (defun hud-core (g)
   "The HUD shown while playing: status, objective, hints, notes, health bars and the mini-map.
@@ -1726,11 +1725,11 @@ In the training grove the coach's panel stands where the objective does."
   (let ((photo (game-photo g)))
     (unless (photo-clean-p photo (game-time g))
       (list (panel 16 596 1248 108)
-            (ui-text 28 604 2 (format nil "PHOTO MODE     Filter: ~A     Sky: ~A     Pose: ~(~A~)     Lens: ~D deg"
+            (ui-text 28 604 2 (message-format "PHOTO MODE     Filter: ~A     Sky: ~A     Pose: ~(~A~)     Lens: ~D deg"
                                       (photo-filter-name photo) (photo-sky-name photo) (photo-pose photo) (round (rad->deg (photo-fov photo)))) +ui-gold+)
             (ui-text 28 634 2 "ARROWS orbit   W S zoom   R F aim up/down   Z X lens   SHIFT fine" +ui-dim+)
             (ui-text 28 658 2 "TAB filter   T sky   V pose   H hide this panel   ENTER or SPACE take the picture" +ui-dim+)
-            (ui-text 28 682 2 (format nil "ESC or P put the camera away~:[~;     Photographs taken: ~:*~D~]" (plusp (photo-count photo))) +ui-dim+)))))
+            (ui-text 28 682 2 (message-format "ESC or P put the camera away~:[~;     Photographs taken: ~:*~D~]" (plusp (photo-count photo))) +ui-dim+)))))
 
 (defun photo-clean-ui-p (g)
   "True while a photograph is being framed with the interface out of the way."
@@ -1782,16 +1781,16 @@ In the training grove the coach's panel stands where the objective does."
         (list (ui-text 28 (+ top 9) 1.65 "CREATURE MIND" +ui-gold+))
         (text-block 28 (+ top 32) 1.25
           (if foe
-              (list (format nil "~A | ~A" (string-capitalize (symbol-name (entity-kind e)))
+              (list (message-format "~A | ~A" (string-capitalize (symbol-name (entity-kind e)))
                             (string-downcase (symbol-name (or (entity-prop e :tactic) (foe-phase e)))))
-                    (format nil "Experiences ~D | Last ~A" (entity-prop e :ai-experiences 0)
+                    (message-format "Experiences ~D | Last ~A" (entity-prop e :ai-experiences 0)
                             (string-downcase (symbol-name (entity-prop e :ai-last-result :none))))
-                    (format nil "Observed rolls ~,1F | slashes ~,1F"
+                    (message-format "Observed rolls ~,1F | slashes ~,1F"
                             (ai-habit e :roll (world-clock w)) (ai-habit e :slash (world-clock w))))
-              (list (format nil "Wild ~A | ~A" (eco-name e) (string-downcase (symbol-name (entity-prop e :eco-state :wander))))
-                    (format nil "Memories ~D | social ~A" (length (mind-memories e (world-clock w)))
+              (list (message-format "Wild ~A | ~A" (eco-name e) (string-downcase (symbol-name (entity-prop e :eco-state :wander))))
+                    (message-format "Memories ~D | social ~A" (length (mind-memories e (world-clock w)))
                             (string-downcase (symbol-name (or (entity-prop e :mind-social) :none))))
-                    (format nil "Hunger ~D | Fear ~D" (round (eco-hunger e)) (round (entity-prop e :mind-player-fear 0f0)))))
+                    (message-format "Hunger ~D | Fear ~D" (round (eco-hunger e)) (round (entity-prop e :mind-player-fear 0f0)))))
           +ui-white+ :line-height 20)))))
 (defun creative-hud (g &key (debug-top 106) (show-debug t))
   (let* ((w (game-world g)) (h (world-hero w)) (p (player-pos (game-player g)))
@@ -1809,12 +1808,12 @@ In the training grove the coach's panel stands where the objective does."
                 (text-block 28 (+ debug-top 37) 1.35
                    (list (format nil "X ~,1F Y ~,1F Z ~,1F" (v3-x p) (v3-y p) (v3-z p))
                          (format nil "~A | ~,1Fs" (if region (region-title region) "Wilds") (world-clock w))
-                         (format nil "Ink ~A | HP ~D" (if (creative-infinite-ink-p w) "INF" (floor (hero-ink h))) (hero-hp h))
-                         (format nil "Flight ~A | AI ~A" (if (creative-flying-p g) "ON" "OFF") (if (world-flag w :creative-ai-paused) "FROZEN" "LIVE"))
-                         (format nil "Entities ~D | Bodies ~D" (length (world-entity-list w)) (length (bodies-of w)))
-                         (format nil "P ~DhPa | RH ~D%" (getf a :pressure) (getf a :humidity))
-                         (format nil "Temp ~DC | Shear ~D" (getf a :temperature) (getf a :wind-shear))
-                         (format nil "Vortex ~A | Patches ~D" (if v (or (vortex-dose v (world-clock w)) (getf v :kind)) "none") (length (ground-doses w))))
+                         (message-format "Ink ~A | HP ~D" (if (creative-infinite-ink-p w) "INF" (floor (hero-ink h))) (hero-hp h))
+                         (message-format "Flight ~A | AI ~A" (if (creative-flying-p g) "ON" "OFF") (if (world-flag w :creative-ai-paused) "FROZEN" "LIVE"))
+                         (message-format "Entities ~D | Bodies ~D" (length (world-entity-list w)) (length (bodies-of w)))
+                         (message-format "P ~DhPa | RH ~D%" (getf a :pressure) (getf a :humidity))
+                         (message-format "Temp ~DC | Shear ~D" (getf a :temperature) (getf a :wind-shear))
+                         (message-format "Vortex ~A | Patches ~D" (if v (or (vortex-dose v (world-clock w)) (getf v :kind)) "none") (length (ground-doses w))))
                    +ui-white+ :line-height 21)
                 (creature-debug-hud g (+ debug-top 231)))))))
 

@@ -21,7 +21,7 @@
          (slot (getf item :slot)))
     (cond ((not (gear-owned-p w id)) (gear-message g "Craft this item first in the Crafting tab."))
           ((eq id (gear-equipped-id w slot)) (gear-message g "Already equipped."))
-          (t (gear-message g (format nil "Equipped ~A." (gear-name id)) (gear-equip w id))))))
+          (t (gear-message g (message-format "Equipped ~A." (gear-name id)) (gear-equip w id))))))
 (defun gear-consume-action (g type)
   (let* ((next (case type (:rice (eat-rice g)) (:ink (drink-ink g)))) (changed (not (eq (game-world next) (game-world g)))))
     (gear-message next (game-toast next) (when changed (game-world next)))))
@@ -31,11 +31,11 @@
   (or (second (assoc (getf item :style) +gear-builds+)) "Neutral"))
 (defun gear-stock-detail (w recipe)
   (let* ((id (first recipe)) (kind (second recipe)) (parent (gear-upgrade-parent id)))
-    (format nil "Rank ~D, ~D mon. ~{~A~^; ~}. ~A~A"
+    (message-format "Rank ~D, ~D mon. ~{~A~^; ~}. ~A~A"
             (third recipe) (fourth recipe)
             (loop for (mat qty) in (cddddr recipe)
-                  collect (format nil "~A ~D/~D" (gear-name mat) (material-count w mat) qty))
-            (if parent (format nil "Upgrade: ~A. Former gear kept. " (gear-name parent)) "")
+                  collect (message-format "~A ~D/~D" (gear-name mat) (material-count w mat) qty))
+            (if parent (message-format "Upgrade: ~A. Former gear kept. " (gear-name parent)) "")
             (or (gear-recipe-block w recipe)
                 (case kind (:equipment (getf (gear-item id) :doc))
                       (:component "Makes one crafted ingredient, consumed by recipes.")
@@ -62,7 +62,7 @@
              collect (let ((id id))
                        (make-menu-row :label (getf item :name)
                          :value (cond ((eq id (gear-equipped-id w slot)) "Equipped") ((gear-owned-p w id) "Owned") (t "Craft"))
-                         :hint (format nil "~A. ~A, tier ~D. ~A~@[ Upgrade from ~A.~]" (gear-slot-name slot) (gear-style-name item) (getf item :tier 1) (getf item :doc) (when (gear-upgrade-parent id) (gear-name (gear-upgrade-parent id))))
+                         :hint (message-format "~A. ~A, tier ~D. ~A~@[ Upgrade from ~A.~]" (gear-slot-name slot) (gear-style-name item) (getf item :tier 1) (getf item :doc) (when (gear-upgrade-parent id) (gear-name (gear-upgrade-parent id))))
                          :action (lambda (g) (gear-equip-action g id))))))
       (:gear-craft
        (loop for r in +gear-recipes+ for id = (first r)
@@ -70,7 +70,7 @@
                        (make-menu-row :label (gear-recipe-name id)
                          :value (cond ((and (eq (second r) :equipment) (gear-owned-p w id)) "Owned")
                                       ((gear-blueprint-block w id) "Discovery locked")
-                                      ((< (gear-rank w) (third r)) (format nil "Rank ~D" (third r)))
+                                      ((< (gear-rank w) (third r)) (message-format "Rank ~D" (third r)))
                                       ((gear-recipe-block w r) "Missing") ((eq (second r) :component) (format nil "x~D" (material-count w id))) (t "Ready"))
                          :hint (gear-stock-detail w r) :action (lambda (g) (gear-craft-action g id))))))
       (:gear-materials
@@ -109,8 +109,8 @@
     (append (list (ui-rect 0 0 1280 720 (v4 .02 .02 .05 .60)))
             (folio-card 94 48 1092 626 :r 16)
             (list (ui-text 122 65 2.9 "SCRIBE'S SATCHEL" +ui-gold+)
-                  (ui-text 650 66 1.6 (format nil "Rank ~D  ~A" (gear-rank w) (gear-rank-name w)) +ui-paper+)
-                  (ui-text 1006 69 1.55 (format nil "~D mon" (hero-mon h)) +ui-gold+)
+                  (ui-text 650 66 1.6 (message-format "Rank ~D  ~A" (gear-rank w) (gear-rank-name w)) +ui-paper+)
+                  (ui-text 1006 69 1.55 (message-format "~D mon" (hero-mon h)) +ui-gold+)
                   (ui-rect 650 91 260 6 +ui-edge+) (ui-rect 650 91 (* 260 rank-progress) 6 +ui-gold+)
                   (ui-text 916 87 1.2 (if next (format nil "~D/~D XP" (gear-xp w) (first next)) "Max rank") +ui-dim+))
             (loop for (screen label) in +gear-tabs+ for i from 0 for x = (+ 127 (* i 254))
@@ -133,13 +133,13 @@
                             (ui-text 699 230 1.35 "FIELD NOTES" +ui-gold+))
                       (text-block 699 255 1.65 (wrap-text (menu-row-hint row) 42) +ui-white+ :line-height 21)))
             (list (rule 697 408 444)
-                  (ui-text 699 420 1.35 (format nil "BUILD: ~A" (gear-build-name w)) +ui-gold+))
+                  (ui-text 699 420 1.35 (message-format "BUILD: ~A" (gear-build-name w)) +ui-gold+))
             (loop for slot in +gear-slots+ for y from 443 by 20
                   append (list (ui-text 699 y 1.25 (gear-slot-name slot) +ui-dim+)
                                (ui-text 805 y 1.45 (gear-name (gear-equipped-id w slot)) +ui-paper+)))
-            (list (ui-text 699 507 1.24 (format nil "Spell +~D / Claw +~D / Guard +~D / Reach +~,1F"
+            (list (ui-text 699 507 1.24 (message-format "Spell +~D / Claw +~D / Guard +~D / Reach +~,1F"
                                        (gear-bonus w :spell) (gear-bonus w :claw) (gear-bonus w :guard) (gear-bonus w :reach)) +ui-gold+)
-                  (ui-text 699 525 1.19 (format nil "Ink +~,2F/s / Wind-up -~,2Fs / Recovery -~,2Fs"
+                  (ui-text 699 525 1.19 (message-format "Ink +~,2F/s / Wind-up -~,2Fs / Recovery -~,2Fs"
                                         (if (magic-balanced-p w) (min .18f0 (gear-bonus w :regen)) (gear-bonus w :regen)) (gear-bonus w :windup) (gear-bonus w :recovery)) +ui-gold+))
             (action-button 700 549 425 38 "ENTER" (gear-ui-action-name g) t)
             (list (ui-text 122 607 1.55 (clip-text (getf (game-scene g) :gear-message "Choose a tab, then select an item.") 97) +ui-paper+)
@@ -151,4 +151,4 @@
     (when n
       (append (folio-card 420 568 440 38 :r 8)
               (keycap 432 576 "Y" 1.25)
-              (list (ui-text 500 579 1.7 (format nil "Gather ~A" (gear-name (second n))) +ui-white+))))))
+              (list (ui-text 500 579 1.7 (message-format "Gather ~A" (gear-name (second n))) +ui-white+))))))

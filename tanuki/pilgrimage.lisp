@@ -82,16 +82,13 @@
                    :rice (max (if (>= (magic-rank w) 3) 3 2) (hero-rice h)) :pots (max supplies (hero-pots h)))))))
 
 (defun pilgrimage-start (g &optional (difficulty :normal))
-  (let* ((g (game-reset g :difficulty difficulty :intro nil))
+  (let* ((g (game-reset (game-with g :selected-race :tanuki) :difficulty difficulty :intro nil))
          (r (pilgrimage-registry (game-registry g) (game-selected-race g)))
          ;; Only this campaign's fights spawn. No unrelated arena can capture
          ;; a first-time player crossing the rest of the world.
          (w (reduce (lambda (w e) (world-remove w (entity-id e))) (world-of-kind (game-world g) :arena)
                     :initial-value (game-world g)))
          (w (world-set-flag (world-set-flag w :pilgrimage-demo t) :pilgrimage-index 0)))
-    (when (serpent-p w)
-      (setf w (world-set-flag (world-set-flag (world-set-flag w :race-origin :reed-exile)
-                     '(:reputation :lotus-landing) 12) '(:reputation :sunreed) -16)))
     (setf w (magic-start (if *chapter-release* (main-discipline-select (world-set-flag w :chapter 1) :covenant) w)))
     (open-story (body-install-world (game-with g :registry r :world (pilgrimage-supplies w))) :pilgrim-intro)))
 

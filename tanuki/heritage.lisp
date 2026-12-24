@@ -216,7 +216,7 @@
     (append (mapcar (lambda (text) (list title text)) (getf s :before))
             (when restored (mapcar (lambda (text) (list "Cho" text)) (getf s :after)))
             (when (getf s :good)
-              (list (list "Cho" (format nil "The market ledger lists ~D ~A. ~A"
+              (list (list "Cho" (message-format "The market ledger lists ~D ~A. ~A"
                                    (heritage-stock w s) (string-downcase (market-label (getf s :good)))
                                    (if (heritage-attended-p w s) "The craftsperson is at the bench now." "The craftsperson is away on their ordinary routine.")))))
             (when (heritage-paired-p w (getf s :village))

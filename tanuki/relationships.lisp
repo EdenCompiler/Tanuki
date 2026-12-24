@@ -306,12 +306,12 @@ handles the public reputation penalty independently."
           (t (end-talk g)))))
 
 (defun social-journal-text (w nid)
-  (format nil "~A (~@D). ~A~A Close to: ~{~A~^, ~}."
-    (social-rank (social-score w nid)) (social-score w nid)
-    (case (social-memory w :favor nid) (:accepted (format nil "Favor: ~A. " (social-resource-label (social-favor-kind nid))))
-      (:complete "Favor fulfilled. ") (t ""))
-    (case (social-memory w :stance nid) (:bridge "Supports reconciliation.") (:side "Remembers your faction choice.")
-      (:dismiss "Remembers your dismissal.") (t ""))
+  (locale-format "~A (~@D). ~A~A Close to: ~{~A~^, ~}."
+    (localized (social-rank (social-score w nid))) (social-score w nid)
+    (localized (case (social-memory w :favor nid) (:accepted (locale-format "Favor: ~A. " (social-resource-label (social-favor-kind nid))))
+      (:complete "Favor fulfilled. ") (t "")))
+    (localized (case (social-memory w :stance nid) (:bridge "Supports reconciliation.") (:side "Remembers your faction choice.")
+      (:dismiss "Remembers your dismissal.") (t "")))
     (mapcar (lambda (id) (resident-name (resident-of id))) (social-connections nid))))
 
 (defun social-view-clearance (packed focus eye)

@@ -38,6 +38,11 @@
    (:file "analysis")     ; the spell checker and the code pane's layout
    (:file "state")        ; the records of the game: a cast, the settings, the tutorial's coach, the game
    (:file "localization") ; EN/PT-BR catalog, pure view text
+   (:file "localization-r57-campaign")
+   (:file "localization-r57-progression")
+   (:file "localization-r57-world")
+   (:file "localization-r57-legacy")
+   (:file "localization-r57-ui")
    (:file "dialogue")     ; frame-independent NPC typewriter and stable word wrapping
    (:file "photo")        ; photo mode: the camera, the filters, the shutter (all pure)
    (:file "combat")       ; foes, ink, claws, ink rings: brains as pure functions returning effects

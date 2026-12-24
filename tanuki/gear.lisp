@@ -148,21 +148,21 @@
 (defun gear-recipe (id) (assoc id +gear-recipes+))
 (defun gear-recipe-name (id) (case id (:rice-ball "Rice ball") (:ink-pot "Ink pot") (otherwise (gear-name id))))
 (defun gear-price-text (recipe) (format nil "~D mon; ~{~A~^, ~}" (fourth recipe)
-       (mapcar (lambda (pair) (format nil "~Dx ~A" (second pair) (gear-name (first pair)))) (cddddr recipe))))
+       (mapcar (lambda (pair) (message-format "~Dx ~A" (second pair) (gear-name (first pair)))) (cddddr recipe))))
 (defparameter +gear-discovery-blueprints+
   '((:refuge-loom-charm :restorer 2) (:witness-brush :chronicler 2)
     (:archive-clasp :delver 2) (:echo-duelist-wrap :guardian 2)))
 (defun gear-blueprint-block (world id)
   (let ((row (assoc id +gear-discovery-blueprints+)))
     (when (and row (< (journey-calling-rank world (second row)) (third row)))
-      (format nil "Discover ~A tier ~D." (second (journey-calling-data (second row))) (third row)))))
+      (message-format "Discover ~A tier ~D." (second (journey-calling-data (second row))) (third row)))))
 (defun gear-recipe-block (world recipe)
   (destructuring-bind (id kind rank mon &rest mats) recipe
     (cond ((and (eq kind :equipment) (gear-owned-p world id)) "Already crafted.")
           ((gear-blueprint-block world id))
-          ((< (gear-rank world) rank) (format nil "Requires rank ~D." rank))
+          ((< (gear-rank world) rank) (message-format "Requires rank ~D." rank))
           ((and (gear-upgrade-parent id) (not (gear-owned-p world (gear-upgrade-parent id))))
-           (format nil "Own ~A first." (gear-name (gear-upgrade-parent id))))
+           (message-format "Own ~A first." (gear-name (gear-upgrade-parent id))))
           ((and (eq kind :component) (>= (material-count world id) 99)) "Component stack is full.")
           ((< (hero-mon (world-hero world)) mon) "Not enough mon.")
           ((some (lambda (m) (< (material-count world (first m)) (second m))) mats) "Missing ingredients.")
@@ -183,7 +183,7 @@
                       (:supply (world-hero-update w (lambda (h) (ecase id
                                             (:rice-ball (hero-with h :rice (1+ (hero-rice h))))
                                             (:ink-pot (hero-with h :pots (1+ (hero-pots h))))))))))
-            (values w (format nil "Crafted ~A. ~A" (gear-recipe-name id)
+            (values w (message-format "Crafted ~A. ~A" (gear-recipe-name id)
                        (case kind (:equipment "Equip it from Loadout.") (:component "Added to Materials.") (:supply "Added to supplies."))) t))))))
 
 ;; Each slain creature drops its own crafting ingredient, avoiding endless
@@ -204,7 +204,7 @@
 (defun handle-material-loot (world fx)
   (destructuring-bind (tag id amount) fx
     (declare (ignore tag))
-    (world-note (material-add world id amount) (format nil "+~D ~A" amount (gear-name id)))))
+    (world-note (material-add world id amount) (message-format "+~D ~A" amount (gear-name id)))))
 
 ;; Renewable hand-placed forage nodes. Ordinary world data flags hold their
 ;; cooldowns. No scenery/entity duplication or save migration required.
@@ -259,7 +259,7 @@
           (let* ((amount (seasonal-yield w material))
                  (w (gear-gain-xp (material-add (world-set-flag w (list :harvest-at id) (+ (world-clock w) (seasonal-regrowth w))) material amount) 1))
                  (w (world-flourish w :burst x z :lift .55 :size .85 :hue :gold :life .6)))
-            (game-request (game-say (game-with g :world w :snapshot nil) (format nil "Gathered ~D ~A." amount (gear-name material)) 3.0) '(:save :auto)))))))
+            (game-request (game-say (game-with g :world w :snapshot nil) (message-format "Gathered ~D ~A." amount (gear-name material)) 3.0) '(:save :auto)))))))
 (defun gear-reward-cache (w) (material-add (material-add w :ink-shard 2) :folded-paper 2))
 (defun gear-reward-relic (w) (gear-gain-xp (material-add w :ruin-stone 3) 4))
 (defun gear-reward-travel (w) (gear-gain-xp (material-add (material-add w :glass-shard 1) :ink-shard 2) 2))

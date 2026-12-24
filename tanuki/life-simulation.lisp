@@ -138,9 +138,9 @@
         (setf w (life-households w id))
         (setf w (world-set-flag w (list :life-history id) (life-civic-history w id)))
         (when (plusp births)
-          (setf w (life-note w (format nil "~A welcomed ~D newborn~:P." (second v) births))))
+          (setf w (life-note w (message-format "~A welcomed ~D newborn~:P." (second v) births))))
         (when (plusp settlers)
-          (setf w (life-note w (format nil "~D settler~:P arrived in ~A." settlers (second v)))))))
+          (setf w (life-note w (message-format "~D settler~:P arrived in ~A." settlers (second v)))))))
     w))
 
 (defun life-needs-tick (w)
