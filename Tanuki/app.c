@@ -604,6 +604,7 @@ static int mod_shop_count(const App *a) {
     return count;
 }
 static void mod_shop_open(App *a) {
+    a->source_shop_active=false;
     a->mod_shop_page = 0;
     screen(a, MOD_SHOP);
 }
@@ -1331,7 +1332,8 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             }
             int folk = named_folk_near(g);
             if (folk >= 0) {
-                if(folk==0)landmarks_bunbuku_interact(g);
+                a->source_talk=(SourceFolkTalk){0};
+                source_folk_begin(g,folk,&a->source_talk);
                 a->folk_dialogue = folk;
                 a->folk_line = 0;
                 a->dialogue_reveal = 0;
@@ -1561,6 +1563,14 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         return;
     }
     if (a->screen == MOD_SHOP) {
+        if(a->source_shop_active){
+            if(i->pressed[KEY_ESC]||click_at(a,i,930,587,165,40)){a->source_shop_active=false;screen(a,PLAY);return;}
+            if(i->pressed[KEY_UP])a->selection=(a->selection+SOURCE_SHOP_COUNT-1)%SOURCE_SHOP_COUNT;
+            if(i->pressed[KEY_DOWN])a->selection=(a->selection+1)%SOURCE_SHOP_COUNT;
+            row_clicked(a,i,&a->selection,SOURCE_SHOP_COUNT,184,211,542,58);
+            if(accept||click_at(a,i,750,509,344,40))source_shop_buy(g,a->selection);
+            return;
+        }
         if (i->pressed[KEY_ESC] || click_at(a, i, 930, 587, 165, 40)) {
             screen(a, PLAY);
             return;
@@ -1597,18 +1607,20 @@ static void app_update_inner(App *a, const Input *i, float dt) {
     }
     if (a->screen == FOLK_DIALOGUE) {
         const NamedFolk *folk = &named_folk[a->folk_dialogue];
-        const char *line = folk->lines[a->folk_line];
-        dialogue_progress(a, line, dt);
+        bool source=a->source_talk.count>0;
+        const char *line=source?a->source_talk.lines[a->folk_line].text:folk->lines[a->folk_line];
+        dialogue_progress(a,line,dt);
         if (i->pressed[KEY_ESC]) {
-            screen(a, PLAY);
-            return;
+            bool shop=source&&source_folk_finish(g,&a->source_talk);
+            a->source_shop_active=shop;screen(a,shop?MOD_SHOP:PLAY);return;
         }
         if (accept || i->click) {
             if (a->dialogue_reveal < dialogue_length(a, line))
                 a->dialogue_reveal = (float)dialogue_length(a, line);
-            else if (a->folk_line == 3 || !folk->lines[a->folk_line + 1])
-                screen(a, PLAY);
-            else {
+            else if (source?a->folk_line+1>=a->source_talk.count:(a->folk_line==3||!folk->lines[a->folk_line+1])){
+                bool shop=source&&source_folk_finish(g,&a->source_talk);
+                a->source_shop_active=shop;screen(a,shop?MOD_SHOP:PLAY);
+            }else {
                 a->folk_line++;
                 a->dialogue_reveal = 0;
                 a->dialogue_pause = 0;
@@ -2542,7 +2554,7 @@ void app_update(App *a, const Input *input, float dt) {
         Hero *h=&a->game.hero;
         bool airborne=!h->body.grounded;
         bool gliding=airborne&&input->down[KEY_SPACE]&&h->body.velocity.y<=1.f&&
-            a->game.time<h->windstep_until&&(a->game.mode==STORY||a->game.mode==SANDBOX);
+            (a->game.time<h->windstep_until||(a->game.source_folk_flags&SOURCE_LEAF))&&(a->game.mode==STORY||a->game.mode==SANDBOX);
         a->hero_air=clampf(a->hero_air+(airborne?1:-1)*dt*11,0,1);
         a->hero_glide=clampf(a->hero_glide+(gliding?1:-1)*dt*8,0,1);
         if(!was_grounded&&!airborne&&before_vy<-.3f) a->hero_landing=1;
@@ -7068,6 +7080,25 @@ void app_render(App *a, int width, int height) {
         rect(a, 184, 166, 912, 1, brush_ink);
         txt(a, 200, 181, 17, "STOCK", brush_ink);
         txt(a, 759, 181, 17, "ITEM DETAILS", brush_ink);
+        if(a->source_shop_active){
+            snprintf(buf,sizeof buf,"%d mon / %u praise",h->coins,g->deeds.praise);txt(a,790,145,18,buf,brush_ink);
+            for(int k=0;k<SOURCE_SHOP_COUNT;k++){
+                const SourceShopOffer *o=source_shop_offer(k);
+                const char *block=source_shop_blocker(g,k);
+                snprintf(buf,sizeof buf,"%d %s  |  %s",source_shop_price(g,k),o->praise?"praise":"mon",block?"Locked":"Available");
+                menu_row(a,184,211+k*58,542,58,o->name,buf,k==a->selection);
+            }
+            const SourceShopOffer *o=source_shop_offer(a->selection);
+            folio(a,750,211,344,283,cream,10);
+            if(o){script_text(a,766,230,26,o->name,brush_ink);book_rule(a,766,264,312);
+                wrap(a,766,280,21,29,o->description,brush_ink,6);
+                const char *block=source_shop_blocker(g,a->selection);
+                snprintf(buf,sizeof buf,"Purchased: %u / %u",g->source_shop_bought[a->selection],o->limit);
+                txt(a,766,420,19,buf,brush_ink);wrap(a,766,450,16,33,block?block:"Ready to purchase",brush_ink,2);
+                button(a,750,509,344,40,"ENTER / Buy selected",block==NULL);}
+            wrap(a,184,555,17,48,g->notice,brush_ink,1);
+            button(a,930,587,165,40,"ESC Leave",false);
+        }else{
         int count = mod_shop_count(a);
         for (int k = 0; k < count; k++) {
             const ModOffer *o =
@@ -7091,6 +7122,7 @@ void app_render(App *a, int width, int height) {
         button(a, 184, 584, 140, 42, "Previous", false);
         button(a, 335, 584, 140, 42, "Next", false);
         button(a, 930, 587, 165, 40, "ESC Leave", false);
+        }
     } else if (a->screen == PILGRIMAGE_DIALOGUE || a->screen == MOD_DIALOGUE ||
                a->screen == FOLK_DIALOGUE) {
         const PilgrimageStage *stage = pilgrimage_current(&g->pilgrimage);
@@ -7098,7 +7130,7 @@ void app_render(App *a, int width, int height) {
             story_page(a,stage);
         } else {
         folio(a,110,458,1060,227,RGB(.96f,.84f,.72f),15);
-        const char *speaker = a->screen == FOLK_DIALOGUE  ? named_folk[a->folk_dialogue].name
+        const char *speaker = a->screen == FOLK_DIALOGUE  ? (a->source_talk.count?a->source_talk.lines[a->folk_line].speaker:named_folk[a->folk_dialogue].name)
                               : a->screen == MOD_DIALOGUE ? a->mod_dialogue->name
                               : stage && stage->speaker && stage->speaker[0] ? stage->speaker
                                                                              : "The Moon";
@@ -7111,7 +7143,7 @@ void app_render(App *a, int width, int height) {
         }
         book_rule(a,132,516,1016);
         const char *line = a->screen == FOLK_DIALOGUE
-                               ? named_folk[a->folk_dialogue].lines[a->folk_line]
+                               ? (a->source_talk.count?a->source_talk.lines[a->folk_line].text:named_folk[a->folk_dialogue].lines[a->folk_line])
                            : a->screen == MOD_DIALOGUE ? a->mod_dialogue->text
                                                        : pilgrimage_dialogue(&g->pilgrimage);
         dialogue_wrap(a,143,536,20,84,line,brush_ink,4);

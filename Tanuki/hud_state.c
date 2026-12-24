@@ -1,6 +1,7 @@
 #include "hud_state.h"
 #include "story.h"
 #include "magic.h"
+#include "landmarks.h"
 #include <stdio.h>
 #include <string.h>
 bool hud_living_world(const Game *g,bool classic){
@@ -15,7 +16,7 @@ bool hud_has_goal(const Game *g,Vec3 *goal){
 void hud_health(const Game *g,int *current,int *maximum){
     /* Source heroes display 8 life units, one extra for each glyph rank.
        The native combat body stays normalized to 100 in exploration. */
-    int cap=8+(int)clampf(g->hero.rank-1,0,4);
+    int cap=source_hero_hearts(g);
     if(current)*current=(int)ceilf(cap*clampf(g->hero.hp/100.f,0,1)-.00001f);
     if(maximum)*maximum=cap;
 }

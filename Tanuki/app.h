@@ -1,6 +1,7 @@
 #ifndef TANUKI_APP_H
 #define TANUKI_APP_H
 #include "world.h"
+#include "landmarks.h"
 #include "camera.h"
 #include "photo.h"
 #include "workshop.h"
@@ -143,6 +144,7 @@ typedef struct {
     const ModDialogue *mod_dialogue;
     int mod_shop_page;
     int folk_dialogue, folk_line;
+    SourceFolkTalk source_talk;bool source_shop_active;
     bool ledger_research;
     int ledger_town;
     EditorHistory spell_history;

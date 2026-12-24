@@ -1645,7 +1645,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     if (p == PROP_HEALTH && c) {
         /* Direct vigor revision is paid sure-hit magic, not a blocked strike. */
         bool shield=c->shield;c->shield=false;
-        game_damage(g, c, old - new);
+        game_damage(g, c, old - new+source_might_bonus(g));
         if(c->alive)c->shield=shield;
         return true;
     }
@@ -1675,7 +1675,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         for (int k = 0; k < g->creature_count; k++) {
             Creature *q = &g->creatures[k];
             if (q->alive && q->hostile && xzdist(q->body.pos, h->body.pos) < 3)
-                game_damage(g, q, 4);
+                game_damage(g, q, 4+source_might_bonus(g));
         }
         return true;
     }
@@ -1720,7 +1720,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         case PROP_FLARE: elemental_flare(g,c);return true;
         case PROP_PIERCING: {
             bool shield=c->shield;c->shield=false;
-            game_damage(g,c,g->mode==STORY?4.f*glyph_rank(g)->damage_cap:3.f*rank);
+            game_damage(g,c,g->mode==STORY?4.f*glyph_rank(g)->damage_cap+source_might_bonus(g):3.f*rank);
             if(c->alive)c->shield=shield;
             game_burst(g,c->body.pos,RGB(.95f,.85f,.55f),14);
             return true;

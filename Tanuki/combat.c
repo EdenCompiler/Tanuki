@@ -7,6 +7,7 @@
 #include "bestiary.h"
 #include "encounters.h"
 #include "deeds.h"
+#include "landmarks.h"
 #include "../Leaf/fxgeo.h"
 #include "../Leaf/shapes.h"
 #include "../Leaf/geometry.h"
@@ -65,7 +66,11 @@ float combat_hit_flash(const Game *g,const Creature *foe){
 bool combat_receive(Game *g,Creature *attacker,Vec3 source,float power){
     if(!combat_vulnerable(g)||magic_protect_at(g,attacker,source,attacker?1.7f:.95f))return false;
     Hero *h=&g->hero;CombatRuntime *c=&g->combat;
-    h->hp=fmaxf(0,h->hp-fmaxf(1,power-gear_stats(h).guard));
+    float hurt=fmaxf(1,power-gear_stats(h).guard);
+    /* Purchased hearts increase actual survival, not just the displayed cap. */
+    if(g->terrain&&g->terrain->reference_grid&&g->source_shop_bought[0])
+        hurt*=((8.f+clampf(h->rank-1,0,4))/source_hero_hearts(g));
+    h->hp=fmaxf(0,h->hp-hurt);
     c->slashing=false;c->rolling=false;c->buffered=false;h->attack_cd=0;
     g->deeds.drum_end=0;g->deeds.drum_strike=0;
     c->hurt_until=g->time+.38f;c->invulnerable_until=g->time+1.1f;c->shake=.80f;
@@ -162,7 +167,7 @@ static void strike(Game *g){
     float reach=h->species==SERPENT?(spin?4:2.85f):(spin?3.7f:3);
     /* Scaled to this port's 100HP progression; same source reach, cone,
        timing, finisher bonus, propulsion and shield behavior. */
-    float power=4+h->rank*1.2f+gear_stats(h).claw+(spin?2:0);
+    float power=4+h->rank*1.2f+gear_stats(h).claw+source_might_bonus(g)+(spin?2:0);
     bool hit=false;unsigned n=(unsigned)g->creature_count;
     c->strikes++;deeds_note(g,DEED_EVENT_CLAW,0);
     for(unsigned i=0;i<n;i++){

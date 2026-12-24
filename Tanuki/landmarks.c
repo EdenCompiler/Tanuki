@@ -10,6 +10,9 @@ typedef struct {uint8_t ring,wave;Species species;float x,z;} SourceRingSpawn;
 typedef struct {uint16_t requires,fuel;float reach;} SourceShrineMeta;
 #include "r39_shrines.h"
 #include "hud_state.h"
+typedef struct {uint8_t npc,variant,shop,count;SourceTalkLine lines[8];} FolkVariant;
+#include "r39_merchants.h"
+
 #include "../Leaf/fxgeo.h"
 #include "../Leaf/surface.h"
 #include <stdio.h>
@@ -205,6 +208,94 @@ bool landmarks_waystone_travel(Game *g,int index){
     g->hero_drive=(BodyDrive){0};
     char message[96];snprintf(message,sizeof message,"You glide to %s.",stops[index].name);game_notice_for(g,message,3);
     return true;
+}
+static void append_folk(SourceFolkTalk *t,int npc,int variant){
+    for(size_t j=0;j<sizeof folk_variants/sizeof *folk_variants;j++){
+        const FolkVariant *v=folk_variants+j;
+        if(v->npc!=npc||v->variant!=variant)continue;
+        for(int i=0;i<v->count&&t->count<SOURCE_FOLK_LINES;i++)t->lines[t->count++]=v->lines[i];
+        t->shop|=v->shop!=0;break;
+    }
+}
+bool source_folk_begin(const Game *g,int npc,SourceFolkTalk *t){
+    if(!g->terrain->reference_grid||g->mode!=STORY||npc<0||npc>5||!t)return false;
+    *t=(SourceFolkTalk){.npc=npc};int variant=0;
+    if(npc==0){
+        t->first=!(g->source_story_flags&1);
+        if(!t->first)variant=g->deeds.won?6:g->source_story_flags&2?5:g->shrine_solved&4?4:g->shrine_solved&2?3:g->shrine_solved&1?2:1;
+        append_folk(t,0,variant);
+        t->gift=(g->shrine_solved&4)&&!(g->source_folk_flags&SOURCE_LEAF);
+        t->call=g->deeds.won&&!(g->source_folk_flags&SOURCE_MARGINS);
+        if(t->gift)append_folk(t,0,7);
+        if(t->call)append_folk(t,0,8);
+        if(g->ring_cleared&(1u<<15)){
+            t->lines[t->count++]=(SourceTalkLine){"Bunbuku","The star is closed and the note is written. I think I shall keep it on the shelf, next to the teapot-shaped hole in my day."};
+        }else if(g->source_folk_flags&SOURCE_MARGINS){
+            int n=0;for(int j=4;j<8;j++)n+=(g->shrine_solved>>j)&1;
+            snprintf(t->dynamic,sizeof t->dynamic,"%d of the Margins' four courts are restored. %s",n,n==4?"The Great Asterisk is all that is left.":"The Barrens wait for the rest.");
+            t->lines[t->count++]=(SourceTalkLine){"Bunbuku",t->dynamic};
+        }
+    }else if(npc==1){
+        int count=0,awake=0;for(int j=0;j<g->object_count;j++)if(g->objects[j].kind==OBJECT_WITHERED){
+            count++;awake+=g->objects[j].growth>=1.f;
+        }
+        variant=!count?2:awake==count?1:0;append_folk(t,npc,variant);
+        if(!variant){snprintf(t->dynamic,sizeof t->dynamic,"%d of %d trees are awake. You are holding %u praise.",awake,count,g->deeds.praise);
+            t->lines[t->count++]=(SourceTalkLine){"Ume",t->dynamic};}
+    }else{
+        unsigned bit=1u<<(npc-2);t->first=!(g->source_folk_flags&bit);
+        variant=t->first?0:(g->shrine_solved&(1u<<(npc+2)))?2:1;
+        append_folk(t,npc,variant);
+    }
+    return t->count>0;
+}
+bool source_folk_finish(Game *g,const SourceFolkTalk *t){
+    if(!t||!t->count||!g->terrain->reference_grid||g->mode!=STORY)return false;
+    if(t->npc==0){
+        if(t->first)g->source_story_flags|=1;
+        if(t->gift&&!(g->source_folk_flags&SOURCE_LEAF)){
+            g->source_folk_flags|=SOURCE_LEAF;game_notice(g,"The leaf is yours: jump, then hold SPACE in the air to glide.");
+        }
+        if(t->call&&!(g->source_folk_flags&SOURCE_MARGINS)){
+            g->source_folk_flags|=SOURCE_MARGINS;game_history(g,"The Margins Call");game_notice(g,"The Margins are open.");
+        }
+    }else if(t->npc>=2&&t->npc<=5&&t->first){
+        unsigned bit=1u<<(t->npc-2);if(!(g->source_folk_flags&bit)){g->source_folk_flags|=bit;g->deeds.praise++;}
+    }
+    return t->shop;
+}
+const SourceShopOffer *source_shop_offer(int i){return i>=0&&i<SOURCE_SHOP_COUNT?source_shop_offers+i:NULL;}
+int source_shop_price(const Game *g,int i){
+    const SourceShopOffer *o=source_shop_offer(i);if(!o)return 0;
+    unsigned b=g->source_shop_bought[i];return o->prices[b>2?2:b];
+}
+const char *source_shop_blocker(const Game *g,int i){
+    const SourceShopOffer *o=source_shop_offer(i);if(!o)return "Unknown offer.";
+    if(i==1&&g->hero.rank<5)return "Deep Inkwell requires Glyphcraft rank 5.";
+    if(i==2&&g->hero.rank<3)return "Sharpened Claws requires Glyphcraft rank 3.";
+    if(g->source_shop_bought[i]>=o->limit)return "Sold out.";
+    if((i==3&&g->hero.rice>=9)||(i==4&&g->hero.pots>=9))return "Your bag is full.";
+    if((o->praise?(int)g->deeds.praise:g->hero.coins)<source_shop_price(g,i))return o->praise?"Not enough praise.":"Not enough mon.";
+    return NULL;
+}
+int source_hero_hearts(const Game *g){return 8+(int)clampf(g->hero.rank-1,0,4)+(g->terrain&&g->terrain->reference_grid?2*g->source_shop_bought[0]:0);}
+float source_might_bonus(const Game *g){return g->terrain&&g->terrain->reference_grid?4.f*g->source_shop_bought[2]:0;}
+bool source_shop_buy(Game *g,int i){
+    if(!g->terrain||!g->terrain->reference_grid||g->mode!=STORY)return false;
+    const SourceShopOffer *o=source_shop_offer(i);const char *block=source_shop_blocker(g,i);
+    if(block){game_notice_for(g,block,3);return false;}
+    int price=source_shop_price(g,i),hearts=source_hero_hearts(g);
+    if(o->praise)g->deeds.praise-=price;else g->hero.coins-=price;
+    g->source_shop_bought[i]++;
+    switch(i){
+    case 0:g->hero.hp=fminf(100,(g->hero.hp*hearts/100.f+2.f)*100.f/(hearts+2));deeds_note(g,DEED_EVENT_HEARTS,source_hero_hearts(g));break;
+    case 1:g->hero.max_ink+=2;g->hero.ink=g->hero.max_ink;break;
+    case 2:break;
+    case 3:g->hero.rice++;break;
+    case 4:g->hero.pots++;break;
+    }
+    deeds_note(g,DEED_EVENT_PURCHASE,0);
+    char msg[96];snprintf(msg,sizeof msg,"Bought %s.",o->name);game_notice_for(g,msg,3);return true;
 }
 static bool source_shrine_goal(const Game *g,int idx){
     /* Lamp=1, sprout=2, stone=4, wisp=8. Each original all-have
