@@ -189,6 +189,7 @@ static bool home_valid(const Game *g,int town,int index){
 }
 void city_households(Game *g){
     if(g->mode!=STORY&&g->mode!=SANDBOX)return;
+    if(g->terrain->reference_grid){life_reference_households(g);return;}
     uint8_t occupancy[MAX_BUILDINGS]={0};
     for(int i=0;i<g->creature_count;i++){
         const Creature *c=&g->creatures[i];Household *h=&g->households[i];int b=h->home-1;

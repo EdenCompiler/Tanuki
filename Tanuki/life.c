@@ -4,6 +4,7 @@
 #include "community.h"
 #include "economy.h"
 #include "roads.h"
+#include "village_plan.h"
 #include "room_doors.h"
 #include <stdio.h>
 #include <string.h>
@@ -44,8 +45,94 @@ static void cold_apply(const ColdCitizen *p,Creature *c){
     c->favor_baseline=p->favor_baseline;c->social_stance=p->social_stance;c->yaw=p->yaw;c->body.pos=p->pos;
     if(p->hp>0)c->hp=fminf(c->max_hp,p->hp);
 }
+/* Merge the census in original entity order, independent of slot reuse or
+   whether a citizen is currently represented by a rendered actor. */
+typedef struct {uint32_t order,seed;ResidentLife *life;uint16_t *home;Creature *active;ColdCitizen *cold;} CensusPerson;
+static unsigned reference_census(Game *g,int town,CensusPerson *out,uint32_t exclude){
+    unsigned n=0;
+    for(int i=0;i<g->creature_count;i++){
+        Creature *c=&g->creatures[i];ResidentLife *l=&g->life[i];
+        if(!life_record(g,c)||c->town!=town||c->seed==exclude)continue;
+        out[n++]=(CensusPerson){resident_reference_id(c,l),c->seed,l,&g->households[i].home,c,NULL};
+    }
+    for(int i=0;i<g->cold_count;i++){
+        ColdCitizen *p=&g->cold_people[i];if(!cold_resident(p,town)||p->life.seed==exclude)continue;
+        Creature c={0};cold_apply(p,&c);
+        out[n++]=(CensusPerson){resident_reference_id(&c,&p->life),p->life.seed,&p->life,&p->home,NULL,p};
+    }
+    for(unsigned i=1;i<n;i++){CensusPerson p=out[i];unsigned j=i;
+        while(j&&out[j-1].order>p.order){out[j]=out[j-1];j--;}out[j]=p;}
+    return n;
+}
+static bool ref_home(const Game *g,int town,unsigned slot){
+    return slot>0&&slot<=g->building_count&&g->buildings[slot-1].town==town&&
+           g->buildings[slot-1].role==HOME&&room_door_valid(&g->buildings[slot-1]);
+}
+typedef struct {uint16_t id;float x,z;} SourceHomeDoor;
+#include "r39_home_doors.h"
+static Vec3 reference_birth_door(const Game *g,unsigned slot){
+    uint32_t id=civic_source_building_id(g,(int)slot-1);
+    for(unsigned i=0;i<sizeof source_home_doors/sizeof *source_home_doors;i++)
+        if(source_home_doors[i].id==id)return V3(source_home_doors[i].x,0,source_home_doors[i].z);
+    const Building *b=&g->buildings[slot-1];
+    return room_world(b,V3(0,0,room_front(room_plan(b),false)+1.3f));
+}
+static void reference_family(Game *g,Creature *c,ResidentLife *l,uint32_t serial,bool child,uint16_t *home){
+    uint32_t date=day(g);l->stage=child?LIFE_CHILD:LIFE_ADULT;
+    l->born_day=child?date:UINT32_MAX;l->retire_day=date+70+serial%24;
+    l->savings=0;*home=0;
+    if(child){
+        CensusPerson all[MAX_CREATURES+COLD_CITIZEN_LIMIT];
+        unsigned n=reference_census(g,c->town,all,c->seed),count=0;
+        for(unsigned i=0;i<n;i++)if(all[i].life->stage!=LIFE_CHILD)all[count++]=all[i];
+        if(count){
+            unsigned parent=serial%count;l->parent[0]=all[parent].seed;
+            uint16_t h=*all[parent].home;
+            for(unsigned i=0;i<count;i++)if(i!=parent&&*all[i].home==h){l->parent[1]=all[i].seed;break;}
+            if(ref_home(g,c->town,h)){
+                *home=h;c->body.pos=reference_birth_door(g,h);
+            }
+        }
+        c->body.radius*=.68f;c->body.mass*=.65f;g->life_census[c->town].births++;
+    }else g->life_census[c->town].settlers++;
+    c->body.pos.y=terrain_height(g->terrain,c->body.pos.x,c->body.pos.z);
+}
+void life_reference_households(Game *g){
+    uint8_t load[MAX_BUILDINGS]={0};
+    for(int town=0;town<TOWN_COUNT;town++){
+        CensusPerson people[MAX_CREATURES+COLD_CITIZEN_LIMIT];unsigned n=reference_census(g,town,people,0);
+        unsigned slots[MAX_BUILDINGS],count=0;
+        for(int k=0;k<g->building_count;k++)if(ref_home(g,town,k+1)){
+            uint32_t id=civic_source_building_id(g,k);unsigned i=count++;
+            while(i&&civic_source_building_id(g,slots[i-1]-1)>id){slots[i]=slots[i-1];i--;}
+            slots[i]=k+1;
+        }
+        for(unsigned i=0;i<n;i++){
+            CensusPerson *p=&people[i];unsigned h=*p->home;
+            if(!ref_home(g,town,h)||load[h-1]>=4)*p->home=0;
+            else load[h-1]++;
+            if(p->active)g->households[p->active-g->creatures].seed=p->seed;
+        }
+        for(unsigned i=0;i<n;i++){
+            CensusPerson *p=&people[i];if(*p->home)continue;
+            unsigned h=0;
+            if(p->life->parent[0])for(unsigned j=0;j<n;j++)if(people[j].seed==p->life->parent[0]){
+                unsigned q=*people[j].home;if(ref_home(g,town,q)&&load[q-1]<4)h=q;break;
+            }
+            if(!h)for(unsigned j=0;j<count;j++)if(load[slots[j]-1]<4){h=slots[j];break;}
+            if(h){*p->home=(uint16_t)h;load[h-1]++;}
+        }
+    }
+}
 static bool cold_new(Game *g,int town,int role,bool child){
     ColdCitizen *p=cold_slot(g);if(!p)return false;
+    if(g->terrain->reference_grid){
+        uint32_t serial=++g->source_life_serial;
+        Creature c=community_source_citizen_profile(g,town,role,serial);
+        ResidentLife l={.seed=c.seed,.id=++g->life_serial,.live=true};uint16_t home=0;
+        reference_family(g,&c,&l,serial,child,&home);
+        *p=cold_pack(&c,l,(ResidentMind){0},home,0);return true;
+    }
     Creature c=community_resident_profile(g,town,role);
     uint32_t id=++g->life_serial,date=day(g);
     c.seed=leaf_hash(c.seed^(id*0x9e3779b9u));c.name_key=(uint16_t)(((town+1)<<13)|(25+id%8150));
@@ -73,6 +160,17 @@ static bool cold_new(Game *g,int town,int role,bool child){
 void life_register_kind(Game *g,Creature *c,int role,bool newborn){
     if(!citizen(c))return;ResidentLife *l=record(g,c);
     uint32_t date=day(g),id=++g->life_serial;bool later=g->towns[c->town].turns>0;
+    if(later&&g->terrain->reference_grid){
+        uint32_t serial=++g->source_life_serial;
+        Creature profile=community_source_citizen_profile(g,c->town,role,serial);
+        c->seed=profile.seed;c->name_key=profile.name_key;c->body.pos=profile.body.pos;
+        c->job=profile.job;c->temperament=profile.temperament;c->appearance=profile.appearance;
+        *l=(ResidentLife){.seed=c->seed,.id=id,.live=true};
+        unsigned k=(unsigned)(c-g->creatures);g->life_journey[k]=0;
+        uint16_t home=0;reference_family(g,c,l,serial,newborn,&home);
+        g->households[k]=(Household){c->seed,home};
+        return;
+    }
     if(later)c->seed=leaf_hash(c->seed^(id*0x9e3779b9u));
     unsigned label=later?24+id%8150:(unsigned)role;
     c->name_key=(uint16_t)(((c->town+1)<<13)|(1+label));
@@ -305,9 +403,8 @@ static int find_work(const Game *g,const Creature *c){
 }
 /* Source age stage is a classification, not a death timer.  The native
    birth marker (retire=born+90) survives streaming and old saves. */
-void life_reference_needs(ResidentLife *l,float now,int civic_status,int activity){
+static void reference_needs(ResidentLife *l,float now,int civic_status,int activity,bool born){
     uint32_t date=(uint32_t)fmaxf(0,floorf(now/120.f));
-    bool born=l->stage==LIFE_CHILD||(l->born_day!=UINT32_MAX&&l->retire_day==l->born_day+90);
     l->stage=born?(date<l->born_day+6?LIFE_CHILD:date>=l->born_day+90?LIFE_ELDER:LIFE_ADULT):
         date>=l->retire_day?LIFE_ELDER:LIFE_ADULT;
     bool shortage=civic_status==CIVIC_SHORTAGE||civic_status==CIVIC_STATE_FAMINE||civic_status==CIVIC_RUINED;
@@ -316,6 +413,13 @@ void life_reference_needs(ResidentLife *l,float now,int civic_status,int activit
     l->hunger=(uint8_t)clampf(l->hunger+(shortage?2:-2),0,12);
     l->fatigue=(uint8_t)clampf(l->fatigue+(rest?-3:1),0,12);
     if(!shortage&&activity==1&&l->stage!=LIFE_CHILD&&l->savings<500)l->savings++;
+}
+static bool reference_born(const ResidentLife *l,const Creature *c){
+    return l->born_day!=UINT32_MAX&&(l->stage==LIFE_CHILD||
+        (c&&resident_source_serial(c)>0)||l->retire_day==l->born_day+90);
+}
+void life_reference_needs(ResidentLife *l,float now,int civic_status,int activity){
+    reference_needs(l,now,civic_status,activity,reference_born(l,NULL));
 }
 typedef struct {uint32_t id;uint16_t slot;} LifeWorkSite;
 typedef struct {LifeWorkSite sites[MAX_BUILDINGS];unsigned count;} LifeWorkList;
@@ -348,7 +452,7 @@ static void reference_needs_tick(Game *g){
     for(int i=0;i<g->creature_count;i++){
         Creature *c=&g->creatures[i];if(!life_record(g,c))continue;
         ResidentLife *l=&g->life[i];int prev=l->stage;
-        life_reference_needs(l,g->time,g->civic_status[c->town],reference_cold_activity(g,c,l));
+        reference_needs(l,g->time,g->civic_status[c->town],reference_cold_activity(g,c,l),reference_born(l,c));
         if(prev==LIFE_CHILD&&l->stage!=LIFE_CHILD){c->body.radius/=.68f;c->body.mass/=.65f;}
         if(prev!=LIFE_ELDER&&l->stage==LIFE_ELDER)g->life_census[c->town].elders++;
         l->work=reference_work(list,c,l);
@@ -356,7 +460,7 @@ static void reference_needs_tick(Game *g){
     for(int i=0;i<g->cold_count;i++){
         ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
         Creature c={0};cold_apply(p,&c);ResidentLife *l=&p->life;int prev=l->stage;
-        life_reference_needs(l,g->time,g->civic_status[p->town],reference_cold_activity(g,&c,l));
+        reference_needs(l,g->time,g->civic_status[p->town],reference_cold_activity(g,&c,l),reference_born(l,&c));
         if(prev!=LIFE_ELDER&&l->stage==LIFE_ELDER)g->life_census[p->town].elders++;
         l->work=reference_work(list,&c,l);
     }

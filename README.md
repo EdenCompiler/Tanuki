@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.119 R39 resident lives and wildlife needs parity)
+# Tanuki and the Quoted Moon — Leaf native C port (0.120 R39 generated citizens and family parity)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -528,3 +528,7 @@ See [R39 road construction parity](docs/R39-ROAD-CONSTRUCTION-PARITY.md) for the
 ## 0.119 — Resident lives and wildlife needs
 
 See [R39 resident life parity](docs/R39-RESIDENT-LIFE-PARITY.md) for source-executed age, needs, worksite, seasonal recharge, wildlife condition and reproduction fixtures, plus the optimized workplace and habitat indices.
+
+## 0.120 — Generated citizens, family and housing
+
+See [R39 generated citizen parity](docs/R39-GENERATED-CITIZENS-PARITY.md) for stable source identity, birth and household order, authored entrances and save migration.

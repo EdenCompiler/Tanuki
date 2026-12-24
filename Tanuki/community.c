@@ -163,9 +163,24 @@ static bool founder_identity(const Creature *c,int *town,int *role){
     if(t<0||t>=TOWN_COUNT||r<0||r>=24||c->seed!=founder_seed(t,r))return false;
     *town=t;*role=r;return true;
 }
+/* Generated citizens use the source serial rather than their recycled actor slot. */
+static bool source_identity(const Creature *c,int *town,int *index){
+    if(founder_identity(c,town,index))return true;
+    if(!c||!c->citizen||c->soldier)return false;
+    int t=(int)(c->name_key>>13)-1;
+    if(t<0||t>=TOWN_COUNT)return false;
+    uint32_t base=founder_seed(t,0),label=c->name_key&8191u;
+    if(c->seed<base||(c->seed-base)%83u)return false;
+    uint32_t serial=(c->seed-base)/83u;
+    if(serial<25||label!=25u+(serial-25u)%8167u)return false;
+    *town=t;*index=(int)serial;return true;
+}
+uint32_t resident_source_serial(const Creature *c){
+    int t,i;return source_identity(c,&t,&i)&&i>=25?(uint32_t)i:0;
+}
 uint32_t resident_reference_id(const Creature *c,const ResidentLife *l){
     int town,role;
-    if(founder_identity(c,&town,&role))return 571u+24u*(unsigned)town+(unsigned)role;
+    if(source_identity(c,&town,&role))return role<24?571u+24u*(unsigned)town+(unsigned)role:1000u+(unsigned)role;
     return l?1000u+l->id:1000u;
 }
 static Species founder_species(int town,int role,bool *handborn){
@@ -192,7 +207,7 @@ static Vec3 founder_spawn(const Game *g,int town,int role){
 }
 float resident_culture_sociability(const Creature *c){
     int town,role;
-    if(!founder_identity(c,&town,&role))return .5f;
+    if(!source_identity(c,&town,&role))return .5f;
     switch(c->temperament){
       case 0:return .88f;case 6:return .91f;case 2:return .22f;
       default:return founder_range(c->seed,10,.15f,.95f);
@@ -201,8 +216,9 @@ float resident_culture_sociability(const Creature *c){
 float resident_walk_speed(const Game *g,const Creature *c){
     if(c->soldier)return 2.1f;
     int town,role;
-    if(!founder_identity(c,&town,&role))
+    if(!source_identity(c,&town,&role))
         return 1.25f*lerpf(.75f,1,life_stature(g,c));
+    role%=24;
     float form=c->handborn?(c->species==SERPENT?.90f:1.f):(c->species==SERPENT?.76f:1.12f);
     int age=role==0?4:founder_choice(c->seed,2,5);
     float age_scale=age==4?.74f:age==0?1.12f:1.f;
@@ -216,23 +232,21 @@ const char *resident_name(const Creature *c) {
     unsigned code=c->name_key,origin=code>>13,label=code&8191;
     if(!origin||origin>TOWN_COUNT||!label)return names[c->town%TOWN_COUNT][(unsigned)c->role%24];
     --label;
-    if(label<24){
-        int t,r;
-        if(founder_identity(c,&t,&r)){
-            static char labels[8][48];static unsigned cursor;
-            char *out=labels[cursor++%8];
-            snprintf(out,48,"%s %s",names[t][(7*r+t)%24],founder_families[t][founder_choice(c->seed,17,6)]);
-            return out;
-        }
-        return names[origin-1][label];
+    int t,r;
+    if(source_identity(c,&t,&r)){
+        static char labels[8][48];static unsigned cursor;
+        char *out=labels[cursor++%8];
+        snprintf(out,48,"%s %s",names[t][(7u*(unsigned)r+(unsigned)t)%24u],founder_families[t][founder_choice(c->seed,17,6)]);
+        return out;
     }
+    if(label<24)return names[origin-1][label];
     /* Ring allows several resident names in one formatted sentence. */
     static char generated[8][48];static unsigned cursor;
     char *out=generated[cursor++%8];snprintf(out,48,"%s %u",names[origin-1][label%24],label-23);
     return out;
 }
 const char *resident_job(const Creature *c) {
-    int t,r;if(founder_identity(c,&t,&r))return founder_roles[r];
+    int t,r;if(source_identity(c,&t,&r))return founder_roles[r%24];
     switch (heritage_worker_site(c)) {
     case 1:return "Potter";
     case 3:return "Carpenter";
@@ -274,12 +288,23 @@ Creature community_resident_profile(const Game *g,int town,int index){
     if(species==CRANE||species==DEER)c.handborn=false;
     return c;
 }
+Creature community_source_citizen_profile(const Game *g,int town,int role,uint32_t serial){
+    int occupation=(int)(serial%24);uint32_t seed=founder_seed(town,(int)serial);bool handborn;
+    Species species=founder_species(town,occupation,&handborn);
+    return (Creature){.species=species,.body.pos=land(g,village_world(town,0,-49)),
+        .town=town,.citizen=true,.sapient=true,.alive=true,.seed=seed,.role=role,
+        .name_key=(uint16_t)(((town+1)<<13)|(25u+(serial-25u)%8167u)),
+        .job=founder_jobs[occupation],.temperament=founder_choice(seed,3,8),
+        .appearance=founder_choice(seed,34,6),.handborn=handborn,.relation=town_defs[town].human?-4:2,
+        .last_chat_day=-1,.last_gift_day=-1};
+}
 Creature *community_spawn_resident_kind(Game *g,int town,int index,bool child){
     if(town<0||town>=TOWN_COUNT||index<0)return NULL;
-    Creature profile=community_resident_profile(g,town,index);
+    Creature profile=g->terrain->reference_grid&&g->towns[town].turns>0?
+        community_source_citizen_profile(g,town,index,g->source_life_serial+1):community_resident_profile(g,town,index);
     Creature *c=game_spawn(g,profile.species,profile.body.pos,false,true,town);
     if(!c)return NULL;
-    c->citizen=true;c->seed=profile.seed;c->role=index;c->job=profile.job;c->temperament=profile.temperament;
+    c->citizen=true;c->seed=profile.seed;c->name_key=profile.name_key;c->role=index;c->job=profile.job;c->temperament=profile.temperament;
     c->appearance=profile.appearance;c->handborn=profile.handborn;c->relation=profile.relation;
     c->last_chat_day=c->last_gift_day=-1;
     life_register_kind(g,c,index,child);return c;
@@ -304,7 +329,7 @@ int resident_schedule_kind(const Game *g,const Creature *c) {
     if(c->town<0||c->town>=TOWN_COUNT)return 2;
     if(c->soldier)return 1;
     int town,role;
-    if(founder_identity(c,&town,&role)||(g->terrain->reference_grid&&life_record(g,c))){
+    if(source_identity(c,&town,&role)||(g->terrain->reference_grid&&life_record(g,c))){
         /* R39 life-activity uses the original registry ID, not slot number. */
         unsigned id=resident_reference_id(c,life_record(g,c));
         float phase=fmodf(g->time+.8f*(id%7),120.f)/120.f;

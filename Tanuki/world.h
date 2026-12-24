@@ -497,6 +497,7 @@ typedef struct {
     uint32_t artifact_parts_overflow[TOWN_COUNT],artifact_seals_overflow[TOWN_COUNT];
     _Alignas(8) uint8_t civic_status[TOWN_COUNT]; /* stable/shortage/famine/ruined/low */
     uint32_t chronicle_recent_clock[CHRONICLE_RECENT],chronicle_landmark_clock[CHRONICLE_LANDMARKS];
+    _Alignas(8) uint32_t source_life_serial; /* Lisp birth-id serial, independent of native life IDs */
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
