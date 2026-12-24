@@ -1545,12 +1545,14 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             screen(a, PLAY);
             return;
         }
-        for (int k = 0; k < 3; k++)
-            if (click_at(a, i, 300, 220 + k * 80, 680, 60) || i->pressed[KEY_1 + k]) {
-                if (railway_ride(g, a->rail_from, k))
-                    screen(a, PLAY);
+        for (int k=0,row=0;k<3;k++){
+            if(g->terrain->reference_grid&&k==a->rail_from)continue;
+            if(click_at(a,i,300,220+row*80,680,60)||i->pressed[KEY_1+row]){
+                if(railway_ride(g,a->rail_from,k)){camera_reset_game(&a->camera,g);screen(a,PLAY);}
                 return;
             }
+            row++;
+        }
         return;
     }
     if (a->screen == PILGRIMAGE_DIALOGUE) {
@@ -6289,9 +6291,14 @@ void app_render(App *a, int width, int height) {
             for(int i=0;i<3&&dynamic.count<SCENERY_OCCLUDER_LIMIT;i++){
                 if(xzdist(h->body.pos,rail_stations[i].pos)>22||
                    (!railway_available(g,i)&&!railway_available(g,i-1)))continue;
-                Vec3 p=rail_stations[i].pos;p.y=railway_station_height(&a->railway,i);
-                dynamic.boxes[dynamic.count++]=(SceneryOccluder){
-                    .min=vadd(p,V3(-6.5f,2.76f,.82f)),.max=vadd(p,V3(6.5f,3.65f,5.28f))};
+                Vec3 p=rail_stations[i].pos;
+                if(g->terrain->reference_grid){
+                    p.z+=3.25f;p.y=terrain_height(g->terrain,p.x,p.z);
+                    dynamic.boxes[dynamic.count++]=(SceneryOccluder){.min=vadd(p,V3(-6.1f,2.31f,-1.78f)),.max=vadd(p,V3(6.1f,2.45f,.28f))};
+                }else{
+                    p.y=railway_station_height(&a->railway,i);
+                    dynamic.boxes[dynamic.count++]=(SceneryOccluder){.min=vadd(p,V3(-6.5f,2.76f,.82f)),.max=vadd(p,V3(6.5f,3.65f,5.28f))};
+                }
             }
             camera_clear_exploration(&a->camera,g,&a->flora_occluders,&dynamic,&clipped);
         }else{
@@ -7143,18 +7150,19 @@ void app_render(App *a, int width, int height) {
         story_text(a,275,112,30,"Road of Brass",brush_ink,true);
         story_text(a,275,153,17,rail_stations[a->rail_from].name,teal,false);
         book_rule(a,275,183,725);
-        for(int k=0;k<3;k++){
+        for(int k=0,row=0;k<3;k++){
+            if(g->terrain->reference_grid&&k==a->rail_from)continue;
             const char *block=railway_ticket_block(g,a->rail_from,k);
-            float y=220+k*80;
+            float y=220+row*80;
             painted_sheet(a,300,y,680,60,RGB(.89f,.78f,.63f),7,SKIN_WOVEN,!block);
-            snprintf(buf,sizeof buf,"%d. %s",k+1,rail_stations[k].name);story_text(a,316,y+8,20,buf,brush_ink,false);
+            snprintf(buf,sizeof buf,"%d. %s",++row,rail_stations[k].name);story_text(a,316,y+8,20,buf,brush_ink,false);
             story_text(a,316,y+34,14,block?block:"Board connection",block?vermilion:teal,false);
             story_text(a,860,y+15,17,g->mode==SANDBOX?"Free":"5 mon",brush_ink,false);
         }
         int line=a->rail_from==2?1:a->rail_from;RailTrainPose train=railway_train_pose(&a->railway.routes[line],g->time+line*28,0);
         snprintf(buf,sizeof buf,"Line %d  /  %s",line+1,train.stopped?"At a platform":"In service");
         story_text(a,300,482,17,buf,brush_ink,false);
-        story_text(a,300,515,14,"Human-engineered railway. Trust and open borders required.",brush_ink,false);
+        story_text(a,300,515,14,g->terrain->reference_grid?"Travel by human-engineered rail; no spellcasting.":"Human-engineered railway. Trust and open borders required.",brush_ink,false);
         book_button(a,900,565,100,50,"ESC","Close",false);
     } else if (a->screen == WITNESS_CHOICE) {
         panel(a, 235, 120, 810, 480);

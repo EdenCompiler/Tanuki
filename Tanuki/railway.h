@@ -5,10 +5,13 @@
 typedef struct {
     int a, b;
     ArcPath rail;
+    Vec3 plan[91]; /* Source plan clearance uses 90 planar segments. */
+    bool source;
 } RailRoute;
 typedef struct {
     RailRoute routes[2];
     uint32_t seed;
+    int grid_cells;
     bool ready;
 } Railway;
 extern const Landmark rail_stations[3];

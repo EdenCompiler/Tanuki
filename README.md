@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.139 R39 pilgrimage and witness)
+# Tanuki and the Quoted Moon — Leaf native C port (0.140 R39 railways)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -623,3 +623,7 @@ signing key to build the side-by-side Android preview.
 ## 0.139 — Pilgrimage and witness
 
 Source-aligned route progression, battle placements, rewards, and persistent witness outcomes. See [R39 story parity](docs/R39-STORY-PARITY.md).
+
+## 0.140 — Source railways
+
+Exact R39 train routes, timetable and destination permissions; see [R39 railway parity](docs/R39-RAILWAY-PARITY.md).
