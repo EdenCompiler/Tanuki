@@ -301,11 +301,7 @@
         unless (or (eq action :character) (and (eq action :track) (or (/= (game-tab g) 0) (not (campaign-p (game-world g))))))
         append (grimoire-book-button x y w h "" label (eq action :track))))
 (defun progression-journal-track (g)
-  (let* ((entries (quest-list g)) (row (nth (game-menu g) entries)) (w (game-world g)))
-    (if (and (= (game-tab g) 0) (campaign-p w) row (not (cdr row))
-             (find (quest-id (car row)) (campaign-quest-list g) :key (lambda (r) (quest-id (car r)))))
-        (game-say (game-with g :world (world-set-flag w :campaign-tracked (quest-id (car row)))) "Objective tracked." 2f0)
-        g)))
+  (if (= (game-tab g) 0) (track-journal-objective g) g))
 (defun progression-journal-click (g x y)
   (loop for (action bx by bw bh label) in +progression-journal-nav+
         when (and (or (not (eq action :track)) (and (= (game-tab g) 0) (campaign-p (game-world g)))) (in-ui-box-p x y bx by bw bh))

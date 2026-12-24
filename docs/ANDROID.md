@@ -1,4 +1,38 @@
-# Android build: R49
+# Android build: R50
+
+R50 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
+SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity
+preview (`org.leaf.tanuki.r50preview`, version 50/5.0-mobile-alpha) installs
+separately from R49. No Java/DEX application. The expanded dungeon rooms,
+mechanisms and dynamic scenery are generated from dungeon state, leaving the
+verified static valley pack unchanged.
+
+Reproduce the incremental mobile build using the verified R49 APK and the
+cross-toolchain setup described below:
+
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R49-Android-ARM64-Preview.apk --reuse-launcher
+    export HOME="$PWD/dist/android/runtime-home"
+    export LEAF_R50_CHANGED="tanuki/dungeons.lisp tanuki/game.lisp tanuki/progression-adventure.lisp tanuki/progression-ui.lisp"
+    ecl -norc -shell mobile/recompile-r50-modules.lisp
+    # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    ecl -norc -shell mobile/compile-native-hot.lisp
+    ecl -norc -shell mobile/compile-native-runtime.lisp
+    # Reuse the static valley only after verifying the hash and unchanged static inputs.
+    sha256sum dist/android/precompiled/valley.bin
+    # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
+    printf 'R50 verified unchanged R49 static valley\n' > dist/android/valley-r50.ok
+    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
+    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R50-preview.xml sbcl --script build-android.lisp
+    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
+
+Both game AOT libraries are rebuilt from R50 source and the current dungeon
+geometry passes through the mobile rendering policy. Physical phone performance
+and audio remain unverified.
+
+## Historical R49 release notes
+
 
 R49 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
 SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity

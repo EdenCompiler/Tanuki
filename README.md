@@ -2,7 +2,11 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R49 — The surviving accounts
+## R50 — The Hidden Archives
+
+Ten expanded dungeons contain 34 new rooms, 22 real magical marks, 12 ordered floor-plate interactions, alternative combat challenges, physical return passages, and distinct local stories and architecture. The original treasure routes remain intact. [Read the dungeon expansion guide](docs/R50-THE-HIDDEN-ARCHIVES.md).
+
+### R49 — The surviving accounts
 
 Nine fully authored regional inquiries add two-person investigations, real evidence, eighteen meaningful choices, persistent outcomes and a new seven-witness Council gate for fresh campaigns. The closing story reflects the player's choices. [Read the extended campaign guide](docs/R49-THE-SURVIVING-ACCOUNTS.md).
 
