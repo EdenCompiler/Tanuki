@@ -159,7 +159,13 @@ int landmarks_collect(Game *g,float reach){
         float d=source?sqrtf(x*x+z*z):hypotf(x,z);
         if(d<reach||(source&&best<0&&d<=reach)){reach=d;best=i;}
     }
-    if(best>=0){
+    if(best>=0) landmarks_record_lore(g,best);
+    return best;
+}
+bool landmarks_record_lore(Game *g,int best){
+    if(best<0||best>=landmarks_lore_total(g)||landmarks_lore_found(g,best))return false;
+    bool source=g->terrain->reference_grid;
+    {
         if(best<LORE_COUNT)g->lore_found|=1u<<best;else g->source_lore_extra|=1u<<(best-LORE_COUNT);
         LorePage p=landmarks_lore_page(g,best);
         if(source&&g->source_lore_length<SOURCE_LORE_COUNT)g->source_lore_order[g->source_lore_length++]=(uint8_t)best;
@@ -170,7 +176,7 @@ int landmarks_collect(Game *g,float reach){
         if(source){snprintf(message,sizeof message,"%s: %s (+1 praise)",p.title,p.text);game_notice_for(g,message,10);}
         else game_notice(g,"A page has been added to the chronicle.");
     }
-    return best;
+    return true;
 }
 void landmarks_discovery_step(Game *g){
     if(!g->terrain->reference_grid||g->mode!=STORY)return;
@@ -447,7 +453,13 @@ static bool shrine_done(Game const *g,int idx){
 void landmarks_tick(Game *g){
     if(g->mode!=STORY&&g->mode!=SANDBOX)return;
     if(g->terrain->reference_grid){
-        if(g->mode==STORY){landmarks_source_shrine_step(g);magic_progression_step(g);source_ring_step(g);}
+        if(g->mode==STORY){
+            landmarks_source_shrine_step(g);magic_progression_step(g);
+            const Pilgrimage *p=&g->pilgrimage;
+            bool campaign=p->enabled&&!p->finished&&!p->accord&&!p->witness;
+            bool witness_battle=p->enabled&&p->witness&&p->started&&!p->accomplished&&!p->finished;
+            if(!campaign&&!witness_battle)source_ring_step(g);
+        }
         return;
     }
     for(int k=0;k<SHRINE_COUNT;k++)if(!(g->shrine_solved&(1u<<k))&&(g->shrine_solved&shrine_defs[k].prerequisite)==shrine_defs[k].prerequisite&&shrine_done(g,k)){

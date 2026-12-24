@@ -851,7 +851,7 @@ void magic_progression_step(Game *g){
 }
 bool magic_combat_threat(const Game *g){
     if(trial_active(g))return !trial_finished(g);
-    if(source_magic(g)&&((g->ring_started&~g->ring_cleared)||g->pilgrimage.count))return true;
+    if(source_magic(g)&&((g->ring_started&~g->ring_cleared)||(g->pilgrimage.started&&!g->pilgrimage.accomplished)))return true;
     for(int i=0;i<g->creature_count;i++){
         const Creature *c=&g->creatures[i];
         if(c->alive&&c->hostile&&c->gape<=0&&xzdist(c->body.pos,g->hero.body.pos)<16)return true;

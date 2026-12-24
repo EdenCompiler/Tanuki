@@ -277,12 +277,13 @@ static const PilgrimageStage witness_stages[] = {
     { .title = "Hear the broken bell", .speaker = "Bell Echo", .x = 0, .z = 5.1f,
       .action = PILGRIM_TALK, .lines = {
         "The Moon Scribe wrote the valley, but a second hand helped. Someone erased her name.",
-        "Follow the standing stones. No one deserves to be an unfinished sentence."
+        "The bell remembers. Follow the standing stones. I'll lend you some ink and four combat spells.",
+        "No one deserves to be an unfinished sentence."
     }},
     { .title = "Read the Stone of Names", .speaker = "Stone of Names", .x = 8, .z = 13,
       .action = PILGRIM_TALK, .lines = {
         "Before the trade roads, a human mason and an animal scribe built this bell together.",
-        "They promised no traveler would lose their name or home for belonging to the other people. Something tries to scrub their names away."
+        "An ink creature is trying to scrub the names away. Don't let it reach the next stone."
     }},
     { .title = "Survive the ink ambush", .speaker = "", .x = 16, .z = 30,
       .action = PILGRIM_BATTLE, .pigment = 5,
@@ -291,7 +292,7 @@ static const PilgrimageStage witness_stages[] = {
     { .title = "Read the broken covenant", .speaker = "Bell Echo", .x = 18, .z = 35,
       .action = PILGRIM_TALK, .lines = {
         "The Redactor was created to remove dangerous words. A frightened king ordered it to erase every mention of the shared covenant.",
-        "It can no longer tell memory from danger. Bring it down before it erases the witness entirely."
+        "It can no longer tell memory from danger. In the Bell Court, bring it down before it erases the witness entirely."
     }},
     { .title = "Defeat the Redactor", .speaker = "", .x = 23, .z = 43,
       .action = PILGRIM_BATTLE, .pigment = 5,

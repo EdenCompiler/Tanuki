@@ -1316,6 +1316,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             }
             if (witness_discover(g, &g->pilgrimage) ||
                 (g->pilgrimage.enabled && pilgrimage_interact(g, &g->pilgrimage))) {
+                if(g->terrain->reference_grid)game_save(g,a->save_path);
                 if (pilgrimage_dialogue(&g->pilgrimage)) {
                     a->dialogue_reveal = 0;
                     a->dialogue_pause = 0;
@@ -1474,8 +1475,14 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             pilgrimage_retry(g, &g->pilgrimage);
         if (g->hero.hp < old_hp - .1f)
             a->camera_shake = a->settings.reduced_flashes ? .2f : .85f;
-        if (g->pilgrimage.enabled)
+        if (g->pilgrimage.enabled){
+            unsigned prior_stage=g->pilgrimage.stage,prior_page=g->pilgrimage.page;
             pilgrimage_tick(g, &g->pilgrimage);
+            if(g->terrain->reference_grid && !g->pilgrimage.accord){
+                if(prior_stage!=g->pilgrimage.stage || prior_page!=g->pilgrimage.page)game_save(g,a->save_path);
+                if(pilgrimage_dialogue(&g->pilgrimage)){a->dialogue_reveal=0;a->dialogue_pause=0;screen(a,PILGRIMAGE_DIALOGUE);return;}
+            }
+        }
         mod_step(a->mods, g);
         camera_step(&a->camera,g,dt,a->cast_pending||a->cast_motion>.24f,
                     !was_grounded&&g->hero.body.grounded&&fall<-3.0f,
@@ -1562,6 +1569,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 a->dialogue_reveal = (float)dialogue_length(a, line);
             else {
                 pilgrimage_interact(g, &g->pilgrimage);
+                if(g->terrain->reference_grid)game_save(g,a->save_path);
                 a->dialogue_reveal = 0;
                 a->dialogue_pause = 0;
                 if (witness_choice_pending(&g->pilgrimage))
@@ -1575,6 +1583,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
     if (a->screen == WITNESS_CHOICE) {
         if (choose_row(a, i, 2, 350, 350, 580, 75, &row) &&
             witness_choose(g, &g->pilgrimage, row == 0)) {
+            if(g->terrain->reference_grid)game_save(g,a->save_path);
             a->dialogue_reveal = 0;
             a->dialogue_pause = 0;
             screen(a, PILGRIMAGE_DIALOGUE);

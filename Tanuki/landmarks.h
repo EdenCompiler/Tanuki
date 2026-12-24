@@ -43,6 +43,7 @@ int source_hero_hearts(const Game *g);
 float source_might_bonus(const Game *g);
 int landmarks_collect(Game *g,float reach);
 int landmarks_lore_count(Game const *g);
+bool landmarks_record_lore(Game *g,int index);
 void landmarks_draw(Mesh *m,const Game *g,Vec3 focus,float reach);
 bool landmark_fragment_light(const Game *g,int index,Vec3 *position);
 void landmark_fragment_glow(Mesh *mesh,const Game *g,Vec3 focus,float reach);
