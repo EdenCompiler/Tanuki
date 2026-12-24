@@ -2,6 +2,7 @@
 #include "soundscape.h"
 #include "foe_ai.h"
 #include "combat.h"
+#include "community.h"
 #include "kinetics.h"
 #include "gear.h"
 #include "magic.h"
@@ -179,6 +180,7 @@ static void strike(Game *g){
     float power=g->terrain->reference_grid&&g->mode==STORY?4*(2+gear_stats(h).claw+(spin?1:0))+source_might_bonus(g):4+h->rank*1.2f+gear_stats(h).claw+source_might_bonus(g)+(spin?2:0);
     bool hit=false;unsigned n=(unsigned)g->creature_count;
     c->strikes++;deeds_note(g,DEED_EVENT_CLAW,0);
+    if(source_civic_rules(g))community_source_civilian_claw(g,c->slash_yaw,spin);
     for(unsigned i=0;i<n;i++){
         Creature *foe=&g->creatures[i];
         if(!foe->alive||!foe->hostile||(source_civic_rules(g)&&foe->soldier)||foe->species==KAKKO_BODY||foe->gape>0)continue;

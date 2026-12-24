@@ -17,6 +17,17 @@ typedef struct {
     PilgrimageWave waves[4];
 } PilgrimageStage;
 
+typedef enum { ACCORD_BUNBUKU, ACCORD_MOMO, ACCORD_AZRI } AccordNPC;
+typedef enum { ACCORD_TALK_NONE, ACCORD_TALK_MEET, ACCORD_TALK_SHOP,
+    ACCORD_TALK_FIND_TALE, ACCORD_TALK_RETURN_TALE, ACCORD_TALK_SUNREED,
+    ACCORD_TALK_WAIT, ACCORD_TALK_PEACE } AccordTalk;
+AccordTalk accord_npc_talk(const Game *g,AccordNPC npc);
+const PilgrimageStage *accord_talk_stage(AccordTalk talk);
+const char *accord_talk_speaker(AccordTalk talk,unsigned page);
+bool accord_talk_finish(Game *g,AccordTalk talk);
+bool accord_resident_known(const Game *g,const Creature *c);
+const char *pilgrimage_story_chapter(const Pilgrimage *run);
+Vec3 pilgrimage_dialogue_position(const Game *g,const Pilgrimage *run);
 void witness_start(Game *g, Pilgrimage *run);
 /* Ordinary exploration can discover the same quest at the Stone Circle. */
 bool witness_discover(Game *g, Pilgrimage *run);

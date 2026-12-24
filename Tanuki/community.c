@@ -16,6 +16,7 @@
 #include "climate.h"
 #include "deeds.h"
 #include "landmarks.h"
+#include "story.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -608,16 +609,144 @@ static const char *const source_chat[]={
     "Tell me about the roads beyond our gates.","You came back. Perhaps I judged too quickly.",
     "I saved a funny story for you!","The seasons give us things worth remembering."
 };
-static void source_reputation(Game *g,int town,int n){
+int community_source_suspicion(const Game*g,int town){
+    if(!g||!community_town_ok(town))return 0;
+    int heat=g->towns[town].suspicion;
+    if(!g->terrain||!g->terrain->reference_grid)return heat;
+    float elapsed=fmaxf(0,g->time-g->source_suspicion_at[town]);
+    if(elapsed>=120.f*(heat/6+1))return 0;
+    return (int)fmaxf(0,heat-6*floorf(elapsed/120.f));
+}
+static void source_set_suspicion(Game*g,int town,int heat){
+    g->towns[town].suspicion=(int)clampf(heat,0,100);
+    g->source_suspicion_at[town]=g->time;
+}
+void community_source_reputation(Game *g,int town,int n){
     if(!community_town_ok(town))return;
     Town *v=&g->towns[town];int before=v->trust;
-    trust(v,n);int actual=v->trust-before;
-    if(n>0){int amount=actual>0?actual:n;v->suspicion=(int)fmaxf(0,v->suspicion-2*amount);}
+    trust(v,n);int actual=v->trust-before,heat=community_source_suspicion(g,town);
+    if(n>0&&heat>0)source_set_suspicion(g,town,heat-2*(actual>0?actual:n));
 }
 static void source_bond(Game *g,int16_t *bond,uint8_t *merit,int n){
     *bond=(int16_t)clampf(*bond+n,-50,100);
     if(n>0&&*bond>=25&&!(*merit&1)){*merit|=1;g->hero.coins+=3;g->hero.pots=(int)fminf(9,g->hero.pots+1);}
     if(n>0&&*bond>=50&&!(*merit&2)){*merit|=2;g->hero.coins+=5;g->hero.rice=(int)fminf(9,g->hero.rice+1);}
+}
+/* The law keys witnesses by their immutable resident profile, not their
+ * transient town assignment or active rendering slot. */
+static int source_npc_village(const Creature*c){
+    int t,r;return source_identity(c,&t,&r)?t:c->town;
+}
+static bool source_law_resident(const Creature*c){
+    return c->alive&&c->citizen&&!c->soldier&&community_town_ok(source_npc_village(c));
+}
+float resident_source_courage(const Creature*c){
+    return c->temperament==4?.96f:c->temperament==5?.25f:founder_range(c->seed,12,.20f,.95f);
+}
+static bool source_law_witness(Vec3 p,Vec3 f,const Vec3*caster,bool field){
+    return xzdist(p,f)<(field?9.f:7.f)||(field&&caster&&xzdist(p,*caster)<7.f);
+}
+static bool source_resident_witness(Game*g,int town,Vec3 field,const Vec3*caster,bool forbidden,int bond,bool apply){
+    bool found=false;
+    for(int i=0;i<g->creature_count;i++){
+        Creature*c=g->creatures+i;
+        if(!source_law_resident(c)||source_npc_village(c)!=town||!source_law_witness(c->body.pos,field,caster,forbidden))continue;
+        found=true;
+        if(apply){if(forbidden)c->magic_witness=true;
+            source_bond(g,&c->relation,&c->merit,forbidden?bond:resident_source_courage(c)>.7f?-1:-3);}
+    }
+    for(int i=0;i<g->cold_count;i++){
+        ColdCitizen*p=g->cold_people+i;Creature c;
+        // Travelling residents are physically represented by the moving
+        // caravan rather than idle cold coordinates, so omit them here.
+        if(!life_cold_snapshot(p,&c)||source_npc_village(&c)!=town||!source_law_witness(p->pos,field,caster,forbidden))continue;
+        found=true;
+        if(apply){
+            uint8_t merit=p->flags>>5;
+            source_bond(g,&p->relation,&merit,forbidden?bond:resident_source_courage(&c)>.7f?-1:-3);
+            p->flags=(p->flags&31)|(merit<<5)|(forbidden?16:0);
+        }
+    }
+    return found;
+}
+static int source_settlement_at(Vec3 p){
+    for(int t=0;t<TOWN_COUNT;t++)if(xzdist(p,town_defs[t].pos)<86.f)return t;
+    return -1;
+}
+static int source_territory_at(const Game*g,Vec3 p){
+    if(g->pilgrimage.enabled&&(!g->pilgrimage.witness||pilgrimage_witness_demo(&g->pilgrimage)))return source_settlement_at(p);
+    int best=-1;float score=1.f;
+    for(int t=0;t<TOWN_COUNT;t++){
+        const Town*v=&g->towns[t];if(v->destroyed||v->population<=0)continue;
+        float radius=fminf(180.f,12.f+1.65f*v->population);
+        float d=xzdist(p,town_defs[t].pos)/radius;
+        if(d<score){score=d;best=t;}
+    }
+    return best;
+}
+void community_source_public_magic(Game*g,Vec3 caster){
+    if(!g||!g->terrain||!g->terrain->reference_grid||g->mode!=STORY)return;
+    int town=source_settlement_at(caster);
+    if(town<0||!town_defs[town].human||g->towns[town].trust>=25)return;
+    community_source_reputation(g,town,-4);
+    source_resident_witness(g,town,caster,NULL,false,0,true);
+}
+void community_source_field_witness(Game*g,Field*f,const Vec3*caster){
+    if(!g||!g->terrain||!g->terrain->reference_grid||g->mode!=STORY||!f||!f->active||f->atmospheric)return;
+    ptrdiff_t slot=f-g->fields;if(slot<0||slot>=MAX_FIELDS)return;
+    int towns[2]={source_territory_at(g,f->pos),caster?source_territory_at(g,*caster):-1};
+    for(int k=0;k<2;k++){
+        int t=towns[k];if(t<0||(k&&t==towns[0]))continue;
+        uint8_t bit=1u<<t;if(g->source_field_reported[slot]&bit)continue;
+        if(!source_resident_witness(g,t,f->pos,caster,true,0,false))continue;
+        bool arcane=f->source==ARCANE;
+        int loss=t==3?(arcane?9:5):town_defs[t].human?(arcane?18:12):(arcane?14:9);
+        int heat=t==3?(arcane?18:10):(arcane?28:18);
+        int bond=t==3?-2:arcane?-8:-5;
+        g->source_field_reported[slot]|=bit;f->witnessed=true;
+        community_source_reputation(g,t,-loss);
+        source_set_suspicion(g,t,community_source_suspicion(g,t)+heat);
+        g->source_weaving_incidents[t]++;
+        g->source_last_weaving_town=t+1;g->source_last_weaving_loss=-loss;
+        g->source_last_weaving_heat=(uint8_t)community_source_suspicion(g,t);g->source_last_weaving_until=g->time+5.f;
+        source_resident_witness(g,t,f->pos,caster,true,bond,true);
+        char note[128];snprintf(note,sizeof note,"%s: forbidden Margin weaving witnessed. Trust %+d; suspicion %d.",
+            town_defs[t].name,-loss,community_source_suspicion(g,t));game_notice(g,note);
+    }
+}
+/* Exact landed slash cone: a genuine foe in the larger arc suppresses
+ * civilian alarm, and only the first stable source resident receives loss. */
+static bool source_in_claw(Vec3 from,Vec3 to,float yaw,float range,float angle,bool spin){
+    float dx=to.x-from.x,dz=to.z-from.z,d=sqrtf(dx*dx+dz*dz);
+    return d<range&&(spin||d<.15f||(dx*sinf(yaw)+dz*cosf(yaw))/d>=cosf(angle));
+}
+void community_source_civilian_claw(Game*g,float yaw,bool spin){
+    if(!g||!g->terrain||!g->terrain->reference_grid||g->mode!=STORY)return;
+    Vec3 pp=g->hero.body.pos;int town=source_settlement_at(pp);
+    if(town<0||g->time<g->source_claw_alarm[town])return;
+    for(int i=0;i<g->creature_count;i++){
+        Creature*c=g->creatures+i;
+        if(c->alive&&c->hp>0&&c->hostile&&!c->citizen&&!c->soldier&&
+           (source_foe_hit_hearts(g,c->species)>0||c->species==KAKKO_BODY||c->mod_actor)&&
+           source_in_claw(pp,c->body.pos,yaw,3.5f,1.3f,spin))return;
+    }
+    Creature*actor=NULL;ColdCitizen*cold=NULL;uint32_t best=UINT32_MAX;
+    for(int i=0;i<g->creature_count;i++){
+        Creature*c=g->creatures+i;if(!source_law_resident(c)||source_npc_village(c)!=town||
+            !source_in_claw(pp,c->body.pos,yaw,2.6f,1.1f,spin))continue;
+        uint32_t id=resident_reference_identity(g,c,life_record(g,c));if(id<best){best=id;actor=c;cold=NULL;}
+    }
+    for(int i=0;i<g->cold_count;i++){
+        ColdCitizen*p=g->cold_people+i;Creature c;if(!life_cold_snapshot(p,&c)||source_npc_village(&c)!=town||
+            !source_in_claw(pp,p->pos,yaw,2.6f,1.1f,spin))continue;
+        uint32_t id=resident_reference_identity(g,&c,&p->life);if(id<best){best=id;cold=p;actor=NULL;}
+    }
+    if(!actor&&!cold)return;
+    g->source_claw_alarm[town]=g->time+1.2f;
+    community_source_reputation(g,town,-15);
+    if(actor)source_bond(g,&actor->relation,&actor->merit,-15);
+    else{uint8_t merit=cold->flags>>5;source_bond(g,&cold->relation,&merit,-15);cold->flags=(cold->flags&31)|(merit<<5);}
+    game_notice(g,"The villagers scatter from your claws.");
 }
 size_t resident_dialogue_count(const char*text,float elapsed,int speed){
     if(!text||elapsed<0)return 0;
@@ -639,9 +768,10 @@ static bool source_actor(const Game*g,int i){
 static bool source_major(const Creature*c){int t,j;return founder_identity(c,&t,&j)&&j<=2;}
 static int source_role(const Creature*c){int t,j;return source_identity(c,&t,&j)?j%24:c->role%24;}
 static bool source_village_tale(const Game*g,int town){return landmarks_lore_found(g,28+town);}
-static const char *source_warning(const Town*v,int town){
-    if(v->suspicion>=25)return "The Covenant's wardens have heard of your forbidden field magic. Trade is suspended until your deeds restore our trust.";
-    if(v->suspicion>0)return town==3?"We shelter those who read between the lines, but even here Margin weaving attracts the wardens.":"The Covenant permits editing existing clauses, not weaving new fields. We will remember what you do here.";
+static const char *source_warning(const Game*g,int town){
+    int heat=community_source_suspicion(g,town);
+    if(heat>=25)return "The Covenant's wardens have heard of your forbidden field magic. Trade is suspended until your deeds restore our trust.";
+    if(heat>0)return town==3?"We shelter those who read between the lines, but even here Margin weaving attracts the wardens.":"The Covenant permits editing existing clauses, not weaving new fields. We will remember what you do here.";
     return NULL;
 }
 static const char *source_reputation_rank(int score){
@@ -665,14 +795,14 @@ static const char *source_parent_name(const Game*g,uint32_t seed){
 bool resident_source_shop(const Game*g,int i){
     if(!source_actor(g,i))return false;
     const Creature*c=g->creatures+i;const Town*v=g->towns+c->town;int role=source_role(c);
-    return ((source_major(c)&&role==0)||role==21)&&!v->destroyed&&v->population>0&&v->suspicion<25&&v->trust+(!c->met?(source_major(c)&&role==0?6:1):0)>=0;
+    return ((source_major(c)&&role==0)||role==21)&&!v->destroyed&&v->population>0&&community_source_suspicion(g,c->town)<25&&v->trust+(!c->met?(source_major(c)&&role==0?6:1):0)>=0;
 }
 int resident_source_intro(const Game*g,int i,char lines[][512],int cap){
     if(!source_actor(g,i)||!lines||cap<=0)return 0;
     const Creature*c=g->creatures+i;const Town*v=g->towns+c->town;
     const ResidentLife*l=life_record(g,c);int r=source_role(c),t=c->town,n=0;
     int score=v->trust,activity=resident_reference_activity(g,c,l);
-    bool met=c->met,human=town_defs[t].human,office=r==0||r==6||r==4||r==17||r==20;
+    bool met=c->met,known=met||accord_resident_known(g,c),human=town_defs[t].human,office=r==0||r==6||r==4||r==17||r==20;
     const char *voice=source_voices[c->temperament%8];
     char role[32],job[120];snprintf(role,sizeof role,"%s",founder_roles[r]);
     static const char*const job_names[]={"market","outer gate","garden","guild hall","workshop","well"};
@@ -682,7 +812,7 @@ int resident_source_intro(const Game*g,int i,char lines[][512],int cap){
     for(char*p=job;*p;p++)*p=(char)tolower((unsigned char)*p);
 #define LINE(...) do{if(n<cap)snprintf(lines[n++],512,__VA_ARGS__);}while(0)
     float courage=c->temperament==4?.96f:c->temperament==5?.25f:founder_range(c->seed,12,.2f,.95f);
-    if(!met)LINE("%s I'm %s, the %s. You will usually find me near the %s.",voice,resident_name(c),role,job);
+    if(!known)LINE("%s I'm %s, the %s. You will usually find me near the %s.",voice,resident_name(c),role,job);
     else if(score<0&&courage<.5f)LINE("I remember you, but I need more time before I feel at ease.");
     else if(activity==1)LINE("I'm working near the %s today. %s",job,voice);
     else if(activity==0)LINE("The day is quiet now. My home is just down the street.");
@@ -698,17 +828,17 @@ int resident_source_intro(const Game*g,int i,char lines[][512],int cap){
             if(home<=0||home>g->building_count||g->buildings[home-1].hp<=0)LINE("I still need a place to live.");
         }
     }
-    if(!met){
+    if(!known){
         if(human)LINE("Our records distinguish the Firstborn from the Handborn. Neither is an animal without a mind. We distrust independent magic. An imported artifact is different: its spell is already written, and a human can operate it.");
         else if(!c->handborn)LINE("%s",t==3?"I am Firstborn. My family kept the water-road shapes our ancestors had before the First Speaking. We share the reed market with Handborn cousins.":"I am Firstborn. Our ancestors gained speech, not hands. We keep the old ground paths, and we learn the same spells as our Handborn kin.");
         else LINE("%s",c->species==SERPENT?"I am Handborn, one of the serpent families. The Shape Accord gave our ancestors arms, not legs. Our bodies are inherited, not a forbidden spell.":"I am Handborn. Our ancestors chose hands in the famine of Year 216. Our Firstborn cousins chose to keep their shapes. Neither choice gives us more right to this land.");
         if(r==0||r==17||r==20)LINE("Our patron is %s, honored by the %s. Offerings are welcome, but no faith is mandatory.",faith_name(t),faith_tradition(t));
     }
     if(human&&(office||r==21||r==7||r==11))LINE("We cannot cast a glyph, but an artifact carries a spell already written by someone else. Our mills, winches and lanterns run on imported seals and our own engineering. A sealed tool is safer than a spell in the street. Our railways carry grain and iron, not sorcerers' promises.");
-    else if(!human&&!c->handborn&&office)LINE("%s",met&&score>=10?"Between us: the mandala can be drawn with a brush held in the mouth. A Margin loom needs two working hands to tension and weave its living threads. The old clans fear losing the offices their families held since the First Speaking. They call human machines an ugly imitation of life.":"The council forbids independent fields after the Blankstorm. We uphold the licensed mandala, whose brush can be held without hands.");
-    else if(!human&&c->handborn&&(met||score>=0))LINE("The loom needs both hands. The Firstborn elders call it dangerous, but some simply resent a school they cannot operate. The council has kept the old clans' seats since before the Shape Accord. We prefer glyph-lit streets and self-moving water to the humans' soot and gears.");
-    else if(!human&&!c->handborn)LINE("%s",met&&score>=20?"I dislike the smoke and noise, but our villages trade for their tools. Maybe we could learn from each other.":"The human rail line cuts the hills like a scar. Why dirty the world with machines when a glyph can do the work?");
-    const char*warning=source_warning(v,t);
+    else if(!human&&!c->handborn&&office)LINE("%s",known&&score>=10?"Between us: the mandala can be drawn with a brush held in the mouth. A Margin loom needs two working hands to tension and weave its living threads. The old clans fear losing the offices their families held since the First Speaking. They call human machines an ugly imitation of life.":"The council forbids independent fields after the Blankstorm. We uphold the licensed mandala, whose brush can be held without hands.");
+    else if(!human&&c->handborn&&(known||score>=0))LINE("The loom needs both hands. The Firstborn elders call it dangerous, but some simply resent a school they cannot operate. The council has kept the old clans' seats since before the Shape Accord. We prefer glyph-lit streets and self-moving water to the humans' soot and gears.");
+    else if(!human&&!c->handborn)LINE("%s",known&&score>=20?"I dislike the smoke and noise, but our villages trade for their tools. Maybe we could learn from each other.":"The human rail line cuts the hills like a scar. Why dirty the world with machines when a glyph can do the work?");
+    const char*warning=source_warning(g,t);
     if(source_major(c)){
         int new_score=score+(met?0:6);
         LINE("%s. Your standing in %s is %s (%d).",score<0?"Keep your paws where I can see them":"Welcome, traveler",town_defs[t].name,source_reputation_rank(score),score);
@@ -720,7 +850,7 @@ int resident_source_intro(const Game*g,int i,char lines[][512],int cap){
         if(r==0&&!met&&!warning)LINE("The Covenant licenses Scribes to edit existing clauses. The outlawed Margin Weavers compose new fields; never weave one in the village if you value our trust.");
         if(human&&new_score>=25)LINE("You protected us when ink raiders came. Lawful magic is not the enemy. Forbidden fields are still against the Covenant.");
         if(r==0){
-            if(new_score>=0&&v->suspicion<25)LINE("Our supplies are available to you. Familiar faces pay less; your current discount is %d percent.",new_score>=50?35:new_score>=25?20:new_score>=10?10:0);
+            if(new_score>=0&&community_source_suspicion(g,t)<25)LINE("Our supplies are available to you. Familiar faces pay less; your current discount is %d percent.",new_score>=50?35:new_score>=25?20:new_score>=10?10:0);
             else LINE("My neighbors will not sell to you while they fear you. Speak to our people and help with the beacon to earn trust.");
         }else if(r==1){
             bool found=source_village_tale(g,t);
@@ -748,9 +878,9 @@ bool resident_source_introduce(Game*g,int i){
     if(!source_actor(g,i))return false;
     Creature*c=&g->creatures[i];int role=source_role(c),town=c->town;
     uint8_t *flags=&g->source_social_village[town];bool changed=false;
-    if(!c->met){c->met=true;source_reputation(g,town,source_major(c)?6:1);if(source_major(c))g->deeds.praise++;source_bond(g,&c->relation,&c->merit,6);changed=true;}
-    if(source_major(c)&&role==1&&source_village_tale(g,town)&&!(*flags&1)){*flags|=1;source_reputation(g,town,8);g->hero.coins+=4;changed=true;}
-    if(source_major(c)&&role==2&&g->towns[town].raids_cleared&&!(*flags&2)){*flags|=2;source_reputation(g,town,5);changed=true;}
+    if(!c->met){c->met=true;community_source_reputation(g,town,source_major(c)?6:1);if(source_major(c))g->deeds.praise++;source_bond(g,&c->relation,&c->merit,6);changed=true;}
+    if(source_major(c)&&role==1&&source_village_tale(g,town)&&!(*flags&1)){*flags|=1;community_source_reputation(g,town,8);g->hero.coins+=4;changed=true;}
+    if(source_major(c)&&role==2&&g->towns[town].raids_cleared&&!(*flags&2)){*flags|=2;community_source_reputation(g,town,5);changed=true;}
     if(source_major(c)&&role==0)for(int i=0;i<2;i++)if(g->towns[town].trust>=25*(i+1)&&!(*flags&(4u<<i))){
         *flags|=4u<<i;g->hero.rice=(int)fminf(9,g->hero.rice+i+1);g->hero.pots=(int)fminf(9,g->hero.pots+i+1);changed=true;}
     return changed;
@@ -778,7 +908,7 @@ void community_source_raid_step(Game*g){
             if(n){g->source_raid_active|=bit;game_notice(g,"Frontier event: scatter the ink raiders!");}
         }else if(active&&!living){
             g->source_raid_active&=~bit;g->source_raid_next[t]=g->time+90;
-            source_reputation(g,t,14);v->raids_cleared++;g->hero.coins+=8;g->deeds.praise++;
+            community_source_reputation(g,t,14);v->raids_cleared++;g->hero.coins+=8;g->deeds.praise++;
             g->hero.ink=fminf(g->hero.max_ink,g->hero.ink+2);
             community_record(g,CIVIC_PLAYER,t,"The frontier is safe. The village shares its supplies.");
             game_notice(g,"The frontier is safe. The village shares its supplies.");
@@ -821,6 +951,16 @@ static void source_contact(Game*g,int town,int role){
             c->flags=(c->flags&31)|8|(merit<<5);return;}
     }
 }
+const char *resident_source_voice(const Creature*c){return c?source_voices[c->temperament%8]:"";}
+void resident_source_journal_connections(const Game*g,const Creature*c,char*out,size_t cap){
+    if(!out||!cap)return;out[0]=0;if(!c||!community_town_ok(c->town))return;
+    int t=c->town,index=c->role;source_identity(c,&t,&index);
+    int near=(index+1)%24,coworker=-1;
+    for(int k=0;k<24;k++)if(k!=near&&k!=index&&founder_jobs[k]==(Job)c->job){coworker=k;break;}
+    Creature n=community_resident_profile(g,t,near),q={0};
+    if(coworker>=0)q=community_resident_profile(g,t,coworker);
+    snprintf(out,cap,"%s%s%s",resident_name(&n),coworker>=0?", ":"",coworker>=0?resident_name(&q):"");
+}
 static void source_spread(Game*g,const Creature*c){
     int town=c->town,index=c->role;source_identity(c,&town,&index);
     int near=(index+1)%24,job=c->job;
@@ -847,7 +987,7 @@ static bool source_resident_action(Game*g,int i,SocialAction action,char out[256
         float heal=200.f/source_hero_hearts(g);
         if(friend&&h->hp<=100.f-heal){h->hp+=heal;help="Here, eat with me. (+2 hearts)";}
         else if(friend&&h->ink<=h->max_ink-2){h->ink+=2;help="Take a little of my ink. (+2 ink)";}
-        const char *note=c->magic_witness&&v->suspicion>0?"I saw you compose a forbidden field. Help us safely and perhaps I can trust you again.":
+        const char *note=c->magic_witness&&community_source_suspicion(g,original)>0?"I saw you compose a forbidden field. Help us safely and perhaps I can trust you again.":
             c->heard_news?"My neighbor told me about your help. Kindness travels quickly.":source_voices[temper];
         snprintf(out,256,"%s %s %s",source_chat[temper],note,help);changed=true;
     }else if(action==SOCIAL_GIFT){
@@ -861,7 +1001,7 @@ static bool source_resident_action(Game*g,int i,SocialAction action,char out[256
         if(!resident_source_favor_ready(g,c)){snprintf(out,256,"%s",source_favor_description(c));return false;}
         if(c->job!=JOB_GATE)*source_supply(g,c)-=source_supply_cost(c);
         c->favor=false;c->merit|=SOCIAL_FAVOR_DONE;source_bond(g,&c->relation,&c->merit,14);
-        source_reputation(g,original,6);source_spread(g,c);h->coins+=7;
+        community_source_reputation(g,original,6);source_spread(g,c);h->coins+=7;
         snprintf(out,256,"You kept your word! I'll tell my neighbors what you did. Please take these seven mon.");changed=true;
     }else if(action>=SOCIAL_BRIDGE&&action<=SOCIAL_DISMISS){
         if(c->social_stance){snprintf(out,256,"I remember what you told me before.");return false;}
@@ -872,7 +1012,7 @@ static bool source_resident_action(Game*g,int i,SocialAction action,char out[256
             reply=bold?"You understand why I want our people to stand apart. The other village will hear what we said.":"I know that some are afraid, but blaming everyone will hurt innocent people.";}
         else{local=-4;other=0;accord=-1;bond=-8;reply="It matters to us, Poko. Calling our pain unimportant will not make it disappear.";}
         c->social_stance=1+action-SOCIAL_BRIDGE;source_bond(g,&c->relation,&c->merit,bond);
-        source_reputation(g,original,local);source_reputation(g,rival_town(original),other);
+        community_source_reputation(g,original,local);community_source_reputation(g,rival_town(original),other);
         g->towns[original].accord=(int8_t)clampf(g->towns[original].accord+accord,-24,24);snprintf(out,256,"%s",reply);changed=true;
     }
     if((c->merit&1)&&!(old&1)){size_t n=strlen(out);snprintf(out+n,256-n," Friendship earned! (+3 mon, +1 ink pot)");}
@@ -1170,7 +1310,7 @@ const char *market_block(const Game *g, int town, TradeItem item, bool buy) {
     const TradeGood *good=trade_good(town,item);
     if (!good || (!buy && !raw_good(item))) return "Not traded here.";
     const Town *v=&g->towns[town];
-    if(v->destroyed || v->trust<0 || v->suspicion>=25) return "This market refuses business until trust is repaired.";
+    if(v->destroyed || v->trust<0 || community_source_suspicion(g,town)>=25) return "This market refuses business until trust is repaired.";
     int price=market_price(g,town,item,buy), held=market_held(g,item);
     if(buy) {
         if(market_stock(g,town,item)<1) return good->role==IMPORT_GOOD ? "Sold out. Awaiting a trade shipment." : "Sold out.";
@@ -1856,10 +1996,8 @@ bool community_front_aid(Game *g, int i, bool human) {
     v->food += 4;
     if(g->terrain->reference_grid)v->food=(int)fminf(v->food,community_food_storage(g,target));
     v->weapons += 2;
-    int before=v->trust;trust(v, 5);
-    if(g->terrain->reference_grid&&v->suspicion>0)
-        v->suspicion=(int)fmaxf(0,v->suspicion-2*(v->trust-before>0?v->trust-before:5));
-    trust(&g->towns[opposed], -3);
+    if(g->terrain->reference_grid){community_source_reputation(g,target,5);community_source_reputation(g,opposed,-3);}
+    else{trust(v,5);trust(&g->towns[opposed],-3);}
     g->polity.allegiance = human ? 1 : -1;
     char text[96];
     snprintf(text, sizeof text, "The Wanderer supplied %s at %s.", town_defs[target].name, f->name);
@@ -2256,7 +2394,7 @@ void community_step(Game *g, float dt) {
         Town *v = &g->towns[c->town];
         if(g->terrain->reference_grid)continue; /* Source soldier AI owns hostility and strike state. */
         c->hostile =
-            g->mode == STORY && (v->trust < -24 || v->suspicion >= 45 || v->alarm_until > g->time);
+            g->mode == STORY && (v->trust < -24 || community_source_suspicion(g,c->town) >= 45 || v->alarm_until > g->time);
     }
 }
 

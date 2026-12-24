@@ -834,7 +834,7 @@ static int named_folk_near(const Game *g) {
     if (g->mode != STORY && g->mode != SANDBOX)
         return -1;
     int best = -1;
-    float d = 2.6f;
+    float d = g->terrain->reference_grid?3.4f:2.6f;
     const PilgrimageStage *st = pilgrimage_current(&g->pilgrimage);
     for (unsigned k = 0; k < sizeof named_folk / sizeof named_folk[0]; k++) {
         if (k == 0 && st && st->speaker && !strcmp(st->speaker, "Old Bunbuku"))
@@ -1573,7 +1573,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         if (g->pilgrimage.enabled){
             unsigned prior_stage=g->pilgrimage.stage,prior_page=g->pilgrimage.page;
             pilgrimage_tick(g, &g->pilgrimage);
-            if(g->terrain->reference_grid && !g->pilgrimage.accord){
+            if(g->terrain->reference_grid){
                 if(prior_stage!=g->pilgrimage.stage || prior_page!=g->pilgrimage.page)game_save(g,a->save_path);
                 if(pilgrimage_dialogue(&g->pilgrimage)){a->dialogue_reveal=0;a->dialogue_pause=0;screen(a,PILGRIMAGE_DIALOGUE);return;}
             }
@@ -1657,6 +1657,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             return;
         }
         dialogue_progress(a, line, dt);
+        if(g->pilgrimage.accord&&pilgrimage_dialogue_is_story(&g->pilgrimage))a->camera.yaw+=.17f*dt;
         if (i->pressed[KEY_ESC]) {
             pilgrimage_skip_dialogue(g,&g->pilgrimage);
             a->dialogue_reveal=a->dialogue_pause=0;
@@ -1753,6 +1754,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         dialogue_progress(a,line,dt);
         if (i->pressed[KEY_ESC]) {
             bool shop=source&&source_folk_finish(g,&a->source_talk);
+            if(source&&g->mode==STORY)game_save(g,a->save_path);
             a->source_shop_active=shop;screen(a,shop?MOD_SHOP:PLAY);return;
         }
         if (accept || i->click) {
@@ -1760,6 +1762,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 a->dialogue_reveal = (float)dialogue_length(a, line);
             else if (source?a->folk_line+1>=a->source_talk.count:(a->folk_line==3||!folk->lines[a->folk_line+1])){
                 bool shop=source&&source_folk_finish(g,&a->source_talk);
+                if(source&&g->mode==STORY)game_save(g,a->save_path);
                 a->source_shop_active=shop;screen(a,shop?MOD_SHOP:PLAY);
             }else {
                 a->folk_line++;
@@ -2904,7 +2907,7 @@ static bool dialogue_subject(const App *a,Vec3 *pos,float *height) {
     if(a->screen==PILGRIMAGE_DIALOGUE) {
         const PilgrimageStage *s=pilgrimage_dialogue_stage(&g->pilgrimage);
         if(!s||pilgrimage_dialogue_is_story(&g->pilgrimage)) return false;
-        *pos=V3(s->x,terrain_height(g->terrain,s->x,s->z),s->z);
+        *pos=pilgrimage_dialogue_position(g,&g->pilgrimage);
         const char *speaker=pilgrimage_dialogue_speaker(&g->pilgrimage);
         if(speaker&&!strcmp(speaker,"Cho")) {
             /* Cho is framed where the 3D companion flies, not at a witness prop. */
@@ -4282,6 +4285,7 @@ static void wrap(App *a, float x, float y, float size, int max, const char *s, C
 static void dialogue_wrap(App *a,float x,float y,float size,int max,const char *line,Color color,int lines) {
     const char *full=tanuki_localize(line?line:"",a->ptbr),*s=full;
     size_t reveal=(size_t)fmaxf(0,a->dialogue_reveal);
+    if(!reveal&&*full)reveal=resident_dialogue_count(full,0,a->settings.dialogue_speed);
     for(int row=0;row<lines&&*s;row++) {
         while(*s==' ')s++;
         size_t start=(size_t)(s-full);
@@ -4298,46 +4302,61 @@ static void dialogue_wrap(App *a,float x,float y,float size,int max,const char *
         s+=n;if(*s=='\n')s++;
     }
 }
-/* A silent pilgrimage narration is a full illustrated page, not a speech box.
-   Measure complete lines so partially revealed text does not slide sideways. */
-static void story_page(App *a, const PilgrimageStage *stage) {
-    rect(a, 0, 0, 1280, 720, RGBA(.13f,.19f,.16f,.84f));
-    folio(a, 140, 102, 1000, 516, cream, 15);
-    rounded(a, 614,125,52,52,26,brush_ink);
-    rounded(a, 617,128,46,46,23,cream);
-    rounded(a, 623,134,34,34,17,brush_ink);
-    rounded(a, 632,130,34,34,17,cream);
-    book_diamond(a, 651,148,4,ochre);
-    const char *title=tanuki_localize(stage->title,a->ptbr);
-    float width=ui_handwriting_width(&a->renderer,sy(a,46),title)*1280/a->renderer.width;
-    script_text(a,640-width*.5f,187,46,stage->title,brush_ink);
-    book_rule(a,260,237,760);
-    const char *dialogue=pilgrimage_dialogue(&a->game.pilgrimage);
-    const char *full=tanuki_localize(dialogue?dialogue:"",a->ptbr),*line=full;
-    size_t reveal=pilgrimage_dialogue_is_story(&a->game.pilgrimage)?strlen(full):(size_t)fmaxf(0,a->dialogue_reveal);
-    for(int row=0;row<10&&*line;row++) {
-        while(*line==' ')line++;
-        size_t start=(size_t)(line-full);
-        int n=0,space=-1;
-        while(line[n]&&line[n]!='\n'&&n<62){if(line[n]==' ')space=n;n++;}
-        if(line[n]&&line[n]!='\n'&&line[n]!=' '&&space>0)n=space;
-        while(n>0&&((unsigned char)line[n]&0xc0)==0x80)n--;
-        if(!n){if(*line=='\n'){line++;continue;}break;}
-        char text[96]; memcpy(text,line,n);text[n]=0;
-        float w=ui_text_width(&a->renderer,sy(a,23),text)*1280/a->renderer.width;
-        if(start<reveal) {
-            int show=(int)fminf(n,reveal-start);
-            while(show>0&&((unsigned char)line[show]&0xc0)==0x80)show--;
-            text[show]=0;
-            ui_text(&a->renderer,sx(a,640-w*.5f),sy(a,270+row*30),sy(a,23),text,brush_ink);
-        }
-        line+=n;if(*line=='\n')line++;
+/* Source story pages are instant, full paragraphs. Split by complete words,
+ * not pixel-measured fragments, then center every line like R39 HUD-STORY. */
+static unsigned story_paragraph(const char *text,unsigned width,char lines[20][256]){
+    unsigned row=0,chars=0;size_t bytes=0;
+    for(const char *p=text?text:"";*p;){
+        while(*p&&isspace((unsigned char)*p))p++;
+        if(!*p)break;
+        const char *start=p;unsigned len=0;
+        while(*p&&!isspace((unsigned char)*p)){if(((unsigned char)*p&0xc0)!=0x80)len++;p++;}
+        size_t n=(size_t)(p-start);
+        if(bytes&&((chars+1+len)>width||bytes+1+n>=256)){lines[row][bytes]=0;row++;bytes=chars=0;if(row>=20)return 20;}
+        if(bytes){lines[row][bytes++]=' ';chars++;}
+        if(n>255-bytes)n=255-bytes;
+        while(n&&((unsigned char)start[n]&0xc0)==0x80)n--;
+        memcpy(lines[row]+bytes,start,n);bytes+=n;chars+=len;lines[row][bytes]=0;
     }
-    book_rule(a,260,552,760);
-    unsigned pages=pilgrimage_dialogue_count(&a->game.pilgrimage);
-    char page[40];snprintf(page,sizeof page,"%u / %u",(unsigned)a->game.pilgrimage.page,pages);
-    center_text(a,260,565,760,19,page,brush_ink);
-    center_text(a,260,590,760,16,"ENTER continue     ESC skip",brush_ink);
+    return row+(bytes>0);
+}
+static void story_moon(App*a,float x,float y,float r){
+    rounded(a,x-r,y-r,r*2,r*2,r,brush_ink);
+    rounded(a,x-r+3,y-r+3,r*2-6,r*2-6,r-3,cream);
+    rounded(a,x-r*.63f,y-r*.63f,r*1.26f,r*1.26f,r*.63f,brush_ink);
+    rounded(a,x-r*.24f,y-r*.82f,r*1.26f,r*1.26f,r*.63f,cream);book_diamond(a,x+r*.42f,y-r*.1f,4,ochre);
+}
+static void source_story_panel(App*a,const char *title,const char *text,unsigned page,unsigned count,const char *chapter){
+    char lines[20][256]={{0}},label[160],upper[160];
+    unsigned n=story_paragraph(tanuki_localize(text?text:"",a->ptbr),chapter?66:62,lines);
+    const char *t=tanuki_localize(title?title:"",a->ptbr);
+    snprintf(upper,sizeof upper,"%s",t);
+    for(char*p=upper;*p;p++)if((unsigned char)*p<128)*p=(char)toupper((unsigned char)*p);
+    if(chapter){
+        rect(a,0,0,1280,64,RGBA(.035f,.055f,.075f,.90f));
+        rect(a,0,704,1280,16,RGBA(.035f,.055f,.075f,.90f));
+        story_moon(a,48,31,19);
+        story_fit(a,80,16,795,31,upper,cream,false);
+        snprintf(label,sizeof label,"CHAPTER %s  /  %u OF %u",chapter,page,count);
+        story_fit(a,900,24,340,17,label,gold,false);
+        folio(a,110,450,1060,229,cream,16);book_rule(a,150,470,980);
+        float spacing=fminf(27.f,126.f/fmaxf(1,n)),size=fminf(22.f,spacing);
+        for(unsigned i=0;i<n;i++)story_center(a,150,489+i*spacing,980,size,lines[i],brush_ink,false);
+        book_rule(a,150,626,980);center_text(a,150,641,980,17,"ENTER continue     ESC skip",brush_ink);
+    }else{
+        rect(a,0,0,1280,720,RGBA(.02f,.06f,.08f,.84f));
+        folio(a,140,102,1000,516,cream,18);story_moon(a,640,151,26);
+        story_center(a,165,187,950,36,upper,brush_ink,false);book_rule(a,260,237,760);
+        float spacing=n>9?24.f:30.f;
+        spacing=fminf(spacing,270.f/fmaxf(1,n));float size=fminf(n>9?22.5f:25.f,spacing);
+        for(unsigned i=0;i<n;i++)story_center(a,260,270+i*spacing,760,size,lines[i],brush_ink,false);
+        book_rule(a,260,552,760);snprintf(label,sizeof label,"PAGE %u / %u",page,count);
+        center_text(a,260,567,760,19,label,brush_ink);center_text(a,260,590,760,16,"ENTER continue     ESC skip",brush_ink);
+    }
+}
+static void story_page(App *a,const PilgrimageStage *stage){
+    const Pilgrimage *run=&a->game.pilgrimage;const char *chapter=pilgrimage_story_chapter(run);
+    source_story_panel(a,stage->title,pilgrimage_dialogue(run),run->page,pilgrimage_dialogue_count(run),chapter);
 }
 static void syntax_line(App *a, float x, float y, const char *line, bool printed) {
     Color base = RGB(.78f, .91f, .79f), keyword = RGB(.98f, .76f, .39f),
@@ -5159,6 +5178,41 @@ static int hud_lines(App *a,const char *message,float size,float width,
         ++lines;
     }
     return lines;
+}
+static Color source_rep_color(int score){return score<0?RGB(.61f,.20f,.17f):score>=25?RGB(.16f,.38f,.24f):RGB(.43f,.28f,.10f);}
+static const char *source_rep_name(int score){return score<0?"Wary":score<10?"Stranger":score<25?"Known":score<50?"Trusted":"Honored";}
+static void source_law_alert(App *a){
+    Game *g=&a->game;unsigned id=g->source_last_weaving_town;
+    if(!g->terrain->reference_grid||g->mode!=STORY||!id||id>TOWN_COUNT||g->source_last_weaving_until<=g->time)return;
+    folio(a,365,177,550,53,RGB(.96f,.75f,.70f),8);
+    story_center(a,378,184,524,18,"FORBIDDEN MAGIC WITNESSED",red,true);
+    char line[120];snprintf(line,sizeof line,"%s | Trust -%d | Suspicion %u",town_defs[id-1].name,abs((int)g->source_last_weaving_loss),g->source_last_weaving_heat);
+    story_center(a,378,205,524,16,line,brush_ink,false);
+}
+static void source_reputation_journal(App*a){
+    Game*g=&a->game;char b[144];int human=0,animal=0,nh=0,na=0;
+    static const char *const traditions[TOWN_COUNT]={"Lantern Guild","Caravan Compact","Hearth Oath","Reed Covenant","Granary Assembly","Forge League"};
+    for(int i=0;i<TOWN_COUNT;i++){if(town_defs[i].human){human+=g->towns[i].trust;nh++;}else{animal+=g->towns[i].trust;na++;}}
+    story_text(a,176,120,24,"RELATIONS OF THE FRONTIER",vermilion,true);
+    snprintf(b,sizeof b,"HUMAN %+d      ANIMAL %+d",(int)nearbyintf((float)human/fmaxf(1,nh)),(int)nearbyintf((float)animal/fmaxf(1,na)));
+    txt(a,176,146,22,b,brush_ink);
+    txt(a,176,174,17,"Covenant editing is lawful; witnessed Margin weaving is forbidden.",brush_ink);
+    for(int i=0;i<TOWN_COUNT;i++){
+        const Town*v=&g->towns[i];float y=197+i*57;int score=v->trust,heat=community_source_suspicion(g,i);
+        Color col=source_rep_color(score);rounded(a,174,y,902,54,6,RGB(.91f,.81f,.68f));
+        snprintf(b,sizeof b,"%s / %s",town_defs[i].name,traditions[i]);story_fit(a,188,y+4,512,18,b,brush_ink,false);
+        snprintf(b,sizeof b,"%s %+d",source_rep_name(score),score);story_fit(a,718,y+4,195,18,b,col,false);
+        snprintf(b,sizeof b,"Accord %+d",v->accord);story_fit(a,925,y+6,140,14,b,brush_ink,false);
+        rect(a,188,y+25,350,8,brush_ink);rect(a,363,y+25,2,8,cream);
+        float span=1.75f*clampf(abs(score),0,100);rect(a,score<0?363-span:363,y+25,fmaxf(1,span),8,col);
+        if(v->destroyed||score<0||heat>=25)snprintf(b,sizeof b,"TRADE CLOSED");
+        else snprintf(b,sizeof b,"TRADE OPEN | %d%% OFF",market_discount(g,i));
+        story_fit(a,556,y+22,350,15,b,col,false);
+        snprintf(b,sizeof b,"Forbidden-magic suspicion %d/100 | Incidents: %u",heat,g->source_weaving_incidents[i]);
+        story_fit(a,188,y+37,812,14,b,brush_ink,false);
+    }
+    txt(a,176,566,16,"Known 10 | Trusted 25 (20% off) | Honored 50 (35% off)",brush_ink);
+    txt(a,176,588,15,"Favors and time reduce suspicion. RESIDENTS tracks personal trust.",brush_ink);
 }
 static void hud_toast(App *a,bool writing) {
     const Game *g=&a->game;
@@ -7333,7 +7387,7 @@ void app_render(App *a, int width, int height) {
             snprintf(buf,sizeof buf,"Displaced %u   Sheltered %u   Waiting %u",e->displaced,e->resettled,e->refugees);story_fit(a,651,414,504,17,buf,brush_ink,false);
             snprintf(buf,sizeof buf,"Travelers out %d  /  Incoming %d  /  Lost %u",refugee_in_transit(g,t,false),refugee_in_transit(g,t,true),e->deaths);txt(a,651,443,17,buf,brush_ink);
             snprintf(buf,sizeof buf,"Army %d   Weapons %d   Armor %d",v->army,v->weapons,v->armor);txt(a,651,476,18,buf,brush_ink);
-            snprintf(buf,sizeof buf,"Trust %+d   Suspicion %d   %s",v->trust,v->suspicion,city_tier(v->population));story_fit(a,651,512,504,17,buf,brush_ink,false);
+            snprintf(buf,sizeof buf,"Trust %+d   Suspicion %d   %s",v->trust,g->terrain->reference_grid?community_source_suspicion(g,t):v->suspicion,city_tier(v->population));story_fit(a,651,512,504,17,buf,brush_ink,false);
             const TownResearch *stocks=&g->polity.research[t];
             snprintf(buf,sizeof buf,"Warehouse timber %u  /  Stone %u",stocks->wood,stocks->stone);txt(a,112,507,15,buf,brush_ink);
             snprintf(buf,sizeof buf,"Grove %u/%u  /  Quarry %u/%u",g->resources[2*t].stock,g->resources[2*t].capacity,g->resources[2*t+1].stock,g->resources[2*t+1].capacity);txt(a,112,526,15,buf,brush_ink);
@@ -7362,13 +7416,8 @@ void app_render(App *a, int width, int height) {
         book_button(a,900,565,100,50,"ESC","Close",false);
     } else if(a->screen==STORY_CARD){
         const OpeningStoryCard *card=&opening_story_cards[a->story_card_kind];const char *page=opening_card_page(a);
-        rect(a,0,0,1280,720,RGBA(.02f,.06f,.08f,.84f));
-        folio(a,140,102,1000,516,cream,18);petal_seal(a,640,151,26);
-        story_center(a,150,187,980,38,card->title,brush_ink,true);book_rule(a,260,237,760);
-        wrap(a,275,270,22,62,page?page:"",brush_ink,10);
         unsigned pages=0;while(pages<5&&card->pages[pages])pages++;
-        book_rule(a,260,552,760);snprintf(buf,sizeof buf,"PAGE %u / %u",a->story_card_page+1,pages);
-        center_text(a,260,567,760,19,buf,brush_ink);center_text(a,260,590,760,16,"ENTER continue     ESC skip",brush_ink);
+        source_story_panel(a,card->title,page,a->story_card_page+1,pages,a->story_card_kind==2?"I":NULL);
     } else if(a->screen==CAMPAIGN_COMPLETE){
         panel(a,235,120,810,480);
         const char *title=g->pilgrimage.witness?"The Bell That Remembers":g->pilgrimage.accord?"The Lantern Accord":"A World of Color";
@@ -7453,9 +7502,9 @@ void app_render(App *a, int width, int height) {
         story_text(a,188,471,25,speaker,brush_ink,true);
         txt(a, 188, 500, 15, "Conversation", brush_ink);
         if (a->screen == PILGRIMAGE_DIALOGUE) {
-            snprintf(buf, sizeof buf, "Page %u", (unsigned)g->pilgrimage.page);
+            snprintf(buf, sizeof buf, "%u / %u", (unsigned)g->pilgrimage.page,pilgrimage_dialogue_count(&g->pilgrimage));
             txt(a, 1063, 482, 18, buf, brush_ink);
-        }
+        }else if(a->screen==FOLK_DIALOGUE&&a->source_talk.count){snprintf(buf,sizeof buf,"%d / %u",a->folk_line+1,a->source_talk.count);txt(a,1063,482,18,buf,brush_ink);}
         book_rule(a,132,516,1016);
         const char *line = a->screen == FOLK_DIALOGUE
                                ? (a->source_talk.count?a->source_talk.lines[a->folk_line].text:named_folk[a->folk_dialogue].lines[a->folk_line])
@@ -7833,7 +7882,8 @@ void app_render(App *a, int width, int height) {
         }
         book_rule(a,126,111,1010);
         int count=a->journal_tab==JOURNAL_HISTORY?journal_history_count(g,a->history_filter):journal_count(g,a->mods,a->journal_tab);
-        if (count > 0) {
+        if(a->journal_tab==JOURNAL_REPUTATION&&g->terrain->reference_grid)source_reputation_journal(a);
+        else if (count > 0) {
             int chosen = (int)clampf(a->selection, 0, count - 1),
                 start = (int)clampf(chosen - 6, 0, count > 13 ? count - 13 : 0);
             for (int k = 0; k < 13 && k + start < count; k++) {
@@ -7912,6 +7962,7 @@ void app_render(App *a, int width, int height) {
         txt(a, 130, 637, 18, "UP/DOWN browse   LEFT/RIGHT page   ENTER toggle", brush_ink);
         button(a, 1010, 625, 180, 50, "ESC Back", false);
     }
+    if(a->screen==PLAY||a->screen==GRIMOIRE)source_law_alert(a);
     if(a->mobile&&a->screen!=PLAY&&a->screen!=TITLE){
         TouchTarget t=touch_back_target();
         rounded(a,t.x,t.y+3,t.w,t.h,15,RGBA(.06f,.035f,.09f,.52f));

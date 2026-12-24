@@ -1,6 +1,7 @@
 #include "../Leaf/precision.h"
 #include "../Leaf/surface.h"
 #include "railway.h"
+#include "community.h"
 #include "kinetics.h"
 #include "../Leaf/architecture.h"
 #include <string.h>
@@ -146,7 +147,7 @@ const char *railway_ticket_block(const Game *g,int from,int to){
     if(g->terrain->reference_grid){
         if(g->mode!=STORY&&g->mode!=SANDBOX)return "Rail travel unavailable";
         const Town *x=&g->towns[towns[from]],*y=&g->towns[towns[to]];
-        if(g->mode!=SANDBOX&&(x->trust<0||y->trust<0||x->suspicion>=25||y->suspicion>=25))return "Station refuses passage";
+        if(g->mode!=SANDBOX&&(x->trust<0||y->trust<0||community_source_suspicion(g,towns[from])>=25||community_source_suspicion(g,towns[to])>=25))return "Station refuses passage";
         if(y->destroyed||y->population<=0)return "Destination is closed";
         if(g->mode!=SANDBOX&&g->hero.coins<RAIL_FARE)return "Not enough mon";
         return NULL;
@@ -155,7 +156,7 @@ const char *railway_ticket_block(const Game *g,int from,int to){
     for(int i=a;i<b;i++)if(!railway_available(g,i))return "Connection unavailable";
     if(g->mode!=SANDBOX){
         const Town *x=&g->towns[towns[from]],*y=&g->towns[towns[to]];
-        if(x->trust<0||y->trust<0||x->suspicion>=25||y->suspicion>=25)return "Station refuses passage";
+        if(x->trust<0||y->trust<0||community_source_suspicion(g,towns[from])>=25||community_source_suspicion(g,towns[to])>=25)return "Station refuses passage";
         if(g->hero.coins<RAIL_FARE)return "Not enough mon";
     }
     return NULL;

@@ -580,6 +580,14 @@ typedef struct {
     _Alignas(8) uint8_t source_social_village[TOWN_COUNT];
     float source_raid_next[TOWN_COUNT];
     uint8_t source_raid_active;
+    /* Source school-law state, keyed by town and active field slot. */
+    _Alignas(8) float source_suspicion_at[TOWN_COUNT];
+    uint32_t source_weaving_incidents[TOWN_COUNT];
+    uint8_t source_field_reported[MAX_FIELDS];
+    uint8_t source_last_weaving_town,source_last_weaving_heat;
+    int8_t source_last_weaving_loss;
+    float source_last_weaving_until;
+    float source_claw_alarm[TOWN_COUNT];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

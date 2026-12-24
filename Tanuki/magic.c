@@ -1,4 +1,5 @@
 #include "landmarks.h"
+#include "community.h"
 #include "gear.h"
 #include "combat.h"
 #include "soundscape.h"
@@ -1145,11 +1146,13 @@ static bool school_valid(School school) {
     return school == MANDALA || school == LOOM;
 }
 static bool source_magic(const Game *g){return g->terrain&&g->terrain->reference_grid&&g->mode==STORY;}
+/* The isolated source Lantern Accord uses legacy, unranked Glyphcraft. */
+static bool source_accord_magic(const Game *g){return source_magic(g)&&g->pilgrimage.enabled&&g->pilgrimage.accord;}
 static bool skill_sandbox(const Game *game) {
     return game->mode != STORY;
 }
 static int spell_rank(const Game *game) {
-    return skill_sandbox(game) ? 5 : (int)clampf(game->hero.rank, 1, 5);
+    return skill_sandbox(game)||source_accord_magic(game) ? 5 : (int)clampf(game->hero.rank, 1, 5);
 }
 /* Direct copy of the source magic-progression.lisp rank data. HP
  * remains in the C game's native scaled units; brush quantities are not
@@ -1170,7 +1173,7 @@ unsigned magic_progression_score(const Game *g){
     return score;
 }
 void magic_promote(Game *g,int rank){
-    if(g->mode!=STORY||rank<=g->hero.rank||rank>5)return;
+    if(g->mode!=STORY||source_accord_magic(g)||rank<=g->hero.rank||rank>5)return;
     Hero *h=&g->hero;
     /* Keep optional C-port relic/mod brush upgrades, not XP inflation. */
     float extra=fmaxf(0,h->max_ink-magic_rank_data(h->rank)->capacity);
@@ -1182,7 +1185,7 @@ void magic_promote(Game *g,int rank){
     game_history(g,note);game_notice(g,note);
 }
 void magic_progression_step(Game *g){
-    if(g->mode!=STORY)return;
+    if(g->mode!=STORY||source_accord_magic(g))return;
     unsigned score=magic_progression_score(g);
     int rank=score>=30?5:score>=17?4:score>=8?3:score>=3?2:1;
     if(g->pilgrimage.enabled&&!g->pilgrimage.accord&&!g->pilgrimage.witness){
@@ -1201,16 +1204,16 @@ bool magic_combat_threat(const Game *g){
 }
 float magic_ink_regen_rate(const Game *g,bool combat){
     float gear=gear_stats(&g->hero).regen;
-    if(g->mode!=STORY)return .35f+gear;
+    if(g->mode!=STORY||source_accord_magic(g))return .35f+gear;
     if(combat){
         if(g->glyph_clock.paid&&g->time-g->glyph_clock.spent_at<1.5f)return 0;
         return glyph_rank(g)->combat_regen+fminf(.08f,gear);
     }
     return .40f+fminf(.18f,gear);
 }
-float magic_cooldown_remaining(const Game *g){return g->mode==STORY?fmaxf(0,g->glyph_clock.ready_at-g->time):0;}
-bool magic_supply_ready(const Game *g){return g->mode!=STORY||g->time>=g->glyph_clock.supply_at;}
-void magic_supply_used(Game *g){if(g->mode==STORY)g->glyph_clock.supply_at=g->time+1.25f;}
+float magic_cooldown_remaining(const Game *g){return g->mode==STORY&&!source_accord_magic(g)?fmaxf(0,g->glyph_clock.ready_at-g->time):0;}
+bool magic_supply_ready(const Game *g){return g->mode!=STORY||source_accord_magic(g)||g->time>=g->glyph_clock.supply_at;}
+void magic_supply_used(Game *g){if(g->mode==STORY&&!source_accord_magic(g))g->glyph_clock.supply_at=g->time+1.25f;}
 const char *magic_rank_name(const Game *game) {
     return glyph_rank(game)->name;
 }
@@ -1218,11 +1221,11 @@ float magic_cast_windup_for(const Game *game,School school) {
     const Hero *h = &game->hero;
     int storm = school == MANDALA && h->specialization[MANDALA] == 1 ?
                     (int)clampf(h->skill_tier[MANDALA][0], 0, fmaxf(0,spell_rank(game)-2)) : 0;
-    return game->mode == STORY ? glyph_rank(game)->windup * (1 - .04f * storm) : 0;
+    return game->mode == STORY&&!source_accord_magic(game) ? glyph_rank(game)->windup * (1 - .04f * storm) : 0;
 }
 float magic_cast_windup(const Game *game){return magic_cast_windup_for(game,game->hero.school);}
 float magic_cast_recovery(const Game *game) {
-    return game->mode == STORY ? glyph_rank(game)->recovery : 0;
+    return game->mode == STORY&&!source_accord_magic(game) ? glyph_rank(game)->recovery : 0;
 }
 static const char *const skill_names[2][3][3] = {
     {{"Spark Clause", "Thunder Script", "Storm Seal"},
@@ -1316,7 +1319,7 @@ typedef struct {
 static bool pay(Game *g, CastPractice *practice, float cost, SpellError *e) {
     if (cost <= 0)
         return true;
-    if (g->mode == STORY && practice->paid_words >= glyph_rank(g)->paid_budget)
+    if (g->mode == STORY && !source_accord_magic(g)&&practice->paid_words >= glyph_rank(g)->paid_budget)
         return runtime_error(e, "Too many paid glyphs for this rank; split the program");
     practice->paid_words++;
     if (g->mode == TRAINING || (g->mode == SANDBOX &&
@@ -1393,7 +1396,7 @@ static void air_vortex_create(Game *g, Field *f, bool arcane, float strength) {
                  .life = arcane ? 5.5f : 4.5f, .yaw = yaw + .7f,
                  .source = arcane ? ARCANE : NATURAL, .flow = ORBIT, .shape = DISC,
                  .active = true, .atmospheric = true};
-    weave_begin(g,f,spell_rank(g));g->field_dose_time[f-g->fields]=0;
+    weave_begin(g,f,spell_rank(g));g->field_dose_time[f-g->fields]=0;g->source_field_reported[f-g->fields]=0;
     g->air_vortex_ready = g->time + 12;
     game_burst(g, pos, arcane ? RGB(.75f, .50f, .94f) : RGB(.50f, .76f, .88f), 22);
     game_notice(g, arcane ? "Conjured an arcane vortex." : "A natural vortex formed from the atmosphere.");
@@ -1476,10 +1479,11 @@ static bool loom_run_on(Game *g, const Instruction *i, CastPractice *practice, S
         f.pos.y = water_magic_height(g->terrain,f.pos.x,f.pos.z);
         f.yaw = h->yaw;
         *slot=f;weave_begin(g,slot,rank);
-        g->field_dose_time[slot-g->fields]=0;
+        g->field_dose_time[slot-g->fields]=0;g->source_field_reported[slot-g->fields]=0;
         practice->woven = true;
         practice->moving |= f.speed > 0;
         game_notice(g, ink ? "Wove an arcane field." : "Borrowed the natural wind.");
+        if(source_magic(g))community_source_field_witness(g,slot,&h->body.pos);
         return true;
     }
     Field *f = selected?selected:nearest_field(g);
@@ -1517,7 +1521,7 @@ static bool loom_run_on(Game *g, const Instruction *i, CastPractice *practice, S
         return true;
     }
     if (i->op == OP_CUT) {
-        f->active=false;g->weave_runtime[f-g->fields].initialized=false;g->field_dose_time[f-g->fields]=0;
+        f->active=false;g->weave_runtime[f-g->fields].initialized=false;g->field_dose_time[f-g->fields]=0;g->source_field_reported[f-g->fields]=0;
         return true;
     }
     if (i->op == OP_TURN) {
@@ -3394,7 +3398,12 @@ static bool cast_transaction(const Game *game, Game *destination, const Spell *s
         return true;
     }
     if(s->count<1)return runtime_error(e,"Invalid spell program");
-    /* Transactional cast: no partial Ink charge or field mutation on failure. */
+    /* The source public-cast law is triggered at valid cast initiation, even
+       if the VM subsequently blots. Restarts are the same cast, not another
+       public offense. Ghost previews never charge reputation. */
+    if(destination&&(!recovery||!recovery->attempts))
+        community_source_public_magic(destination,destination->hero.body.pos);
+    /* Transactional native spell execution: no partial Ink or field mutation on failure. */
     Game trial = *game;
     trial.hero.school = s->school;
     CastPractice practice = {.school = s->school, .branch = trial.hero.specialization[s->school]};
@@ -3587,7 +3596,7 @@ void magic_teach_slots(Game *g) {
         {2, 3, LOOM, "warp 0 2 2 thread wind form disc flow repel 2 hold 2 bind"},
         {3, 4, MANDALA, "inscribe Mending\nmending of self becomes 1"}
     };
-    if (g->mode != STORY)
+    if (g->mode != STORY||source_accord_magic(g))
         return;
     for (size_t k = 0; k < sizeof lessons / sizeof *lessons; ++k) {
         int slot = lessons[k].slot;

@@ -229,6 +229,10 @@ bool source_folk_begin(const Game *g,int npc,SourceFolkTalk *t){
     if(!g->terrain->reference_grid||g->mode!=STORY||npc<0||npc>5||!t)return false;
     *t=(SourceFolkTalk){.npc=npc};int variant=0;
     if(npc==0){
+        AccordTalk accord=accord_npc_talk(g,ACCORD_BUNBUKU);
+        if(accord){const PilgrimageStage *scene=accord_talk_stage(accord);t->accord_variant=accord;t->shop=accord==ACCORD_TALK_SHOP;
+            for(unsigned i=0;i<6&&scene->lines[i];i++)t->lines[t->count++]=(SourceTalkLine){accord_talk_speaker(accord,i+1),scene->lines[i]};
+            return t->count>0;}
         t->first=!(g->source_story_flags&1);
         if(!t->first)variant=g->deeds.won?6:g->source_story_flags&2?5:g->shrine_solved&4?4:g->shrine_solved&2?3:g->shrine_solved&1?2:1;
         append_folk(t,0,variant);
@@ -259,6 +263,7 @@ bool source_folk_begin(const Game *g,int npc,SourceFolkTalk *t){
 }
 bool source_folk_finish(Game *g,const SourceFolkTalk *t){
     if(!t||!t->count||!g->terrain->reference_grid||g->mode!=STORY)return false;
+    if(t->accord_variant)return accord_talk_finish(g,(AccordTalk)t->accord_variant);
     if(t->npc==0){
         if(t->first)g->source_story_flags|=1;
         if(t->gift&&!(g->source_folk_flags&SOURCE_LEAF)){
@@ -279,8 +284,8 @@ int source_shop_price(const Game *g,int i){
 }
 const char *source_shop_blocker(const Game *g,int i){
     const SourceShopOffer *o=source_shop_offer(i);if(!o)return "Unknown offer.";
-    if(i==1&&g->hero.rank<5)return "Deep Inkwell requires Glyphcraft rank 5.";
-    if(i==2&&g->hero.rank<3)return "Sharpened Claws requires Glyphcraft rank 3.";
+    if(i==1&&g->hero.rank<5&&!g->pilgrimage.accord)return "Deep Inkwell requires Glyphcraft rank 5.";
+    if(i==2&&g->hero.rank<3&&!g->pilgrimage.accord)return "Sharpened Claws requires Glyphcraft rank 3.";
     if(g->source_shop_bought[i]>=o->limit)return "Sold out.";
     if((i==3&&g->hero.rice>=9)||(i==4&&g->hero.pots>=9))return "Your bag is full.";
     if((o->praise?(int)g->deeds.praise:g->hero.coins)<source_shop_price(g,i))return o->praise?"Not enough praise.":"Not enough mon.";
@@ -346,7 +351,7 @@ void landmarks_source_shrine_step(Game *g){
         char event[96];snprintf(event,sizeof event,"%s is restored!",s->title);
         chronicle_player(g,-1,200+k,event);game_history(g,event);game_notice_for(g,event,7);
     }
-    if(done&&(!g->pilgrimage.enabled||g->pilgrimage.accord||g->pilgrimage.witness)){unsigned n=0;for(uint32_t m=g->shrine_solved;m;m&=m-1)n++;
+    if(done&&(!g->pilgrimage.enabled||g->pilgrimage.witness)){unsigned n=0;for(uint32_t m=g->shrine_solved;m;m&=m-1)n++;
         magic_promote(g,n>=4?5:1+n);}
 }
 bool landmarks_bunbuku_interact(Game *g){

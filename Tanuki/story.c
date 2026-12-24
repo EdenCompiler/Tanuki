@@ -2,6 +2,7 @@
 #include "magic.h"
 #include "landmarks.h"
 #include "community.h"
+#include "life.h"
 #include "village_plan.h"
 #include <math.h>
 #include <stdio.h>
@@ -19,7 +20,7 @@ static void source_supplies(Game *g){g->hero.hp=100;g->hero.ink=g->hero.max_ink;
 enum { STAGE_COUNT = sizeof pilgrimage_stages / sizeof pilgrimage_stages[0],
        ACCORD_COUNT = sizeof accord_stages / sizeof accord_stages[0],
        WITNESS_COUNT = sizeof witness_stages / sizeof witness_stages[0],
-       SOURCE_CAMPAIGN_END=32, SOURCE_WITNESS_END=33, SOURCE_ACCORD_END=34, SOURCE_ACCORD_BOSS=35 };
+       SOURCE_CAMPAIGN_END=32, SOURCE_WITNESS_END=33, SOURCE_ACCORD_END=34, SOURCE_ACCORD_BOSS=35, SOURCE_ACCORD_COURT=36, SOURCE_ACCORD_WIN=37, SOURCE_ACCORD_TALK=40 };
 _Static_assert(sizeof(Pilgrimage)==68,"Keep existing save layout");
 
 unsigned pilgrimage_colours(const Pilgrimage *run) {
@@ -84,21 +85,63 @@ const PilgrimageStage *pilgrimage_current(const Pilgrimage *run){
     if(run->witness&&run->ending)return run->ending==1?&witness_remember:&witness_rest;
     return pilgrimage_stage_at(run,run->stage);
 }
+AccordTalk accord_npc_talk(const Game *g,AccordNPC npc){
+    const Pilgrimage *r=&g->pilgrimage;if(!r->enabled||!source_accord(g,r))return ACCORD_TALK_NONE;
+    /* Source demo-talk consults real world flags, not the active journal row. */
+    if(npc==ACCORD_BUNBUKU)return r->stage>=1?ACCORD_TALK_SHOP:ACCORD_TALK_MEET;
+    if(npc==ACCORD_MOMO&&r->stage>=1&&r->stage<4&&(g->shrine_solved&1))
+        return landmarks_lore_found(g,28)?ACCORD_TALK_RETURN_TALE:ACCORD_TALK_FIND_TALE;
+    if(npc==ACCORD_AZRI&&r->stage>=4&&r->stage<5)return ACCORD_TALK_SUNREED;
+    if(npc==ACCORD_AZRI&&r->stage>=5&&r->stage<7)return (r->stage>=6||r->accomplished)?ACCORD_TALK_PEACE:ACCORD_TALK_WAIT;
+    return ACCORD_TALK_NONE;
+}
+const PilgrimageStage *accord_talk_stage(AccordTalk talk){
+    switch(talk){case ACCORD_TALK_MEET:return &accord_stages[0];case ACCORD_TALK_SHOP:return &source_accord_shop;
+    case ACCORD_TALK_FIND_TALE:return &source_accord_find_tale;case ACCORD_TALK_RETURN_TALE:return &accord_stages[3];
+    case ACCORD_TALK_SUNREED:return &accord_stages[4];case ACCORD_TALK_WAIT:return &source_accord_wait;case ACCORD_TALK_PEACE:return &accord_stages[6];default:return NULL;}
+}
+const char *accord_talk_speaker(AccordTalk talk,unsigned page){
+    switch(talk){case ACCORD_TALK_MEET:return page==2?"Cho":page==4?"Poko":"Bunbuku";
+    case ACCORD_TALK_SHOP:return "Bunbuku";case ACCORD_TALK_FIND_TALE:return "Momo Moonbark";
+    case ACCORD_TALK_RETURN_TALE:return page==4?"Cho":"Momo Moonbark";
+    case ACCORD_TALK_SUNREED:case ACCORD_TALK_PEACE:return page==2?"Poko":page==4?"Cho":"Azri Saffron";
+    case ACCORD_TALK_WAIT:return "Azri Saffron";default:return "";}
+}
+static AccordNPC accord_keeper_id(const Game *g,const Creature *c){
+    if(!c||!c->citizen||c->soldier)return (AccordNPC)-1;
+    uint32_t id=resident_reference_identity(g,c,life_record(g,c));
+    return id==571?ACCORD_MOMO:id==595?ACCORD_AZRI:(AccordNPC)-1;
+}
+bool accord_resident_known(const Game *g,const Creature *c){
+    if(!g->pilgrimage.enabled||!source_accord(g,&g->pilgrimage))return false;
+    AccordNPC id=accord_keeper_id(g,c);
+    return (id==ACCORD_MOMO&&g->pilgrimage.stage>=4)||(id==ACCORD_AZRI&&g->pilgrimage.stage>=5);
+}
 const PilgrimageStage *pilgrimage_dialogue_stage(const Pilgrimage *run){
     if(!run->page)return NULL;
     if(run->dialogue_tag==SOURCE_CAMPAIGN_END)return &source_pilgrimage_ending;
     if(run->dialogue_tag==SOURCE_WITNESS_END)return run->ending==1?&witness_remember:&witness_rest;
     if(run->dialogue_tag==SOURCE_ACCORD_END)return &source_accord_ending;
     if(run->dialogue_tag==SOURCE_ACCORD_BOSS)return &source_accord_boss_intro;
+    if(run->dialogue_tag==SOURCE_ACCORD_COURT)return &accord_stages[1];
+    if(run->dialogue_tag==SOURCE_ACCORD_WIN)return &accord_stages[5];
+    if(run->dialogue_tag>SOURCE_ACCORD_TALK&&run->dialogue_tag<=SOURCE_ACCORD_TALK+ACCORD_TALK_PEACE)return accord_talk_stage((AccordTalk)(run->dialogue_tag-SOURCE_ACCORD_TALK));
     if(run->dialogue_tag)return pilgrimage_stage_at(run,run->dialogue_tag-1u);
     return pilgrimage_current(run);
 }
 bool pilgrimage_dialogue_is_story(const Pilgrimage *run){
-    return run->dialogue_tag>=SOURCE_CAMPAIGN_END||(run->accord&&(run->source_mode&PILGRIMAGE_SOURCE)&&(run->stage==1||run->stage==5));
+    return (run->dialogue_tag>=SOURCE_CAMPAIGN_END&&run->dialogue_tag<=SOURCE_ACCORD_WIN)||
+        (!run->dialogue_tag&&run->accord&&(run->source_mode&PILGRIMAGE_SOURCE)&&(run->stage==1||run->stage==5));
+}
+const char *pilgrimage_story_chapter(const Pilgrimage *run){
+    switch(run->dialogue_tag){case SOURCE_ACCORD_COURT:return "I";case SOURCE_ACCORD_BOSS:case SOURCE_ACCORD_WIN:return "III";case SOURCE_ACCORD_END:return "EPILOGUE";default:break;}
+    if(!run->dialogue_tag&&run->accord&&run->page)return run->stage==1?"I":run->stage==5?"III":NULL;
+    return NULL;
 }
 const char *pilgrimage_dialogue_speaker(const Pilgrimage *run){
     const PilgrimageStage *s=pilgrimage_dialogue_stage(run);if(!s)return "";
     if(pilgrimage_dialogue_is_story(run))return "";
+    if(run->dialogue_tag>SOURCE_ACCORD_TALK&&run->dialogue_tag<=SOURCE_ACCORD_TALK+ACCORD_TALK_PEACE)return accord_talk_speaker((AccordTalk)(run->dialogue_tag-SOURCE_ACCORD_TALK),run->page);
     if(run->source_mode&PILGRIMAGE_SOURCE){
         if(run->accord){switch(run->stage){case 0:return run->page==2?"Cho":run->page==4?"Poko":"Bunbuku";
             case 3:return run->page==4?"Cho":"Momo";
@@ -143,12 +186,24 @@ static Vec3 dry_ground(const Game *g, float x, float z) {
     return wanted;
 }
 
+static bool accord_keeper_position(const Game *g,AccordNPC npc,Vec3 *pos,bool active_only){
+    for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];if(c->alive&&accord_keeper_id(g,c)==npc){*pos=c->body.pos;return true;}}
+    if(!active_only)for(int i=0;i<g->cold_count;i++){const ColdCitizen *p=&g->cold_people[i];Creature c;
+        if(life_cold_snapshot(p,&c)&&accord_keeper_id(g,&c)==npc){*pos=p->pos;return true;}}
+    return false;
+}
+Vec3 pilgrimage_dialogue_position(const Game *g,const Pilgrimage *run){
+    const PilgrimageStage *s=pilgrimage_dialogue_stage(run);if(!s)return g->hero.body.pos;
+    if(source_accord(g,run)){
+        Vec3 pos;const char *name=s->speaker;
+        if(name&&(!strcmp(name,"Momo")||!strcmp(name,"Azri"))&&accord_keeper_position(g,!strcmp(name,"Momo")?ACCORD_MOMO:ACCORD_AZRI,&pos,false))return pos;
+    }
+    return ground_at(g,s->x,s->z);
+}
 Vec3 pilgrimage_target(const Game *g, const Pilgrimage *run) {
     if (!pilgrimage_current(run))return g->hero.body.pos;
     if(source_accord(g,run)&&(run->stage==3||run->stage==4||run->stage==6)){
-        int town=run->stage==3?0:1;const char *name=town==0?"Momo":"Azri";
-        for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];
-            if(c->alive&&c->citizen&&!c->soldier&&c->town==town&&!strcmp(resident_name(c),name))return c->body.pos;}
+        Vec3 pos;if(accord_keeper_position(g,run->stage==3?ACCORD_MOMO:ACCORD_AZRI,&pos,false))return pos;
     }
     return ground_at(g, run->checkpoint_x, run->checkpoint_z);
 }
@@ -266,8 +321,12 @@ static void story_start(Game *g, Pilgrimage *run, bool accord, bool witness) {
     magic_progression_step(g);
     if(source_route(g,run)){if(!witness){source_supplies(g); if(run->serpent){for(int i=0;i<TOWN_COUNT;i++){if(!strcmp(town_defs[i].name,"Lotus Landing"))g->towns[i].trust=12; if(!strcmp(town_defs[i].name,"Sunreed"))g->towns[i].trust=-16;}}}activate(g,run);return;}
     if(source_accord(g,run)){
-        SpellError err;spell_slot_put(&g->hero,0,MANDALA,"inscribe Lantern\nradiance of nearest-lantern becomes 1",&err);
-        spell_slot_put(&g->hero,1,MANDALA,"inscribe Strike\nsend ink with 1 across 8",&err);
+        /* Fresh source demo is unranked: only the real three-light recipe and
+           piercing Strike are equipped before the two NPC lessons. */
+        g->hero.rank=1;g->hero.max_ink=g->hero.ink=8;g->hero.rice=g->hero.pots=0;
+        SpellError err;for(int i=0;i<SPELL_SLOT_COUNT;i++)spell_slot_put(&g->hero,i,MANDALA,"",&err);
+        spell_slot_put(&g->hero,0,MANDALA,"inscribe ThreeLights\nradiance of nearest-lantern becomes 1\nradiance of nearest-lantern becomes 1\nradiance of nearest-lantern becomes 1",&err);
+        spell_slot_put(&g->hero,1,MANDALA,"inscribe Strike\npiercing of nearest-foe becomes 1",&err);
         activate(g,run);return;
     }
     SpellError error;
@@ -388,9 +447,9 @@ void pilgrimage_tick(Game *g, Pilgrimage *run) {
     }
     if (run->accomplished || run->page) return;
     if(source_accord(g,run)){
-        if(run->stage==1){if(g->shrine_solved&1){run->accomplished=true;run->page=1;}return;}
+        if(run->stage==1){if(g->shrine_solved&1){complete_stage(g,run,s);run->dialogue_tag=SOURCE_ACCORD_COURT;run->page=1;}return;}
         if(run->stage==2){if(landmarks_lore_found(g,28))complete_stage(g,run,s);return;}
-        if(run->stage==5&&!run->started&&xzdist(g->hero.body.pos,pilgrimage_target(g,run))<.78f*12.f){
+        if(run->stage==5&&!run->started&&!(g->ring_started&~g->ring_cleared)&&xzdist(g->hero.body.pos,pilgrimage_target(g,run))<.78f*12.f){
             run->started=spawn_wave(g,run,s);if(run->started){run->dialogue_tag=SOURCE_ACCORD_BOSS;run->page=1;}return;
         }
     }
@@ -406,7 +465,7 @@ void pilgrimage_tick(Game *g, Pilgrimage *run) {
         g->hero.coins+=run->accord?20:run->witness?(run->stage==2?12:24):16;
         g->deeds.praise+=run->witness?(run->stage==2?1:2):2;
         g->hero.hp=fminf(100,g->hero.hp+100.f*(run->accord?8:run->witness?(run->stage==2?4:6):5)/source_hero_hearts(g));
-        if(run->accord){run->page=1;return;}complete_stage(g,run,s);return;
+        if(run->accord){complete_stage(g,run,s);run->dialogue_tag=SOURCE_ACCORD_WIN;run->page=1;return;}complete_stage(g,run,s);return;
     }
     if(source_route(g,run)&&!run->witness&&run->stage==1){if(g->shrine_solved&1){run->accomplished=true;complete_stage(g,run,s);}return;}
 
@@ -452,10 +511,12 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
         g->creatures[run->speaker - 1].alive = false;
     if(source_accord(g,run)){
         if(stage==0||stage==4){g->hero.hp=100;g->hero.ink=g->hero.max_ink;if(g->hero.rice<2)g->hero.rice=2;if(g->hero.pots<5)g->hero.pots=5;}
-        if(stage==3){g->towns[0].trust=(int)clampf(g->towns[0].trust+16,-100,100);g->deeds.praise+=2;g->hero.coins+=12;}
-        if(stage==4){g->towns[1].trust=(int)clampf(g->towns[1].trust+8,-100,100);SpellError err;
-            spell_slot_put(&g->hero,2,MANDALA,"inscribe Closing\nclose nearest-gaping",&err);}
-        if(stage==6){g->towns[0].trust=(int)clampf(g->towns[0].trust+12,-100,100);g->towns[1].trust=(int)clampf(g->towns[1].trust+28,-100,100);g->deeds.praise+=3;g->hero.coins+=30;
+        if(stage==3){community_source_reputation(g,0,16);g->deeds.praise+=2;g->hero.coins+=12;}
+        if(stage==4){community_source_reputation(g,1,8);SpellError err;
+            spell_slot_put(&g->hero,2,MANDALA,"inscribe Closing\nclose nearest-gaping",&err);
+            if(!g->hero.spell_slots[3][0])spell_slot_put(&g->hero,3,MANDALA,"inscribe Monsoon\nmonsoon of nearest-foe becomes 1",&err);
+            if(!g->hero.spell_slots[4][0])spell_slot_put(&g->hero,4,MANDALA,"inscribe Surge\nconduction of nearest-foe becomes 1",&err);}
+        if(stage==6){community_source_reputation(g,0,12);community_source_reputation(g,1,28);g->deeds.praise+=3;g->hero.coins+=30;
             int slot=reserve_object(g);if(slot>=0){Vec3 p=village_world(1,4.5f,1);p=ground_at(g,p.x,p.z);g->source_object_ids[slot]=source_entity_create(g);g->objects[slot]=(WorldObject){.body={.pos=p,.mass=5,.radius=.23f},.kind=OBJECT_LANTERN,.radiance=1,.integrity=30,.active=true};}}
         float x=run->checkpoint_x,z=run->checkpoint_z;bool last=stage+1u>=ACCORD_COUNT;
         *run=(Pilgrimage){.stage=stage+1,.enabled=true,.accord=true,.serpent=run->serpent,.source_mode=PILGRIMAGE_SOURCE,
@@ -464,7 +525,7 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
     }
     if(source_route(g,run)){
         bool witness=run->witness,serpent=run->serpent;float x=run->checkpoint_x,z=run->checkpoint_z;
-        if(!witness){g->hero.coins+=5;g->deeds.praise++;if(serpent&&stage==3)for(int i=0;i<TOWN_COUNT;i++)if(!strcmp(town_defs[i].name,"Lotus Landing"))g->towns[i].trust=(int)clampf(g->towns[i].trust+8,-100,100);}
+        if(!witness){g->hero.coins+=5;g->deeds.praise++;if(serpent&&stage==3)for(int i=0;i<TOWN_COUNT;i++)if(!strcmp(town_defs[i].name,"Lotus Landing"))community_source_reputation(g,i,8);}
         bool talk=!witness||s->action==PILGRIM_TALK;
         *run=(Pilgrimage){.stage=stage+1,.enabled=true,.finished=stage+1u>=pilgrimage_route_length(run),
             .serpent=serpent,.witness=witness,.source_mode=run->source_mode|PILGRIMAGE_SOURCE,.dialogue_tag=talk?stage+1:0,.page=talk?1:0,
@@ -529,9 +590,31 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
     }
 }
 
+bool accord_talk_finish(Game *g,AccordTalk talk){
+    Pilgrimage *r=&g->pilgrimage;if(!source_accord(g,r))return false;
+    AccordNPC npc=talk<=ACCORD_TALK_SHOP?ACCORD_BUNBUKU:talk<=ACCORD_TALK_RETURN_TALE?ACCORD_MOMO:ACCORD_AZRI;
+    if(accord_npc_talk(g,npc)!=talk)return false;
+    if(talk==ACCORD_TALK_SHOP)return true;
+    int stage=talk==ACCORD_TALK_MEET?0:talk==ACCORD_TALK_RETURN_TALE?3:talk==ACCORD_TALK_SUNREED?4:talk==ACCORD_TALK_PEACE?6:-1;
+    if(stage>=0){r->stage=(uint8_t)stage;complete_stage(g,r,&accord_stages[stage]);}
+    return false;
+}
+static bool accord_start_near(Game *g,Pilgrimage *r){
+    if((g->ring_started&~g->ring_cleared)||(r->started&&!r->accomplished))return false;
+    float distance=3.4f;AccordNPC npc=(AccordNPC)-1;Vec3 p=V3(5,0,3);
+    float d=xzdist(p,g->hero.body.pos);if(d<distance){npc=ACCORD_BUNBUKU;distance=d;}
+    /* Exact source selects the closest NPC. Ordinary citizens must not lose
+       their own dialogue to a farther keeper with an Accord branch. */
+    int slot=community_nearest_resident(g,distance);
+    if(slot>=0)npc=accord_keeper_id(g,&g->creatures[slot]);
+    if((int)npc<0)return false;
+    AccordTalk talk=accord_npc_talk(g,npc);if(talk==ACCORD_TALK_NONE||talk==ACCORD_TALK_SHOP)return false;
+    r->dialogue_tag=SOURCE_ACCORD_TALK+talk;r->page=1;g->hero.body.velocity=V3(0,0,0);return true;
+}
 static void source_dialogue_close(Game *g,Pilgrimage *run){
     uint8_t tag=run->dialogue_tag;
-    if(tag==SOURCE_ACCORD_BOSS){run->dialogue_tag=0;run->page=0;return;}
+    if(tag>SOURCE_ACCORD_TALK&&tag<=SOURCE_ACCORD_TALK+ACCORD_TALK_PEACE){run->dialogue_tag=0;run->page=0;accord_talk_finish(g,(AccordTalk)(tag-SOURCE_ACCORD_TALK));return;}
+    if(tag==SOURCE_ACCORD_BOSS||tag==SOURCE_ACCORD_COURT||tag==SOURCE_ACCORD_WIN){run->dialogue_tag=0;run->page=0;return;}
     if(tag==STAGE_COUNT&&!run->witness){run->dialogue_tag=SOURCE_CAMPAIGN_END;run->page=1;return;}
     run->dialogue_tag=0;run->page=0;
     if(!run->finished)activate(g,run);
@@ -543,6 +626,7 @@ void pilgrimage_skip_dialogue(Game *g,Pilgrimage *run){
 }
 bool pilgrimage_interact(Game *g, Pilgrimage *run) {
     if(run->dialogue_tag&&run->page){if(++run->page>pilgrimage_dialogue_count(run))source_dialogue_close(g,run);return true;}
+    if(source_accord(g,run)&&!run->page)return accord_start_near(g,run);
     const PilgrimageStage *s = pilgrimage_current(run);
     if (!s)
         return false;

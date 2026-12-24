@@ -21,6 +21,7 @@
 #include "combat.h"
 #include "military.h"
 #include "conquest.h"
+#include "story.h"
 #include "projectile_trace.h"
 #include "room_plan.h"
 #include "village_plan.h"
@@ -642,7 +643,7 @@ void game_civic_reference_turn(Game *g){
         if(!v->destroyed&&v->population>0)v->turns++;
         economy_produce(g,i,count_buildings(g,i,FARM),count_buildings(g,i,WORKSHOP),count_buildings(g,i,HOME));
         v->wealth=(int)fminf(200,v->wealth+v->population/3);
-        if(v->suspicion>0)v->suspicion--;
+        /* Source suspicion uses the timestamped school-law clock, not civic turns. */
     }
     economy_dispatch(g);
     for(int i=0;i<TOWN_COUNT;i++)game_civic_growth_step(g,i);
@@ -784,6 +785,7 @@ static void weave_impulse(Body *body,Vec3 impulse,float dt,float cap,bool horizo
     if(speed>cap){body->velocity.x*=cap/speed;body->velocity.z*=cap/speed;}
 }
 static void field_witness(Game *g, Field *f) {
+    if(g->terrain->reference_grid){if(!f->atmospheric)community_source_field_witness(g,f,NULL);return;}
     if (f->witnessed || g->mode != STORY)
         return;
     int town = game_nearest_town(f->pos, 75);
@@ -1052,7 +1054,7 @@ void game_step_fields(Game *g,float dt){
     for(int i=0;i<MAX_FIELDS;i++){
         if(source&&g->fields[i].active&&g->fields[i].atmospheric!=(phase==1))continue;
         Field *f=&g->fields[i];
-        if(!f->active){g->field_dose_time[i]=0;g->weave_runtime[i].initialized=false;continue;}
+        if(!f->active){g->field_dose_time[i]=0;g->weave_runtime[i].initialized=false;g->source_field_reported[i]=0;continue;}
         WeaveRuntime *clock=weave_clock(g,f);
         if(g->field_dose_time[i]>0){
             g->field_dose_time[i]=fmaxf(0,g->field_dose_time[i]-dt);
@@ -1221,7 +1223,7 @@ void game_interact(Game *g) {
     int t = game_nearest_town(g->hero.body.pos, 70);
     if (t >= 0) {
         Town *v = &g->towns[t];
-        if (v->suspicion >= 25 || v->trust < 0)
+        if ((g->terrain->reference_grid?community_source_suspicion(g,t):v->suspicion) >= 25 || v->trust < 0)
             game_notice(g, "Local traders refuse service. Help residents to earn trust.");
         else {
             char msg[120];
@@ -1772,7 +1774,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 65 };
+enum { C_SAVE_VERSION = 66 };
 typedef struct {size_t begin,bytes;} SaveGap;
 #define OLD_BUILDINGS 144u
 #define OLD_ROADS 96u
@@ -1832,6 +1834,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 65 && h.size == offsetof(Game,source_suspicion_at)) ||
                (h.version == 64 && h.size == offsetof(Game,source_social_village)) ||
                (h.version == 63 && h.size == offsetof(Game,conquest)) ||
                (h.version == 62 && h.size == offsetof(Game,source_military_guards)) ||
@@ -1933,7 +1936,14 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
             !isfinite(m->ready)||!isfinite(m->strike_at)||(m->striking&&!m->target_player&&!m->target_id)))return false;
     }
     if(!conquest_valid(&tmp))return false;
+    if(tmp.pilgrimage.source_mode>3||tmp.pilgrimage.stage>pilgrimage_route_length(&tmp.pilgrimage))return false;
+    unsigned tag=tmp.pilgrimage.dialogue_tag;
+    if(tag>0&&!(tag<=29||(tag>=32&&tag<=37)||(tag>=41&&tag<=47)))return false;
     if(tmp.source_raid_active>>TOWN_COUNT)return false;
+    for(int t=0;t<TOWN_COUNT;t++)if(!isfinite(tmp.source_suspicion_at[t])||tmp.source_suspicion_at[t]<0||tmp.source_suspicion_at[t]>tmp.time+.01f)return false;
+    for(int i=0;i<MAX_FIELDS;i++)if(tmp.source_field_reported[i]>>TOWN_COUNT)return false;
+    for(int t=0;t<TOWN_COUNT;t++)if(!isfinite(tmp.source_claw_alarm[t])||tmp.source_claw_alarm[t]<0)return false;
+    if(!isfinite(tmp.source_last_weaving_until)||tmp.source_last_weaving_until<0||tmp.source_last_weaving_town>TOWN_COUNT)return false;
     for(int t=0;t<TOWN_COUNT;t++)if(tmp.source_social_village[t]>15||!isfinite(tmp.source_raid_next[t])||tmp.source_raid_next[t]<0)return false;
     if(tmp.source_adventure_difficulty>2)return false;
     if(!isfinite(vlen(tmp.source_hero_momentum))||!isfinite(vlen(tmp.source_hero_drift)))return false;
@@ -2035,6 +2045,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(h.version<66)for(int t=0;t<TOWN_COUNT;t++)g->source_suspicion_at[t]=g->time;
     if(terrain->reference_grid&&g->mode==STORY&&!strcmp(g->hero.spell_slots[4],"inscribe Mending\nmending of self becomes 5"))
         snprintf(g->hero.spell_slots[4],sizeof g->hero.spell_slots[4],"inscribe Mending\nmending of self becomes 1");
     if(h.version<52)deeds_migrate_foes(g);

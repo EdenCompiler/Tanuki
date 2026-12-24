@@ -9,6 +9,10 @@
 #include "bestiary.h"
 #include "deeds.h"
 #include "gear.h"
+#include "life.h"
+#include "workshop.h"
+#include <stdlib.h>
+#include <ctype.h>
 #include "magic.h"
 #include <stdio.h>
 #include <string.h>
@@ -74,6 +78,68 @@ bool journal_objective_target(const Game *g,Vec3 *target){
 static bool is_folk(const Creature *c) {
     return c->alive && c->citizen && c->sapient;
 }
+/* Source journal is a stable-world census. Streaming a resident out of the
+ * actor pool must not erase their name, friendship, or pending favor. */
+typedef struct {uint32_t identity;uint16_t index;uint8_t cold,priority;} JournalResident;
+static bool resident_eligible(const Creature *c){return c->alive&&c->citizen&&c->sapient&&!c->soldier&&c->town>=0&&c->town<TOWN_COUNT;}
+static bool resident_met(const Game*g,const Creature*c){return c->met||accord_resident_known(g,c);}
+static unsigned resident_priority(const Game*g,const Creature*c){
+    return c->favor?0:c->relation>=25?1:resident_met(g,c)?2:3;
+}
+static int resident_sort(const void *a,const void *b){
+    const JournalResident *x=a,*y=b;
+    if(x->priority!=y->priority)return (int)x->priority-(int)y->priority;
+    return x->identity<y->identity?-1:x->identity>y->identity?1:0;
+}
+static int resident_roster(const Game*g,JournalResident*out){
+    int n=0;
+    for(int i=0;i<g->creature_count;i++){
+        const Creature *c=&g->creatures[i];if(!resident_eligible(c))continue;
+        if(out)out[n]=(JournalResident){resident_reference_identity(g,c,life_record(g,c)),i,0,resident_priority(g,c)};
+        n++;
+    }
+    for(int i=0;i<g->cold_count;i++){
+        const ColdCitizen *p=&g->cold_people[i];Creature c;
+        if(!life_cold_snapshot(p,&c)||!resident_eligible(&c))continue;
+        if(out)out[n]=(JournalResident){resident_reference_identity(g,&c,&p->life),i,1,resident_priority(g,&c)};
+        n++;
+    }
+    if(out)qsort(out,n,sizeof *out,resident_sort);
+    return n;
+}
+static bool resident_source_journal_entry(const Game*g,int index,JournalEntry*out){
+    JournalResident roster[MAX_CREATURES+COLD_CITIZEN_LIMIT];
+    int n=resident_roster(g,roster);if(index<0||index>=n)return false;
+    JournalResident r=roster[index];Creature copy;
+    const Creature*c;const ResidentLife*l;
+    if(r.cold){const ColdCitizen *p=g->cold_people+r.index;if(!life_cold_snapshot(p,&copy))return false;c=&copy;l=&p->life;}
+    else{c=g->creatures+r.index;l=life_record(g,c);}
+    bool met=resident_met(g,c);out->complete=met;
+    const char *activity_names[]={"Resting near home","Working","Visiting neighbors","Meal break"};
+    int act=resident_reference_activity(g,c,l);
+    static const char *const work[]={"market","outer gate","garden","guild hall","workshop","well"};
+    char relation[256]="",favor[80]="",connections[120]="";
+    if(met){
+        if(c->favor)snprintf(favor,sizeof favor,"Favor: %s. ",resident_source_favor_label(c,false));
+        else if(c->merit&4)snprintf(favor,sizeof favor,"Favor fulfilled. ");
+        const char *stance=c->social_stance==1?"Supports reconciliation.":c->social_stance==2?"Remembers your faction choice.":c->social_stance==3?"Remembers your dismissal.":"";
+        resident_source_journal_connections(g,c,connections,sizeof connections);
+        snprintf(relation,sizeof relation,"%s (%+d). %s%s Close to: %s.",resident_rank(c),c->relation,favor,stance,connections);
+    }
+    snprintf(out->title,sizeof out->title,"%s%s / %s",c->favor?"[!] ":c->relation>=25?"[*] ":"",resident_name(c),resident_job(c));
+    const char *lineage=c->species==HUMAN?"Human":c->handborn?"Handborn":"Firstborn";
+    const char *form=c->species==HUMAN?"biped":c->species==SERPENT?(c->handborn?"serpentfolk":"serpentine"):(c->handborn?"biped":"quadruped");
+    char workplace[120];const char *place=work[c->job%6];
+    if(c->town==3&&c->role==3&&c->job==JOB_HALL)place=heritage_title(7);
+    else if(c->role==4&&c->job==JOB_WORKSHOP){int site=c->town==0?1:c->town==1?5:c->town==2?3:-1;if(site>=0)place=heritage_title(site);}
+    snprintf(workplace,sizeof workplace,"%s",!strncmp(place,"The ",4)?place+4:place);
+    for(char *p=workplace;*p;p++)*p=(char)tolower((unsigned char)*p);
+    snprintf(out->detail,sizeof out->detail,"%s. %s / %s, %s (%s). %s. Workplace: %s. %s. %s %s",
+        town_defs[c->town].name,resident_temperament(c),lineage,c->species==SERPENT?"Snake":workshop_species_name(c->species),form,
+        activity_names[act>=0&&act<4?act:0],workplace,met?"You have met":"Not met yet",
+        met?resident_source_voice(c):"Talk to learn more.",met?relation:"");
+    return true;
+}
 static bool is_foe(int s) {
     return beast_spec((Species)s) != NULL;
 }
@@ -103,6 +169,7 @@ int journal_count(const Game *g, const ModRegistry *mods, int tab) {
     case JOURNAL_REPUTATION:
         return TOWN_COUNT;
     case JOURNAL_FOLK:
+        if(g->terrain->reference_grid&&g->mode==STORY)return resident_roster(g,NULL);
         for (int k = 0; k < g->creature_count; k++)
             count += is_folk(&g->creatures[k]);
         return count;
@@ -294,12 +361,13 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
         const Town *v = &g->towns[index];
         snprintf(out->title, sizeof out->title, "%s", town_defs[index].name);
         snprintf(out->detail, sizeof out->detail,
-                 "%s. Trust %d. Suspicion %d. Devotion %d. Population %d. %s",
-                 town_defs[index].sector, v->trust, v->suspicion, v->devotion, v->population,
-                 faith_tradition(index));
+                 "%s. Trust %d. Forbidden-magic suspicion %d/100. Incidents %u. Devotion %d. Population %d. %s",
+                 town_defs[index].sector, v->trust, g->terrain->reference_grid?community_source_suspicion(g,index):v->suspicion,
+                 g->source_weaving_incidents[index],v->devotion, v->population, faith_tradition(index));
         return true;
     }
     if (tab == JOURNAL_FOLK) {
+        if(g->terrain->reference_grid&&g->mode==STORY)return resident_source_journal_entry(g,index,out);
         for (int k = 0; k < g->creature_count; k++)
             if (is_folk(&g->creatures[k]) && !index--) {
                 const Creature *c = &g->creatures[k];

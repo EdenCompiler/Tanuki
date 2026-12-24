@@ -55,3 +55,5 @@ Some source repeat NPC conversations outside active Accord phases retain the
 existing generic response. The public-magic eyewitness law/suspicion clock
 still needs a separate source-law pass. Pixel-identical visuals, original
 audio reproduction, and physical Android performance have not been claimed.
+
+These remaining conversation and school-law differences were addressed in [0.157](R39-SCHOOL-LAW-AND-ACCORD.md).

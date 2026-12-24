@@ -77,7 +77,7 @@ static void finish(Game *g,int slot,bool success){
     Caravan *c=&g->caravans[slot];CaravanJourney *j=&g->journeys[slot];int kind=j->event;
     caravan_cancel(g,slot);
     if(success){
-        int reward=kind==CARAVAN_REPAIR?6:12;g->hero.coins+=reward;g->towns[c->from].trust+=kind==CARAVAN_REPAIR?6:10;
+        int reward=kind==CARAVAN_REPAIR?6:12;g->hero.coins+=reward;if(g->terrain->reference_grid)community_source_reputation(g,c->from,kind==CARAVAN_REPAIR?6:10);else g->towns[c->from].trust+=kind==CARAVAN_REPAIR?6:10;
         j->outcome=1;game_notice(g,kind==CARAVAN_REPAIR?"Axle repaired! Supplies are moving again. +6 mon":"Caravan rescued! Supplies are safe. +12 mon");
         community_record(g,CIVIC_PLAYER,c->from,kind==CARAVAN_REPAIR?"The wanderer repaired a trade wagon.":"The wanderer rescued a trade caravan.");
     }else{
@@ -155,7 +155,7 @@ bool caravan_interact(Game *g,int i){
         finish(g,i,true);return true;
     }
     int t=g->caravans[i].from;
-    if(g->towns[t].trust<0||g->towns[t].suspicion>=25){game_notice(g,"The traders do not trust you yet.");return true;}
+    if(g->towns[t].trust<0||community_source_suspicion(g,t)>=25){game_notice(g,"The traders do not trust you yet.");return true;}
     return false;
 }
 

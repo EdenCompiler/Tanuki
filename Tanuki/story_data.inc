@@ -265,6 +265,12 @@ static const PilgrimageStage accord_stages[] = {
         "Agreed. I'll send a caravan of grain and a letter of apology. You have a home at our hearth, little magician.",
         "One small line healed. But what wrote the creature into the road? The Moon is still missing its closing parenthesis."}}
 };
+static const PilgrimageStage source_accord_shop={.title="Bunbuku",.speaker="Bunbuku",.x=5,.z=3,.lines={
+    "The Court will guide you. Follow the gold mark, young one.","If you need supplies, I can spare some tea and rice."}};
+static const PilgrimageStage source_accord_find_tale={.title="Momo",.speaker="Momo",.x=-310.6223f,.z=-99.1128f,.lines={
+    "Our courier lost a tale in the square. Find the glowing page; it explains why the lantern matters."}};
+static const PilgrimageStage source_accord_wait={.title="Azri",.speaker="Azri",.x=320.5995f,.z=104.1162f,.lines={
+    "The gate leads to the trade road. Bring back the light when the ring is silent."}};
 static const PilgrimageStage source_accord_ending={.title="The Lantern Accord",.speaker="",.lines={
     "At dusk, Sunreed's caravans hang Petalbrook's lantern at the gate. For the first time in years, both peoples share its light.",
     "The road opens. Poko looks back and sees the ink turn into a tiny closing parenthesis. Cho whispers: 'One chapter has an ending. The whole valley is still waiting.'",

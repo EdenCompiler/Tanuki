@@ -740,6 +740,24 @@ static void source_resident_walk(Game *g,Creature *c,ResidentLife *l,ResidentRou
             r->ready=false;l->door=0;
             source_frontier_walk(g,c,goal,dt,speed);continue;
         }
+        /* Frontier villagers react to the separate short civilian alarm;
+           military aggression has its own 50-second clock. Friends instead
+           greet the player without rerouting their scheduled destination. */
+        float pd=xzdist(c->body.pos,g->hero.body.pos);
+        bool near=pd<2.4f,alarm=g->source_claw_alarm[c->town]>0&&g->time<g->source_claw_alarm[c->town]+6.8f&&pd<12.f;
+        float courage=resident_source_courage(c);
+        bool brave=courage>.75f&&!strcmp(resident_job(c),"Watch");
+        if(!l->room&&((alarm&&!brave)||(near&&c->relation<=-12))){
+            Vec3 d=vsub(c->body.pos,g->hero.body.pos);d.y=0;
+            m->activity=4;r->ready=false;l->door=0;
+            source_frontier_walk(g,c,vadd(c->body.pos,vmul(vunit(d),6)),dt,2.4f+.8f*(1.f-courage));
+            continue;
+        }
+        if(near&&!alarm&&(c->relation>=25||(g->towns[c->town].trust>=10&&resident_culture_sociability(c)>.76f))){
+            Vec3 d=vsub(g->hero.body.pos,c->body.pos);c->yaw=atan2f(d.x,d.z);m->activity=2;r->ready=false;
+            continue;
+        }
+        if(alarm&&brave){activity=4;m->activity=4;}
         int target=0;Vec3 work_goal={0};
         bool project=false;
         if(activity==1){

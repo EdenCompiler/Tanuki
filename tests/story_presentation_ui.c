@@ -45,6 +45,14 @@ int main(void){
  a->mobile=true;click(a,450,506);assert(a->resident_social_phase==3);
  key(a,KEY_ENTER);assert(a->resident_social_phase==1);
  key(a,KEY_ESC);assert(a->screen==PLAY);
+ a->game.source_last_weaving_town=2;a->game.source_last_weaving_loss=-18;a->game.source_last_weaving_heat=28;
+ a->game.source_last_weaving_until=a->game.time+5;a->game.towns[1].suspicion=28;a->game.source_suspicion_at[1]=a->game.time;
+ app_render(a,1280,720);assert(renderer_capture(&a->renderer,"build/story-law-alert.ppm"));
+ key(a,KEY_J);a->journal_tab=JOURNAL_REPUTATION;app_render(a,1280,720);assert(renderer_capture(&a->renderer,"build/story-reputation.ppm"));
+ key(a,KEY_ESC);a->mobile=false;
+ a->screen=CHARACTER_SELECT;a->selection=0;a->mode=STORY;a->launch_story_kind=2;key(a,KEY_ENTER);
+ assert(a->screen==STORY_CARD&&a->story_card_kind==2);app_render(a,1280,720);
+ assert(renderer_capture(&a->renderer,"build/story-accord-chapter.ppm"));
  app_destroy(a);free(a);SDL_GL_DeleteContext(gl);SDL_DestroyWindow(w);SDL_Quit();
- puts("Story UI: source chapter card, 29-item journal, committed Cho dialogue, resident introduction/hub/stance and mobile response passed.");return 0;
+ puts("Story UI: source chapter card, 29-item journal, committed Cho dialogue, resident hub, mobile response, law alert, reputation and cinematic Accord card passed.");return 0;
 }

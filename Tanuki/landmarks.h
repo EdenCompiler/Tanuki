@@ -31,7 +31,7 @@ void landmarks_ring_clamp(Game *g);
 void landmarks_ring_reset(Game *g);
 enum { SOURCE_SHOP_COUNT=5,SOURCE_FOLK_LINES=12,SOURCE_LEAF=16,SOURCE_MARGINS=32 };
 typedef struct {const char *speaker,*text;} SourceTalkLine;
-typedef struct {uint8_t npc,count;bool shop,first,gift,call;SourceTalkLine lines[SOURCE_FOLK_LINES];char dynamic[256];} SourceFolkTalk;
+typedef struct {uint8_t npc,count,accord_variant;bool shop,first,gift,call;SourceTalkLine lines[SOURCE_FOLK_LINES];char dynamic[256];} SourceFolkTalk;
 typedef struct {const char *name,*description;uint8_t praise,limit,prices[3];} SourceShopOffer;
 bool source_folk_begin(const Game *g,int npc,SourceFolkTalk *talk);
 bool source_folk_finish(Game *g,const SourceFolkTalk *talk);
