@@ -42,12 +42,18 @@ typedef struct {
     Material material;
 } ForageDef;
 extern const ForageDef forage_defs[12];
+enum { SOURCE_FORAGE_COUNT=21 };
+int gear_forage_count(const Game *g);
+const ForageDef *gear_forage_def(const Game *g,int index);
+float gear_forage_ready(const Game *g,int index);
+int gear_near_forage(const Game *g);
+bool gear_equip_default(Game *g,GearSlot slot);
 int gear_rank(const Hero *hero);
 GearStats gear_stats(const Hero *hero);
 bool gear_craft(Game *g, GearId id);
 bool gear_equip(Game *g, GearId id);
 bool gear_use(Game *g, bool ink);
 void gear_loot(Game *g, const Creature *creature);
-void gear_collect(Game *g);
+void gear_collect(Game *g,float dt);
 bool gear_forage(Game *g);
 #endif

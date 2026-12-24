@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.130 R39 ruin progression and collision)
+# Tanuki and the Quoted Moon — Leaf native C port (0.131 R39 material and crafting progression)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -572,3 +572,7 @@ See [R39 merchant parity](docs/R39-MERCHANT-PARITY.md) for original named charac
 ## 0.130 — Ruins
 
 See [R39 ruin parity](docs/R39-RUIN-PARITY.md) for the original guardian registry, physical collision catalogue, rewards and autosaves.
+
+## 0.131 — Equipment and materials
+
+See [R39 gear parity](docs/R39-GEAR-PARITY.md) for source crafting transactions, all forage nodes, and material pickup lifetimes.

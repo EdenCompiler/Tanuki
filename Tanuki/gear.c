@@ -3,6 +3,9 @@
 #include "encounters.h"
 #include "climate.h"
 #include "bestiary.h"
+#include "landmarks.h"
+typedef struct {Species species;Material material;uint8_t amount,xp;} SourceLootDef;
+#include "r39_gear.h"
 #include <stdio.h>
 const char *const material_names[MATERIAL_COUNT] = {"Ink shard",    "Briar fiber", "Lantern dust",
                                                     "Folded paper", "Moon glass",  "Iron scale",
@@ -107,6 +110,29 @@ const ForageDef forage_defs[12] = {
     {{-10, 0, -14}, RICE_GRAIN},  {{-14, 0, 18}, MOTH_DUST},     {{14, 0, -7}, IRON_SCALE},
     {{-310, 0, -78}, MOTH_DUST},  {{330, 0, 109}, FOLDED_PAPER}, {{-70, 0, 340}, MOON_GLASS},
     {{175, 0, -300}, RICE_GRAIN}, {{-525, 0, 270}, RICE_GRAIN},  {{550, 0, -250}, IRON_SCALE}};
+static bool source_gear(const Game *g){return g->terrain&&g->terrain->reference_grid&&g->mode==STORY;}
+int gear_forage_count(const Game *g){return source_gear(g)?SOURCE_FORAGE_COUNT:12;}
+const ForageDef *gear_forage_def(const Game *g,int i){
+    if(i<0||i>=gear_forage_count(g))return NULL;
+    return (source_gear(g)?source_forage_defs:forage_defs)+i;
+}
+float gear_forage_ready(const Game *g,int i){
+    return source_gear(g)?g->source_forage_ready[i]:g->forage_ready[i];
+}
+int gear_near_forage(const Game *g){
+    for(int i=0;i<gear_forage_count(g);i++){
+        const ForageDef *p=gear_forage_def(g,i);
+        if(xzdist(g->hero.body.pos,p->pos)>=(source_gear(g)?2.f:2.7f))continue;
+        if(source_gear(g)&&(gear_forage_ready(g,i)>g->time||
+            fabsf(g->hero.body.pos.y-terrain_height(g->terrain,p->pos.x,p->pos.z))>=1.f))continue;
+        return i;
+    }
+    return -1;
+}
+bool gear_equip_default(Game *g,GearSlot slot){
+    if(slot<BRUSH||slot>WRAP)return false;
+    g->hero.equipped[slot]=0;game_notice(g,"Default equipment restored.");return true;
+}
 int gear_rank(const Hero *h) {
     return h->gear_xp >= 80   ? 5
            : h->gear_xp >= 46 ? 4
@@ -145,8 +171,10 @@ bool gear_craft(Game *g, GearId id) {
         return false;
     Hero *h = &g->hero;
     const Recipe *r = &gear_recipes[id];
-    if (id < RICE_BALL && (h->owned_gear & (1u << id)))
-        return gear_equip(g, id);
+    if (id < RICE_BALL && (h->owned_gear & (1u << id))){
+        if(source_gear(g)){game_notice(g,"Already crafted.");return false;}
+        return gear_equip(g,id);
+    }
     if (g->mode != SANDBOX) {
         if (gear_rank(h) < r->rank) {
             game_notice(g, "Crafting mastery is too low.");
@@ -178,10 +206,11 @@ bool gear_craft(Game *g, GearId id) {
     else {
         h->owned_gear |= (uint16_t)(1u << id);
         h->gear_xp += 3;
-        gear_equip(g, id);
+        if(source_gear(g)){if(h->gear_xp>10000)h->gear_xp=10000;}
+        else gear_equip(g,id);
     }
     char msg[80];
-    snprintf(msg, sizeof msg, "Crafted %s.", r->name);
+    snprintf(msg, sizeof msg, source_gear(g)&&id<RICE_BALL?"Crafted %s. Equip it from Loadout.":"Crafted %s.", r->name);
     game_notice(g, msg);
     return true;
 }
@@ -209,63 +238,63 @@ bool gear_use(Game *g, bool ink) {
     if (ink)
         h->ink = fminf(h->max_ink,h->ink+(g->mode==STORY?fmaxf(2,.65f*h->max_ink):12));
     else
-        h->hp = fminf(100, h->hp + 25);
+        h->hp = fminf(100, h->hp + (source_gear(g)?300.f/source_hero_hearts(g):25.f));
     game_notice(g, ink ? "Ink replenished." : "Ate a rice ball.");
     return true;
 }
-void gear_loot(Game *g, const Creature *c) {
-    if (g->mode == ARENA || g->mode == WAVES || g->mode == TRAINING || c->citizen)
-        return;
-    Material mat = beast_is_boss(c->species) ? RUNE_STONE
-                   : (c->species == WOLF || c->species == BRIAR_MAW) ? BRIAR_FIBER
-                   : (c->species == CRANE || c->species == PAPER_MANTIS) ? FOLDED_PAPER
-                   : c->species == GLASS_WISP ? MOON_GLASS
-                   : c->species == WISP      ? INK_SHARD
-                                             : MOTH_DUST;
-    for (int i = 0; i < MAX_LOOT; i++)
-        if (!g->loot[i].active) {
-            g->loot[i] = (Loot){.pos = c->body.pos,
-                                .material = mat,
-                                .amount = beast_is_boss(c->species) ? 3 : 2,
-                                .active = true};
-            break;
+void gear_loot(Game *g,const Creature *c){
+    if(g->mode==ARENA||g->mode==WAVES||g->mode==TRAINING||c->citizen)return;
+    bool src=source_gear(g);Material mat=INK_SHARD;int amount=2,xp=2;
+    if(src){
+        if(c->minion||c->species==RIVAL_GAMA||c->species==RIVAL_KON||c->species==RIVAL_FUKURO||c->species==RIVAL_DARUMA||trial_active(g))return;
+        for(size_t j=0;j<sizeof source_loot_defs/sizeof *source_loot_defs;j++)if(source_loot_defs[j].species==c->species){
+            mat=source_loot_defs[j].material;amount=source_loot_defs[j].amount;xp=source_loot_defs[j].xp;break;
         }
-    g->hero.gear_xp += beast_is_boss(c->species) ? 8 : 2;
+    }else{
+        mat=beast_is_boss(c->species)?RUNE_STONE:(c->species==WOLF||c->species==BRIAR_MAW)?BRIAR_FIBER:
+            (c->species==CRANE||c->species==PAPER_MANTIS)?FOLDED_PAPER:c->species==GLASS_WISP?MOON_GLASS:c->species==WISP?INK_SHARD:MOTH_DUST;
+        amount=beast_is_boss(c->species)?3:2;xp=beast_is_boss(c->species)?8:2;
+    }
+    for(int i=0;i<MAX_LOOT;i++)if(!g->loot[i].active){
+        Vec3 p=c->body.pos;if(src){
+            p.x+=.75f;p.z-=.70f;p.y=terrain_height(g->terrain,p.x,p.z);g->source_loot_born[i]=g->time;
+        }
+        g->loot[i]=(Loot){.pos=p,.material=mat,.amount=amount,.active=true};break;
+    }
+    g->hero.gear_xp+=xp;if(src&&g->hero.gear_xp>10000)g->hero.gear_xp=10000;
 }
-void gear_collect(Game *g) {
-    for (int i = 0; i < MAX_LOOT; i++) {
-        Loot *l = &g->loot[i];
-        if (!l->active || xzdist(g->hero.body.pos, l->pos) > 1.8f)
-            continue;
-        l->active = false;
-        int *m = &g->hero.materials[l->material];
-        *m += l->amount;
-        if (*m > 99)
-            *m = 99;
-        char msg[80];
-        snprintf(msg, sizeof msg, "+%d %s", l->amount, material_names[l->material]);
-        game_notice(g, msg);
+void gear_collect(Game *g,float dt){
+    bool src=source_gear(g);
+    for(int i=0;i<MAX_LOOT;i++){
+        Loot *l=g->loot+i;if(!l->active)continue;
+        float dist=xzdist(g->hero.body.pos,l->pos);
+        if(src){
+            float age=g->time-g->source_loot_born[i];
+            if(age>40.f){l->active=false;continue;}
+            if(!(dist<1.6f&&age>.4f)){
+                if(dist<5.5f&&age>.6f&&dist>.00001f){
+                    float k=9.f*dt/dist;l->pos.x+=(g->hero.body.pos.x-l->pos.x)*k;l->pos.z+=(g->hero.body.pos.z-l->pos.z)*k;
+                    l->pos.y=terrain_height(g->terrain,l->pos.x,l->pos.z);
+                }
+                continue;
+            }
+        }else if(dist>1.8f)continue;
+        l->active=false;int *m=&g->hero.materials[l->material];*m+=l->amount;if(*m>99)*m=99;
+        char msg[80];snprintf(msg,sizeof msg,"+%d %s",l->amount,material_names[l->material]);game_notice(g,msg);
     }
 }
-bool gear_forage(Game *g) {
-    for (int k = 0; k < 12; k++)
-        if (xzdist(g->hero.body.pos, forage_defs[k].pos) < 2.7f) {
-            if (g->forage_ready[k] > g->time) {
-                game_notice(g, "This gathering spot needs time to regrow.");
-                return true;
-            }
-            Material material = forage_defs[k].material;
-            int amount = season_yield(g->time, material);
-            g->forage_ready[k] = g->time + season_regrowth(g->time);
-            int *m = &g->hero.materials[material];
-            *m += amount;
-            if (*m > 99)
-                *m = 99;
-            g->hero.gear_xp++;
-            char msg[80];
-            snprintf(msg, sizeof msg, "Gathered %d %s.", amount, material_names[material]);
-            game_notice(g, msg);
-            return true;
-        }
-    return false;
+bool gear_forage(Game *g){
+    int k=gear_near_forage(g);if(k<0)return false;
+    bool src=source_gear(g);
+    if(gear_forage_ready(g,k)>g->time){
+        game_notice(g,"This gathering spot needs time to regrow.");return true;
+    }
+    const ForageDef *p=gear_forage_def(g,k);
+    int amount=season_yield(g->time,p->material);
+    float ready=g->time+season_regrowth(g->time);
+    if(src)g->source_forage_ready[k]=ready;else g->forage_ready[k]=ready;
+    int *m=&g->hero.materials[p->material];*m+=amount;if(*m>99)*m=99;
+    g->hero.gear_xp++;if(src&&g->hero.gear_xp>10000)g->hero.gear_xp=10000;
+    char msg[80];snprintf(msg,sizeof msg,"Gathered %d %s.",amount,material_names[p->material]);game_notice_for(g,msg,src?3:5);
+    return true;
 }

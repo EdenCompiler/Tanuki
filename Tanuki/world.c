@@ -1357,7 +1357,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         float regen = magic_ink_regen_rate(g,magic_combat_threat(g))*phase_rate*trial_ink_regen(g);
         h->ink = fminf(h->max_ink, h->ink + dt * regen);
     }
-    gear_collect(g);
+    gear_collect(g,dt);
     game_step_fields(g,dt);
     step_shots(g, dt);
     if (g->mode == STORY || g->mode == SANDBOX) {
@@ -1439,7 +1439,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 50 };
+enum { C_SAVE_VERSION = 51 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1464,6 +1464,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 50 && h.size == offsetof(Game,source_forage_ready)) ||
                (h.version == 49 && h.size == offsetof(Game,source_shop_bought)) ||
                (h.version == 48 && h.size == offsetof(Game,source_ring_lull)) ||
                (h.version == 47 && h.size == offsetof(Game,source_lore_extra)) ||
@@ -1530,6 +1531,8 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     for(int i=0;i<TRADE_ROUTE_COUNT;i++)if(tmp.civic_pending[i]>trade_routes[i].quota+3)return false;
     for(int i=0;i<TOWN_COUNT;i++)if(tmp.civic_stalls[i]>1)return false;
     for(int k=0;k<16;k++)if((tmp.source_ring_lull_mask&(1u<<k))&&(!isfinite(tmp.source_ring_lull[k])||tmp.source_ring_lull[k]<0||tmp.source_ring_lull[k]>tmp.time))return false;
+    for(int k=0;k<21;k++)if(!isfinite(tmp.source_forage_ready[k])||tmp.source_forage_ready[k]<0)return false;
+    for(int k=0;k<MAX_LOOT;k++)if(tmp.loot[k].active&&(!isfinite(tmp.source_loot_born[k])||tmp.source_loot_born[k]>tmp.time))return false;
     if(tmp.source_story_flags>3||tmp.source_folk_flags>63||tmp.source_shop_bought[0]>3||tmp.source_shop_bought[1]>3||tmp.source_shop_bought[2]>2||tmp.source_shop_bought[3]>99||tmp.source_shop_bought[4]>99)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
@@ -1621,6 +1624,10 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(h.version<51){
+        g->source_forage_ready[0]=g->forage_ready[0];g->source_forage_ready[1]=g->forage_ready[1];
+        for(int j=0;j<MAX_LOOT;j++)if(g->loot[j].active)g->source_loot_born[j]=g->time-.61f;
+    }
     if(h.version<49){
         if(g->ring_started&1u)g->source_story_flags|=1u;
         if(g->ring_started&(1u<<6))g->source_story_flags|=2u;

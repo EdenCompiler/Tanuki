@@ -520,6 +520,8 @@ typedef struct {
     uint8_t source_story_flags; /* met Bunbuku, closing parenthesis freed */
     _Alignas(8) uint8_t source_shop_bought[5];
     uint8_t source_folk_flags; /* four frontier friends, leaf, margins */
+    _Alignas(8) float source_forage_ready[21];
+    float source_loot_born[MAX_LOOT];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

@@ -195,6 +195,15 @@ void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
     snprintf(a->source, sizeof a->source, "%s", spell_recipe(MANDALA, 0));
     a->caret = strlen(a->source);
 }
+/* Original loadout order includes the three permanent default items. */
+static const int source_loadout[]={-1,REED_BRUSH,EMBER_QUILL,STORM_BRUSH,-2,JADE_CHARM,MOON_BELL,GLASS_TALISMAN,-3,WANDERER_SASH,WARDEN_WRAP,INKWEAVER_MANTLE};
+static const char *source_loadout_names[]={"Ordinary brush","No charm","Bare fur"};
+static int loadout_count(const Game *g){return g->terrain->reference_grid&&g->mode==STORY?12:RICE_BALL;}
+static int loadout_item(const Game *g,int row){return loadout_count(g)==12?source_loadout[row]:row;}
+static bool loadout_equip(Game *g,int row){
+    int id=loadout_item(g,row);
+    return id<0?gear_equip_default(g,(GearSlot)(-1-id)):gear_equip(g,(GearId)id);
+}
 static void screen(App *a, Screen s) {
     if(s==SPELL_ARCHIVE && a->screen==PLAY) a->book_back=PLAY;
     else if(s==GRIMOIRE) {
@@ -1276,6 +1285,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 else set_recipe(a,n);
                 game_notice(g,"Prepared recipe selected.");
             }
+        if(source_keys&&i->pressed[KEY_Y]&&gear_forage(g)){if(g->mode==STORY)game_save(g,a->save_path);return;}
         if ((!source_keys&&i->pressed[KEY_E]) || accept || i->interact) {
             if (room_door_interact(g)||game_room_stairs(g))
                 return;
@@ -1345,6 +1355,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 screen(a, FOLK_DIALOGUE);
                 return;
             }
+            if(g->terrain->reference_grid&&gear_forage(g)){if(g->mode==STORY)game_save(g,a->save_path);return;}
             if(resources_interact(g))return;
             int displaced=refugee_near(g,4.2f);
             if(displaced>=0){refugee_aid(g,displaced);return;}
@@ -1799,16 +1810,17 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 if (click_at(a, i, 126, 179 + k * 29, 515, 27))
                     a->selection = k;
             if (accept || click_at(a, i, 700, 549, 425, 38))
-                gear_craft(g, (GearId)a->selection);
+                if(gear_craft(g,(GearId)a->selection)&&g->terrain->reference_grid&&g->mode==STORY)game_save(g,a->save_path);
         }
         if (a->screen == OUTFIT) {
-            if(i->pressed[KEY_UP]) a->selection=(a->selection+RICE_BALL-1)%RICE_BALL;
-            if(i->pressed[KEY_DOWN]) a->selection=(a->selection+1)%RICE_BALL;
-            if(accept) gear_equip(g,(GearId)a->selection);
+            int count=loadout_count(g),pitch=count==12?29:36;
+            if(i->pressed[KEY_UP]) a->selection=(a->selection+count-1)%count;
+            if(i->pressed[KEY_DOWN]) a->selection=(a->selection+1)%count;
+            if(accept&&loadout_equip(g,a->selection)&&g->terrain->reference_grid&&g->mode==STORY)game_save(g,a->save_path);
             if(i->pressed[KEY_RIGHT]||click_at(a,i,700,549,425,38)) {screen(a,WARDROBE);return;}
-            for(int k=0;k<RICE_BALL;k++)
-                if(click_at(a,i,126,179+k*36,515,32)){
-                    a->selection=k;gear_equip(g,(GearId)k);
+            for(int k=0;k<count;k++)
+                if(click_at(a,i,126,179+k*pitch,515,pitch-2)){
+                    a->selection=k;if(loadout_equip(g,k)&&g->terrain->reference_grid&&g->mode==STORY)game_save(g,a->save_path);
                 }
         }
         return;
@@ -3530,9 +3542,9 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             mesh_ellipsoid(m, p, V3(.12f, .17f, .12f), g->time, 10, 5, RGB(.92f, .78f, .42f));
         }
     }
-    for (int k = 0; !trial_active(g) && k < 12; k++) {
-        Vec3 p = forage_defs[k].pos;
-        if (g->forage_ready[k] <= g->time && xzdist(focus, p) < 40) {
+    for (int k = 0; !trial_active(g) && k < gear_forage_count(g); k++) {
+        Vec3 p = gear_forage_def(g,k)->pos;
+        if (gear_forage_ready(g,k) <= g->time && xzdist(focus, p) < 40) {
             p.y = terrain_height(g->terrain, p.x, p.z) + .18f;
             mesh_ellipsoid(m, p, V3(.18f, .23f, .16f), 0, 14, 7, RGB(.38f, .74f, .53f));
             mesh_ring(m, vsub(p, V3(0, .16f, 0)), .42f, .028f, 30, RGB(.8f, .73f, .34f));
@@ -5432,6 +5444,7 @@ static void mobile_hud(App *a){
     if(!interact)interact=game_room_stairs_hint(g);
     BuildingKind role;if(!interact&&room_service_at(g,&role))interact=room_service_hint(role);
     if(!interact)interact=dungeon_prompt(g);
+    if(!interact&&gear_near_forage(g)>=0)interact="Gather";
     if(!interact)interact=resources_hint(g);
     if(!interact&&named_folk_near(g)>=0)interact="Talk";
     mobile_control(a,TOUCH_INTERACT,"...",g->mode==TRAINING&&a->training.finished?"Next":"Interact",edge,true);
@@ -7382,11 +7395,15 @@ void app_render(App *a, int width, int height) {
                              r->materials[k]);
                     txt(a, 699, 346 + line++ * 23, 18, buf, brush_ink);
                 }
-            button(a, 700, 549, 425, 38, "ENTER / Craft and equip", true);
+            button(a,700,549,425,38,g->terrain->reference_grid&&g->mode==STORY?"ENTER / Craft selected":"ENTER / Craft and equip",true);
         } else {
-            for (int k = 0; k < RICE_BALL; k++)
-                menu_row(a, 132, 179 + k * 36, 500, 36, gear_recipes[k].name,
-                         h->owned_gear & (1u << k) ? "Owned" : "Locked", k==a->selection);
+            int count=loadout_count(g),pitch=count==12?29:36;
+            for(int k=0;k<count;k++){
+                int id=loadout_item(g,k),slot=id<0?-id-1:gear_recipes[id].slot;
+                bool equipped=h->equipped[slot]==(id<0?0:id+1);
+                menu_row(a,132,179+k*pitch,500,pitch,id<0?source_loadout_names[slot]:gear_recipes[id].name,
+                     equipped?"Equipped":id<0||(h->owned_gear&(1u<<id))?"Owned":"Locked",k==a->selection);
+            }
             GearStats stats = gear_stats(h);
             txt(a, 699, 184, 28, "Active loadout", brush_ink);
             snprintf(buf, sizeof buf, "Spell +%.0f | Claws +%.0f | Guard +%.0f", stats.spell,
