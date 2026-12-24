@@ -1510,7 +1510,7 @@ static bool loom_run_on(Game *g, const Instruction *i, CastPractice *practice, S
         }
         if (!pay(g, practice, ink ? (element == CHARGE ? 4 : 3) : 1, e))
             return false;
-        float duration=ink?3:patch>=0?g->doses[patch].life:borrowed;
+        float duration=ink?(source_magic(g)?3.5f:3):patch>=0?g->doses[patch].life:borrowed;
         if (patch >= 0)
             g->doses[patch].life = 0;
         field_deposit_matter(g,f,element,duration);
@@ -3304,6 +3304,11 @@ static bool mandala_execute(Game *g, const Spell *s, CastPractice *practice, Spe
             int needed = element == COLD || element == CHARGE ? 4 : 2;
             if (spell_rank(g) < needed)
                 return runtime_error(e, "This elemental lay is locked at your rank");
+            if(source_magic(g)){
+                if(!game_source_lay(g,element,false))return runtime_error(e,"No room for another projectile");
+                if(!pay(g,practice,element==CHARGE?3:2,e))return false;
+                game_source_lay(g,element,true);game_notice(g,"Elemental dose sent to the ground.");continue;
+            }
             Vec3 p = vadd(g->hero.body.pos, V3(2 * sinf(g->hero.yaw), 0, 2 * cosf(g->hero.yaw)));
             p.y = terrain_height(g->terrain, p.x, p.z);
             if (!world_deposit_matter(g, p, element, false))

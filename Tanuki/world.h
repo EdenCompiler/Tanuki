@@ -535,6 +535,7 @@ typedef struct {
     _Alignas(8) Vec3 source_hero_momentum,source_hero_drift;
     struct {Vec3 momentum,drive;uint32_t seed;bool driving;} source_kinetic_foe[MAX_CREATURES];
     uint8_t source_arcane_pending[MAX_OBJECTS];
+    _Alignas(8) uint8_t source_ground_shot[MAX_PROJECTILES];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -589,6 +590,7 @@ float source_foe_dying_age(const Game *g,const Creature *c);
 void source_foe_die(Game *g,Creature *c);
 void game_burst(Game *g, Vec3 p, Color c, int n);
 void game_shoot(Game *g, Element e, float power, float speed);
+bool game_source_lay(Game *g,Element e,bool launch);
 void game_interact(Game *g);
 int game_nearest_town(Vec3 p, float reach);
 Creature *game_nearest_foe(Game *g, float reach);

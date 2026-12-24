@@ -227,16 +227,16 @@ void elemental_field_contact(Game *g,Creature *c,Element e,float damage){
     bool wet=elemental_wet(g,c);
     if(e==FIRE){
         if(wet){clear_wet(m,c);clear_burn(m,c);game_burst(g,c->body.pos,RGB(.85f,.86f,.80f),8);}
-        game_damage_status(g,c,damage,DAMAGE_DOT|DAMAGE_GUARD|DAMAGE_WEAVE);
+        game_damage_status_limit(g,c,damage,DAMAGE_DOT|DAMAGE_GUARD|DAMAGE_WEAVE,source_element(g)?damage:INFINITY);
     }else if(e==WATER||e==STEAM){
         clear_burn(m,c);m->wet_until=g->time+(e==STEAM?2:5);c->wetness=1;c->element=WATER;c->element_time=m->wet_until-g->time;
-        if(e==STEAM)game_damage_status(g,c,damage,DAMAGE_DOT|DAMAGE_GUARD|DAMAGE_WEAVE);
+        if(e==STEAM)game_damage_status_limit(g,c,damage,DAMAGE_DOT|DAMAGE_GUARD|DAMAGE_WEAVE,source_element(g)?damage:INFINITY);
     }else if(e==COLD||e==ICE){
         float stun=wet?.8f:.35f;
         if(wet){clear_wet(m,c);m->frozen_until=g->time+stun;c->frost_state=c->rooting=1;c->element=ICE;c->element_time=stun;}
         c->attack=0;c->recover=fmaxf(c->recover,stun);
     }else if(e==CHARGE||e==CONDUCTIVE){
-        game_damage_status(g,c,wet?fminf(8,damage+4):damage,DAMAGE_WEAVE|DAMAGE_GUARD);
+        float cap=wet?fminf(8,damage+4):damage;game_damage_status_limit(g,c,cap,DAMAGE_WEAVE|DAMAGE_GUARD|(source_element(g)?DAMAGE_STORM:0),source_element(g)?cap:INFINITY);
         clear_wet(m,c);c->element=CHARGE;c->element_time=.7f;
     }
 }

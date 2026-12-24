@@ -5,6 +5,8 @@
 #include "resources.h"
 #include "hydrology.h"
 #include "models.h"
+#include "kinetics.h"
+#include "matter_props.h"
 
 float shot_cylinder_entry(Vec3 from,Vec3 to,Vec3 center,float radius,float bottom,float top){
     Vec3 d=vsub(to,from),o=vsub(from,center);float a=d.x*d.x+d.z*d.z;
@@ -111,4 +113,57 @@ ShotHit shot_trace(const Game *g,const Projectile *s,Vec3 to){
         previous=p;prev=t;
     }
     hit.point=vlerp(from,to,hit.t);return hit;
+}
+
+float source_circle_entry(Vec3 p,Vec3 q,Vec3 center,float radius){
+    float dx=q.x-p.x,dz=q.z-p.z,ox=p.x-center.x,oz=p.z-center.z;
+    float a=dx*dx+dz*dz,b=2*(ox*dx+oz*dz),c=ox*ox+oz*oz-radius*radius;
+    float disc=b*b-4*a*c;if(c<=0)return 0;
+    if(a<=1e-8f||disc<0)return -1;
+    float u=(-b-sqrtf(disc))/(2*a);return u>=0&&u<=1?u:-1;
+}
+static float source_field_entry(const Game *g,const Field *f,Vec3 p,Vec3 q){
+    for(int i=0;i<=10;i++){float u=i*.1f;Vec3 at=vlerp(p,q,u);
+        at.y=terrain_height(g->terrain,at.x,at.z);
+        if(field_contains_world(g,f,at))return u;}
+    return -1;
+}
+ShotHit source_shot_trace(const Game *g,const Projectile *s,Vec3 to){
+    Vec3 p=s->pos;ShotHit hit={SHOT_NONE,-1,2,to},carrier=hit,foe=hit,structure=hit;
+    float wall=source_world_entry(g,p,to,s->enemy?.2f:.15f);
+    if(terrain_height(g->terrain,to.x,to.z)<-1.2f&&(wall<0||wall>1))wall=1;
+    if(s->enemy){
+        float u=source_circle_entry(p,to,g->hero.body.pos,.95f);
+        if(u>=0&&(wall<0||u<wall))consider(&hit,SHOT_HERO,0,u);
+    }else{
+        for(int i=0;i<g->creature_count;i++){
+            const Creature *c=g->creatures+i;
+            if(c->alive&&c->hostile&&c->gape<=0&&c->species!=KAKKO_BODY)
+                consider(&foe,SHOT_CREATURE,i,source_circle_entry(p,to,c->body.pos,c->body.radius+.22f));
+        }
+        if(s->element!=NONE){
+            for(int i=0;i<MAX_FIELDS;i++){const Field *f=g->fields+i;
+                if(f->active&&f->atmospheric)consider(&carrier,SHOT_FIELD,i,source_circle_entry(p,to,f->pos,f->radius*.72f));}
+            for(int i=0;i<MAX_FIELDS;i++){const Field *f=g->fields+i;
+                if(f->active&&!f->atmospheric)consider(&carrier,SHOT_FIELD,i,source_field_entry(g,f,p,to));}
+            for(int i=0;i<g->object_count;i++){const WorldObject *o=g->objects+i;
+                if(o->active&&o->movable&&!o->shrine&&matter_shape(o->kind)&&o->body.pos.y-terrain_height(g->terrain,o->body.pos.x,o->body.pos.z)<1.4f)
+                    consider(&carrier,SHOT_OBJECT,i,source_circle_entry(p,to,o->body.pos,o->body.radius+.15f));}
+        }
+        for(int i=0;i<g->building_count;i++){
+            const Building *b=g->buildings+i;if(!b->built||b->hp<=0)continue;
+            float radius=b->role==FARM?4.7f:hypotf(b->width,b->length)*.5f+(b->role==HALL?.15f:.10f*room_plan(b).sx);
+            consider(&structure,SHOT_BUILDING,i,source_circle_entry(p,to,b->pos,radius+.15f));
+        }
+        for(int i=0;i<TOWN_COUNT;i++){const HistoryMonument *m=g->chronicle.monuments+i;
+            if(m->placed&&m->hp>0)consider(&structure,SHOT_MONUMENT,i,source_circle_entry(p,to,m->pos,.85f));}
+        for(int i=0;i<g->object_count;i++){const WorldObject *o=g->objects+i;
+            if(o->active&&o->kind==OBJECT_INVENTION)consider(&structure,SHOT_OBJECT,i,source_circle_entry(p,to,o->body.pos,1.05f));}
+        if(structure.kind!=SHOT_NONE&&(wall<0||structure.t<=wall+.001f)&&structure.t<foe.t&&structure.t<carrier.t)hit=structure;
+        else if(carrier.kind!=SHOT_NONE&&(wall<0||carrier.t<wall)&&carrier.t<foe.t)hit=carrier;
+        else if(foe.kind!=SHOT_NONE&&(wall<0||foe.t<wall))hit=foe;
+    }
+    if(hit.kind==SHOT_NONE&&wall>=0)hit=(ShotHit){SHOT_SCENERY,-1,wall,to};
+    if(hit.kind==SHOT_NONE)hit.t=1;
+    hit.point=vlerp(p,to,hit.t);return hit;
 }

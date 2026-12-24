@@ -88,15 +88,59 @@ bool kinetic_player_blow(Game *g,Vec3 forward,bool radial,float range,float impu
 #include "reference_scenery.h"
 #include "dungeons.h"
 #include "landmarks.h"
+#include "room_doors.h"
+#include "projectile_trace.h"
 bool source_physics_active(const Game *g){return g&&g->terrain&&g->terrain->reference_grid&&g->mode==STORY;}
 bool source_ordinary_foe(const Game *g,const Creature *c){
     return c&&c->alive&&c->hostile&&!c->boss_anchored&&c->gape<=0&&!source_foe_poise(g,c)&&
-        c->species!=REDACTOR&&c->species!=OPEN_PARENTHESIS&&c->species!=KAKKO_BODY;
+        c->species!=REDACTOR&&c->species!=OPEN_PARENTHESIS&&c->species!=KAKKO_BODY&&source_foe_dying_age(g,c)<0;
 }
 float source_world_height(const void *ctx,float x,float z){return terrain_height(((const Game*)ctx)->terrain,x,z);}
+/* The live civic geometry is reconstructed only in the query's vicinity.
+   Static scenery already excludes cleared building footprints. */
+#define SOURCE_LOCAL_CIRCLES 16384
+static size_t source_dynamic_circles(const Game *g,Vec3 from,Vec3 to,float radius,float *packed){
+    size_t n=dungeon_source_gate_circles(g,packed,64);
+    float x0=fminf(from.x,to.x)-radius-2,x1=fmaxf(from.x,to.x)+radius+2;
+    float z0=fminf(from.z,to.z)-radius-2,z1=fmaxf(from.z,to.z)+radius+2;
+    #define ADD_CIRCLE(X,Z,R) do{float cx=(X),cz=(Z),cr=(R);if(n<SOURCE_LOCAL_CIRCLES&&cx+cr>=x0&&cx-cr<=x1&&cz+cr>=z0&&cz-cr<=z1){packed[3*n]=cx;packed[3*n+1]=cz;packed[3*n+2]=cr;n++;}}while(0)
+    for(int i=0;i<g->building_count;i++){
+        const Building *b=g->buildings+i;if(!room_door_valid(b)||!room_is_source(b))continue;
+        float extent=hypotf(b->width,b->length)+2;
+        if(b->pos.x+extent<x0||b->pos.x-extent>x1||b->pos.z+extent<z0||b->pos.z-extent>z1)continue;
+        RoomCircle circles[512];size_t k=room_source_wall_circles(b,0,circles,512);
+        for(size_t j=0;j<k&&j<512;j++)ADD_CIRCLE(circles[j].x,circles[j].z,circles[j].r);
+        const RoomDoorState *d=g->room_doors+i;
+        bool open=d->initialized&&d->seed==b->seed&&d->target_open;
+        if(!open){RoomCircle door[5];k=room_source_door_circles(b,door);
+            for(size_t j=0;j<k;j++)ADD_CIRCLE(door[j].x,door[j].z,door[j].r);}
+    }
+    for(int i=0;i<TOWN_COUNT;i++){const HistoryMonument *m=g->chronicle.monuments+i;
+        if(m->placed&&m->hp>0)ADD_CIRCLE(m->pos.x,m->pos.z,.70f);}
+    for(int i=0;i<g->object_count;i++){const WorldObject *o=g->objects+i;
+        if(o->active&&o->kind==OBJECT_INVENTION&&o->integrity>0)ADD_CIRCLE(o->body.pos.x,o->body.pos.z,.90f);}
+    size_t count;const SourceCivicPlot *plots=civic_source_plots(&count);
+    for(size_t i=0;i<count;i++){const SourceCivicPlot *q=plots+i;
+        if(q->role<CIVIC_PLOT_STALL||q->role>CIVIC_PLOT_GATE||
+           q->x+6<x0||q->x-6>x1||q->z+6<z0||q->z-6>z1||!civic_source_plot_built(g,q))continue;
+        if(q->role==CIVIC_PLOT_STALL)ADD_CIRCLE(q->x,q->z,1.45f);
+        else if(q->role==CIVIC_PLOT_GATE){for(int sign=-1;sign<=1;sign+=2)ADD_CIRCLE(q->x+sign*4*cosf(q->yaw),q->z-sign*4*sinf(q->yaw),.82f);}
+        else ADD_CIRCLE(q->x-1.1f*sinf(q->yaw),q->z-1.1f*cosf(q->yaw),.37f);
+    }
+    #undef ADD_CIRCLE
+    return n;
+}
 DiscSweep source_world_sweep(const void *ctx,Vec3 from,Vec3 delta,float radius){
-    const Game *g=ctx;float packed[64*3];size_t n=dungeon_source_gate_circles(g,packed,64);
+    const Game *g=ctx;float packed[SOURCE_LOCAL_CIRCLES*3];
+    size_t n=source_dynamic_circles(g,from,vadd(from,delta),radius,packed);
     return reference_scenery_sweep(g->terrain,from,delta,radius,packed,n);
+}
+float source_world_entry(const Game *g,Vec3 from,Vec3 to,float radius){
+    float packed[SOURCE_LOCAL_CIRCLES*3];size_t n=source_dynamic_circles(g,from,to,radius,packed);
+    float best=reference_scenery_entry(g->terrain,from,to,radius);
+    for(size_t i=0;i<n;i++){float u=source_circle_entry(from,to,V3(packed[3*i],0,packed[3*i+1]),packed[3*i+2]+radius);
+        if(u>=0&&(best<0||u<best))best=u;}
+    return best;
 }
 static Vec3 *source_momentum(Game *g,const Body *b){
     if(b==&g->hero.body)return &g->source_hero_momentum;
@@ -142,9 +186,7 @@ void source_hero_clear_physics(Game *g){
     b->gravity_scale=1;b->gravity_time=b->mass_time=b->friction_time=0;
 }
 static Vec3 source_foe_resolve(Game *g,Vec3 pos,float radius){
-    pos=reference_scenery_resolve(g->terrain,pos,radius);
-    float gates[64*3];size_t n=dungeon_source_gate_circles(g,gates,64);
-    pos=leaf_resolve_circles(pos,radius,gates,n);
+    pos=source_world_sweep(g,pos,V3(0,0,0),radius).pos;
     return leaf_clamp_world_circle(pos,1782);
 }
 typedef struct {Game *g;Creature *foe;} SourceFoeContext;

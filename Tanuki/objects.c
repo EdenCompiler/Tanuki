@@ -8,12 +8,14 @@
 #include "objects.h"
 #include "water_magic.h"
 #include "kinetics.h"
+#include "projectile_trace.h"
 #include "dungeons.h"
 #include "models.h"
 #include "sculpts.h"
 #include "../Leaf/architecture.h"
 #include "../Leaf/shapes.h"
 #include <stdio.h>
+#include <string.h>
 static void add(Game *g, ObjectKind type, float x, float z, bool mobile, float mass) {
     if (g->object_count >= MAX_OBJECTS)
         return;
@@ -118,20 +120,42 @@ Element object_mix_element(Element a, Element b) {
     return b;
 }
 
+Element source_mix_element(Element a,Element b){
+    if((a==FIRE&&(b==WATER||b==ICE||b==COLD))||(b==FIRE&&(a==WATER||a==ICE||a==COLD)))return STEAM;
+    if((a==WATER&&b==COLD)||(a==COLD&&b==WATER))return ICE;
+    if((a==WATER&&b==CHARGE)||(a==CHARGE&&b==WATER))return CONDUCTIVE;
+    if(a==ICE&&b==WATER)return ICE;
+    return b;
+}
 float matter_duration(Element element,float seconds) {
     return element==STEAM?fminf(seconds,1.8f):seconds;
 }
 void field_deposit_matter(Game *g,Field *f,Element element,float seconds) {
     if(element==NONE||seconds<=0||!f->active)return;
     Element prior=f->element;
-    f->element=object_mix_element(f->element,element);
+    f->element=source_physics_active(g)?source_mix_element(g->field_dose_time[f-g->fields]>0?f->element:NONE,element):object_mix_element(f->element,element);
     if(prior!=f->element)sound_emit(g,sound_element(f->element),f->pos,.68f,true);
-    g->field_dose_time[f-g->fields]=matter_duration(f->element,fminf(f->life,fminf(3.5f,seconds)));
+    g->field_dose_time[f-g->fields]=matter_duration(f->element,fminf(f->life,fminf(f->atmospheric&&source_physics_active(g)?3.f:3.5f,seconds)));
 }
 
 bool world_deposit_matter(Game *g, Vec3 point, Element element, bool apply) {
     if (element == NONE)
         return false;
+    if(source_physics_active(g)){
+        if(!apply)return true;
+        Dose next[6];float ticks[6];int count=0;Element prior=NONE;bool matched=false;
+        for(int i=0;i<MAX_DOSES;i++){
+            Dose *d=g->doses+i;if(d->life<=0)continue;
+            if(!matched&&xzdist(point,d->pos)<1.7f){prior=d->element;matched=true;continue;}
+            if(count<5){next[count]=*d;ticks[count++]=g->ground_dose_tick[i];}
+        }
+        if(!matched&&terrain_height(g->terrain,point.x,point.z)<.1f)prior=WATER;
+        element=source_mix_element(prior,element);point.y=terrain_height(g->terrain,point.x,point.z);
+        memset(g->doses,0,sizeof g->doses);memset(g->ground_dose_tick,0,sizeof g->ground_dose_tick);
+        g->doses[0]=(Dose){point,element,matter_duration(element,4),1.5f};
+        for(int i=0;i<count;i++){g->doses[i+1]=next[i];g->ground_dose_tick[i+1]=ticks[i];}
+        sound_emit(g,sound_element(element),point,.68f,true);return true;
+    }
     bool surface=point.y<=WATER_LEVEL+.075f&&water_sample(g->terrain,point.x,point.z).wet;
     if(surface)point.y=WATER_LEVEL;
     Dose *slot = NULL;
@@ -166,7 +190,7 @@ bool world_deposit_matter(Game *g, Vec3 point, Element element, bool apply) {
 float world_ground_traction(const Game *g, Vec3 point) {
     float factor = 1;
     if(source_physics_active(g)){
-        const Dose *best=NULL;for(int i=0;i<MAX_DOSES;i++){const Dose *d=&g->doses[i];if(d->life>0&&xzdist(point,d->pos)<1.5f&&(!best||d->life>best->life))best=d;}
+        const Dose *best=NULL;for(int i=0;i<MAX_DOSES;i++){const Dose *d=&g->doses[i];if(d->life>0&&xzdist(point,d->pos)<1.5f&&!best)best=d;}
         return !best?1:best->element==ICE?.3f:best->element==WATER?.65f:1;
     }
     for (int i = 0; i < MAX_DOSES; ++i) {
@@ -222,6 +246,10 @@ bool object_shot_apply(Game *g,Projectile *p,int i){
     if (o->kind == OBJECT_SPROUT && p->element == WATER)
         o->growth = 1;
     if (o->movable) {
+        if(source_physics_active(g)&&p->element!=NONE&&matter_shape(o->kind)&&!o->shrine){
+            o->element=source_mix_element(o->element_time>0?o->element:NONE,p->element);
+            o->element_time=matter_duration(o->element,5);return true;
+        }
         if(kinetic_damage_prop(g,o,p->power*.45f))return true;
         o->body.velocity =
             vadd(o->body.velocity, vmul(p->vel, p->power * .06f / fmaxf(.2f, o->body.mass)));
@@ -355,8 +383,7 @@ bool world_move_field(Game *g, Field *f, float dt) {
     Vec3 wanted = vadd(before, vmul(velocity, dt));
     if(source_physics_active(g)){
         if(terrain_height(g->terrain,wanted.x,wanted.z)<-1.2f||hypotf(wanted.x,wanted.z)>1781.7f)return false;
-        DiscSweep hit=source_world_sweep(g,before,vmul(velocity,dt),.16f);
-        if(hit.hit)return false;
+        if(source_world_entry(g,before,wanted,.16f)>=0)return false;
         f->pos=wanted;f->pos.y=terrain_height(g->terrain,wanted.x,wanted.z);return true;
     }
     Body center = {.pos = wanted, .velocity = velocity,
@@ -381,7 +408,7 @@ static void object_impact(Game *g, WorldObject *o, Vec3 before) {
             Creature *c=&g->creatures[k];if(!c->alive||!c->hostile||c->gape>0||xzdist(b->pos,c->body.pos)>=b->radius+c->body.radius)continue;
             float power=o->kind==OBJECT_ARCANE_STONE?12:4;
             game_damage_status_limit(g,c,power,DAMAGE_GUARD,power);
-            if(c->alive&&o->element!=NONE)world_apply_element(g,c,o->element,power);
+            if(c->alive&&o->element!=NONE)elemental_field_contact(g,c,o->element,4);
             b->velocity.x=b->velocity.z=0;o->impact_ready=g->time+.8f;
             game_burst(g,vadd(b->pos,V3(0,.5f,0)),RGB(.7f,.6f,.46f),7);return;
         }
@@ -437,7 +464,7 @@ void objects_step(Game *g, float dt) {
             Field *f = &g->fields[k];
             if (field_contains_world(g,f,o->body.pos)) {
                 force = vadd(force, field_vector_world(g,f,o->body.pos));
-                if (!f->atmospheric && o->element_time > 0 && o->element!=NONE && f->element != o->element) {
+                if (!source && !f->atmospheric && o->element_time > 0 && o->element!=NONE && f->element != o->element) {
                     field_deposit_matter(g,f,o->element,o->element_time);
                     o->element = NONE;
                     o->element_time = 0;
@@ -494,7 +521,15 @@ void objects_step(Game *g, float dt) {
                 WorldObject *b=&g->objects[j];
                 if(!b->active||!b->movable||b->shrine||b->kind==OBJECT_LOG||!matter_shape(b->kind)||xzdist(a->body.pos,b->body.pos)>=2)continue;
                 float impulse=body_source_pair(&a->body,&b->body,source_world_height,source_world_sweep,g,a->kind==OBJECT_ARCANE_STONE?22:10,b->kind==OBJECT_ARCANE_STONE?22:10);
-                if(impulse>.001f)exchange_matter(a,b);
+                if(impulse>.001f){
+                    WorldObject *from=a,*to=b;
+                    if(from->element_time<=0&&to->element_time>0){from=b;to=a;}
+                    if(from->element_time>0&&from->element!=NONE&&(to->element_time<=0||to->element!=from->element)){
+                        to->element=source_mix_element(to->element_time>0?to->element:NONE,from->element);
+                        to->element_time=matter_duration(to->element,fminf(from->element_time,3));
+                        from->element=NONE;from->element_time=0;
+                    }
+                }
             }
             continue;
         }
@@ -662,6 +697,26 @@ void model_world_object(Mesh *m,const WorldObject *o,float time){model_world_obj
    a bare solid picks up one remaining dose, without regenerating its timer.
    Ground contact is rate-limited independently of the fixed simulation step. */
 void ground_matter_step(Game *g,float dt) {
+    if(source_physics_active(g)){
+        for(int i=0;i<MAX_DOSES;i++){
+            Dose *d=g->doses+i;if(d->life<=0)continue;
+            d->life=fmaxf(0,d->life-dt);if(d->life<=0)continue;
+            bool consumed=false;
+            for(int j=0;j<MAX_FIELDS;j++){Field *f=g->fields+j;
+                if(f->active&&f->atmospheric&&f->life>dt&&xzdist(d->pos,f->pos)<.72f*f->radius){
+                    field_deposit_matter(g,f,d->element,d->life+dt);d->life=0;consumed=true;break;}}
+            if(consumed)continue;
+            g->ground_dose_tick[i]-=dt;if(g->ground_dose_tick[i]>0)continue;
+            g->ground_dose_tick[i]=1.25f;
+            for(int j=0;j<g->creature_count;j++){Creature *c=g->creatures+j;
+                if(source_ordinary_foe(g,c)&&xzdist(c->body.pos,d->pos)<1.5f)
+                    elemental_field_contact(g,c,d->element,4);}
+            for(int j=0;j<g->object_count;j++){WorldObject *o=g->objects+j;
+                if(o->active&&o->movable&&!o->shrine&&matter_shape(o->kind)&&o->element_time<=0&&
+                   xzdist(o->body.pos,d->pos)<1.5f&&o->body.pos.y-terrain_height(g->terrain,o->body.pos.x,o->body.pos.z)<.3f){
+                    o->element=d->element;o->element_time=d->life+dt;}}
+        }return;
+    }
     for(int i=0;i<MAX_DOSES;i++){
         Dose *d=&g->doses[i];
         if(d->life<=0){g->ground_dose_tick[i]=0;continue;}

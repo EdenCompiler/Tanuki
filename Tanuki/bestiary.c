@@ -1,3 +1,4 @@
+#include "kinetics.h"
 #include "foe_ai.h"
 #include "tactics.h"
 #include "resources.h"
@@ -300,7 +301,7 @@ static float warning_time(AttackKind k, int stage) {
 static void enemy_shot(Game *g, Creature *owner,uint32_t token,Vec3 p, Vec3 dir, float power, Element e) {
     for (int k = 0; k < MAX_PROJECTILES; k++)
         if (!g->shots[k].active) {
-            foe_ai_shot_done(g,k,FOE_IGNORED);
+            foe_ai_shot_done(g,k,FOE_IGNORED);g->source_ground_shot[k]=0;
             bool ink_blob=owner&&(owner->species==SPITTER||owner->species==OPEN_PARENTHESIS);
             Vec3 origin=ink_blob?vadd(p,vmul(dir,.9f)):p;
             g->shots[k] = (Projectile){.pos = vadd(origin, V3(0, ink_blob?1.f:.7f, 0)),
@@ -777,6 +778,10 @@ static void source_hit(Game *g,Creature *c,RivalStrike *r,const BeastSpec *spec,
     c->last_attack_hit=r->hit;
 }
 static bool source_path_blocked(Game *g,const Creature *c,Vec3 from,Vec3 to){
+    if(source_physics_active(g)){
+        DiscSweep sweep=source_world_sweep(g,from,vsub(to,from),c->body.radius);
+        return terrain_height(g->terrain,to.x,to.z)<-1.2f||xzdist(sweep.pos,to)>.02f;
+    }
     if(!tactical_lane(g,from,to,c->body.radius))return true;
     if(terrain_height(g->terrain,to.x,to.z)<WATER_LEVEL)return true;
     if((g->mode==STORY||g->mode==SANDBOX)&&

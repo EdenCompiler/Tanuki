@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.147 precise source physics)
+# Tanuki and the Quoted Moon — Leaf native C port (0.148 integrated source physics)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -657,3 +657,7 @@ See [Loom and restart parity](docs/R39-LOOM-RESTART-PARITY.md).
 ## 0.147 — Precise source physics
 
 See [source physics parity](docs/R39-PRECISE-PHYSICS.md).
+
+## 0.148 — Integrated source physics
+
+See [integrated collision and material parity](docs/R39-INTEGRATED-PHYSICS.md).

@@ -10,6 +10,7 @@ bool world_move_field(Game *g, Field *f, float dt);
 bool object_shot_hit(Game *g, Projectile *p);
 bool object_shot_apply(Game *g,Projectile *p,int index);
 float object_forage_matter(Game *g, Field *field, Element element);
+Element source_mix_element(Element existing,Element incoming);
 Element object_mix_element(Element existing, Element incoming);
 float matter_duration(Element element, float seconds);
 void field_deposit_matter(Game *g, Field *field, Element element, float seconds);

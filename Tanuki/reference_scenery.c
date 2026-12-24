@@ -2,6 +2,7 @@
 #include "../Leaf/physics.h"
 #include "reference_terrain.h"
 #include "land_use.h"
+#include "projectile_trace.h"
 #include "../Leaf/mesh_bank.h"
 #include "../Leaf/surface.h"
 #include "../Leaf/mesh_pack.h"
@@ -269,4 +270,18 @@ DiscSweep reference_scenery_sweep(const Terrain *t,Vec3 from,Vec3 delta,float ra
         leaf_disc_slide_contact(&p,&delta,c);hit|=c.hit;if(!c.hit)break;
     }
     return (DiscSweep){p,hit};
+}
+
+/* Projectile contact includes starting overlap and the exact endpoint. Unlike
+   disc sliding, it never resolves or moves the query origin. */
+float reference_scenery_entry(const Terrain *t,Vec3 from,Vec3 to,float radius){
+    if(!reference_scenery_active(t))return -1;
+    Scene *s=scene_for(t);uint32_t ids[128];SpatialResult result;
+    if(!spatial_grid_sweep_query(&s->circles_grid,from,to,radius,1,&s->scratch,ids,128,&result))return -1;
+    bool scan=result.matched>128;float best=-1;
+    for(size_t i=0;i<(scan?s->nc:result.matched);i++){
+        Circle q=s->circles[scan?i:ids[i]];if(land_use_clearance(t,q.x,q.z,q.r*1.45f))continue;
+        float u=source_circle_entry(from,to,V3(q.x,0,q.z),q.r+radius);
+        if(u>=0&&(best<0||u<best))best=u;
+    }return best;
 }

@@ -25,6 +25,7 @@
 #include "railway.h"
 #include "dungeons.h"
 #include "world.h"
+#include "r39_collision_radius.h"
 #include "gear.h"
 #include "climate.h"
 #include "magic.h"
@@ -123,6 +124,7 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
     g->source_foe_life[i]=(SourceFoeLife){0};g->source_foe_difficulty[i]=g->source_adventure_difficulty;
     memset(&g->source_kinetic_foe[i],0,sizeof g->source_kinetic_foe[i]);g->source_kinetic_foe[i].seed=c->seed;
     if(hostile&&source_foe_hit_hearts(g,s)>0){
+        if(source_collision_radius[s]>0)c->body.radius=source_collision_radius[s];
         float factor=source_difficulty_factor(g,ADVENTURE_HP);
         if(factor!=1){float scaled=source_foe_max_hearts(g,s),normal=source_foe_base_hearts(g,s);
             /* The maximum is kept in native model-health units. */
@@ -621,7 +623,7 @@ bool field_contains(const Field *f, Vec3 p) {
 /* The wind acts in an annulus of bounded horizontal acceleration.
    Source force uses strength in [0,1]; Field.power stores four times it. */
 bool vortex_core_contains(const Field *f,Vec3 p){
-    return f->atmospheric&&field_contains(f,p)&&xzdist(f->pos,p)<f->radius*.72f;
+    return f->atmospheric&&f->active&&xzdist(f->pos,p)<f->radius*.72f;
 }
 Vec3 field_vector(const Field *f, Vec3 p) {
     if (!field_contains(f, p))
@@ -638,7 +640,7 @@ Vec3 field_vector(const Field *f, Vec3 p) {
     }
     float falloff=f->shape==BEAM?.9f:fmaxf(.22f,1-.65f*l/fmaxf(.01f,f->radius));
     float power=3.2f*f->power*falloff;
-    Vec3 u = l > .08f ? vmul(d, 1 / l) : V3(0, 0, 0);
+    Vec3 u = l >= .08f ? vmul(d, 1 / l) : V3(0, 0, 0);
     switch (f->flow) {
     case ATTRACT:
         return vmul(u, -power);
@@ -663,7 +665,7 @@ static Vec3 field_local_point(const Game *g,const Field *f,Vec3 p){
     return p;
 }
 bool field_contains_world(const Game *g,const Field *f,Vec3 p){return field_contains(f,field_local_point(g,f,p));}
-Vec3 field_vector_world(const Game *g,const Field *f,Vec3 p){return field_vector(f,field_local_point(g,f,p));}
+Vec3 field_vector_world(const Game *g,const Field *f,Vec3 p){if(source_physics_active(g)&&f->atmospheric)p.y=f->pos.y;return field_vector(f,field_local_point(g,f,p));}
 float weave_price_native(const Field *f){
     float total=f->radius+f->power+f->life;bool ink=f->source==ARCANE;
     return (ink?4+ceilf(total/5):total<=4?1:1+ceilf(total/9))+
@@ -888,9 +890,9 @@ void game_damage(Game *g,Creature *c,float amount){(void)game_damage_status(g,c,
 void game_shoot(Game *g, Element e, float power, float speed) {
     for (int i = 0; i < MAX_PROJECTILES; i++)
         if (!g->shots[i].active) {
-            foe_ai_shot_done(g,i,FOE_IGNORED);
+            foe_ai_shot_done(g,i,FOE_IGNORED);g->source_ground_shot[i]=0;
             Vec3 d = V3(sinf(g->hero.yaw), 0, cosf(g->hero.yaw));
-            g->shots[i] = (Projectile){vadd(g->hero.body.pos, vadd(V3(0, .85f, 0), vmul(d, .7f))),
+            g->shots[i] = (Projectile){vadd(g->hero.body.pos, vadd(V3(0, .85f, 0), vmul(d, source_physics_active(g)?.45f:.7f))),
                                        vmul(d, speed),
                                        g->mode==STORY?fminf(1.8f,magic_rank_data(g->hero.rank)->reach/fmaxf(speed,1)):1.8f,
                                        g->mode==STORY?fminf(power+gear_stats(&g->hero).spell*(g->terrain->reference_grid?4:1),4*magic_rank_data(g->hero.rank)->shot_cap):power+gear_stats(&g->hero).spell,
@@ -902,6 +904,16 @@ void game_shoot(Game *g, Element e, float power, float speed) {
             return;
         }
 }
+bool game_source_lay(Game *g,Element e,bool launch){
+    for(int i=0;i<MAX_PROJECTILES;i++)if(!g->shots[i].active){
+        if(launch){foe_ai_shot_done(g,i,FOE_IGNORED);
+            Vec3 d=V3(sinf(g->hero.yaw),0,cosf(g->hero.yaw));
+            g->shots[i]=(Projectile){.pos=vadd(g->hero.body.pos,vadd(V3(0,.85f,0),vmul(d,.45f))),.vel=vmul(d,13.5f),
+                .life=2.4f/13.5f,.power=4,.element=e,.active=true};
+            g->source_ground_shot[i]=1;}
+        return true;
+    }return false;
+}
 /* Only a neutral tornado can pick up a physical object's carried dose;
    at most one existing wet/burning status is consumed per storm. */
 static void vortex_absorb(Game *g,Field *f){
@@ -909,14 +921,15 @@ static void vortex_absorb(Game *g,Field *f){
     for(int i=0;i<g->object_count;i++){
         WorldObject *o=&g->objects[i];
         if(!o->active||!o->movable||o->shrine||o->element==NONE||o->element_time<=0||!vortex_core_contains(f,o->body.pos))continue;
-        field_deposit_matter(g,f,o->element,o->element_time);
+        if(source_physics_active(g)){f->element=o->element;g->field_dose_time[f-g->fields]=fminf(f->life,o->element_time);}
+        else field_deposit_matter(g,f,o->element,o->element_time);
         o->element=NONE;o->element_time=0;return;
     }
     int slot=(int)(f-g->fields);
     if(g->vortex_absorbed_status[slot])return;
     for(int i=0;i<g->creature_count;i++){
         Creature *c=&g->creatures[i];
-        if(!c->hostile||!weave_ordinary_foe(c)||!vortex_core_contains(f,c->body.pos))continue;
+        if(!c->hostile||!(source_physics_active(g)?source_ordinary_foe(g,c):weave_ordinary_foe(c))||!vortex_core_contains(f,c->body.pos))continue;
         Element e;float life=elemental_extract_wind(g,c,&e);
         if(life<=0)continue;
         field_deposit_matter(g,f,e,fminf(3,life));
@@ -924,9 +937,9 @@ static void vortex_absorb(Game *g,Field *f){
     }
 }
 static void vortex_contact(Game *g,Field *f,Creature *c,bool pulse){
-    if(!pulse||!c->hostile||!weave_ordinary_foe(c)||!vortex_core_contains(f,c->body.pos))return;
+    if(!pulse||!c->hostile||!(source_physics_active(g)?source_ordinary_foe(g,c):weave_ordinary_foe(c))||!vortex_core_contains(f,c->body.pos))return;
     float damage=f->source==ARCANE?8:4; /* source two/one hearts */
-    game_damage_status(g,c,damage,DAMAGE_WEAVE|DAMAGE_GUARD);
+    game_damage_status_limit(g,c,damage,DAMAGE_WEAVE|DAMAGE_GUARD,source_physics_active(g)?damage:INFINITY);
     if(c->alive&&f->element!=NONE)elemental_field_contact(g,c,f->element,damage);
 }
 static void vortex_share_dose(Game *g,Field *f){
@@ -934,12 +947,17 @@ static void vortex_share_dose(Game *g,Field *f){
     if(f->element==NONE||life<=0)return;
     for(int i=0;i<g->object_count;i++){
         WorldObject *o=&g->objects[i];
-        if(!o->active||!o->movable||o->shrine||o->element_time>0||!field_contains_world(g,f,o->body.pos))continue;
+        if(!o->active||!o->movable||o->shrine||o->element_time>0||(source_physics_active(g)?(!matter_shape(o->kind)||xzdist(o->body.pos,f->pos)>=f->radius):!field_contains_world(g,f,o->body.pos)))continue;
         o->element=f->element;o->element_time=fminf(life,f->life);
     }
 }
 void game_step_fields(Game *g,float dt){
+    bool source=source_physics_active(g);
+    /* Source order: ordinary weaves, ground transport, atmospheric vortex. */
+    for(int phase=0;phase<(source?2:1);phase++){
+    if(source&&phase==1)ground_matter_step(g,dt);
     for(int i=0;i<MAX_FIELDS;i++){
+        if(source&&g->fields[i].active&&g->fields[i].atmospheric!=(phase==1))continue;
         Field *f=&g->fields[i];
         if(!f->active){g->field_dose_time[i]=0;g->weave_runtime[i].initialized=false;continue;}
         WeaveRuntime *clock=weave_clock(g,f);
@@ -949,8 +967,14 @@ void game_step_fields(Game *g,float dt){
         }
         f->life-=dt;
         if(f->life<=0){f->active=false;clock->initialized=false;continue;}
-        if(!world_move_field(g,f,dt)){f->active=false;clock->initialized=false;game_burst(g,f->pos,RGB(.82f,.71f,.96f),8);continue;}
-        field_witness(g,f);water_field_react(g,f);land_use_field(g,f);resources_field(g,f);
+        if(!world_move_field(g,f,dt)){
+            if(source&&!f->atmospheric&&f->speed>0){
+                Projectile probe={.pos=f->pos,.element=NONE};Vec3 q=vadd(f->pos,V3(sinf(f->yaw)*f->speed*dt,0,cosf(f->yaw)*f->speed*dt));
+                ShotHit hit=source_shot_trace(g,&probe,q);
+                if(hit.kind==SHOT_BUILDING){Building *b=g->buildings+hit.index;b->hp=fmaxf(0,b->hp-(f->source==ARCANE?5:2));}
+            }
+            f->active=false;clock->initialized=false;game_burst(g,f->pos,RGB(.82f,.71f,.96f),8);continue;}
+        field_witness(g,f);if(!source){water_field_react(g,f);land_use_field(g,f);resources_field(g,f);}
         bool moving=f->speed>0,arcane=f->source==ARCANE;
         bool pulse=g->time+.00001f>=clock->next_hit;
         float damage=arcane?4*clampf(ceilf(f->power/3),1,3):moving?4:0;
@@ -960,21 +984,21 @@ void game_step_fields(Game *g,float dt){
             hero_force.y=0;if(vdot(hero_force,hero_force)>.01f)source_hero_add_momentum(g,vmul(hero_force,dt),8);
             for(int j=0;j<g->object_count;j++){
                 WorldObject *o=g->objects+j;if(!kinetic_natural(o)&&o->kind!=OBJECT_ARCANE_STONE)continue;
-                if(!o->active||o->shrine||!o->movable||!field_contains_world(g,f,o->body.pos))continue;
+                if(!o->active||o->shrine||!o->movable||(f->atmospheric?xzdist(o->body.pos,f->pos)>=f->radius:!field_contains_world(g,f,o->body.pos)))continue;
                 Vec3 force=field_vector_world(g,f,o->body.pos);
                 if(f->flow==UPDRAFT&&!f->atmospheric)o->body.velocity.y=clampf(o->body.velocity.y+12*f->power*dt/fmaxf(.05f,o->body.mass),-8,7);
                 force.y=0;if(vdot(force,force)>.0001f)body_source_push(&o->body,vmul(force,dt),o->kind==OBJECT_ARCANE_STONE?22:10);
             }
         }
         else weave_impulse(&g->hero.body,hero_force,dt,8,true);
-        for(int d=0;d<MAX_DOSES;d++)
+        for(int d=0;!source&&d<MAX_DOSES;d++)
             if(g->doses[d].life>0&&(f->atmospheric?vortex_core_contains(f,g->doses[d].pos):field_contains_world(g,f,g->doses[d].pos))){
                 field_deposit_matter(g,f,g->doses[d].element,g->doses[d].life);g->doses[d].life=0;
             }
         if(f->atmospheric)vortex_absorb(g,f);
         for(int j=0;j<g->creature_count;j++){
             Creature *c=&g->creatures[j];
-            if(!c->alive||!field_contains_world(g,f,c->body.pos))continue;
+            if(!c->alive||(source&&f->atmospheric?xzdist(c->body.pos,f->pos)>=f->radius:!field_contains_world(g,f,c->body.pos)))continue;
             bool ordinary=source_physics_active(g)?source_ordinary_foe(g,c):weave_ordinary_foe(c);
             if(source_physics_active(g)&&source_ordinary_foe(g,c)){
                 Vec3 force=field_vector_world(g,f,c->body.pos);force.y=0;
@@ -986,20 +1010,21 @@ void game_step_fields(Game *g,float dt){
                 bool seen=(*visited&bit)&&clock->hit_seed[j]==c->seed;
                 if(damage>0&&(moving?!seen:pulse)){
                     if(moving){*visited|=bit;clock->hit_seed[j]=c->seed;}
-                    game_damage_status(g,c,damage,DAMAGE_WEAVE|DAMAGE_GUARD);
+                    game_damage_status_limit(g,c,damage,DAMAGE_WEAVE|DAMAGE_GUARD,source?damage:INFINITY);
                 }
                 if(pulse&&ordinary&&c->alive&&f->element!=NONE)
                     elemental_field_contact(g,c,f->element,arcane?8:4);
-            }else if(!f->atmospheric&&pulse&&(arcane||f->element==FIRE)){
+            }else if(!source&&!f->atmospheric&&pulse&&(arcane||f->element==FIRE)){
                 /* Living-world collateral is also timed, not frame-dependent. */
                 game_damage_status(g,c,fmaxf(damage,f->element==FIRE?4:0),DAMAGE_WEAVE|DAMAGE_GUARD);
             }else if(f->atmospheric){
                 vortex_contact(g,f,c,pulse);
             }
         }
-        bool civic=f->atmospheric||(pulse&&(arcane||f->element==FIRE||moving));
+        bool civic=(!source&&f->atmospheric)||(!f->atmospheric&&pulse&&(arcane||f->element==FIRE||moving));
         if(civic){
             float civic_damage=f->atmospheric?dt*f->power:fmaxf(damage,f->element==FIRE?12:4);
+            if(source){civic_damage*=.25f;if(f->element==FIRE||(arcane&&f->power>=4))land_use_field(g,f);}
             chronicle_fields(g,f,civic_damage/fmaxf(.01f,f->power));
             for(int j=0;j<g->building_count;j++){
                 Building *b=&g->buildings[j];
@@ -1015,7 +1040,8 @@ void game_step_fields(Game *g,float dt){
         }
         if(pulse){if(f->atmospheric)vortex_share_dose(g,f);clock->next_hit=g->time+(f->atmospheric?1.5f:1.25f);}
     }
-    ground_matter_step(g,dt);
+    }
+    if(!source)ground_matter_step(g,dt);
 }
 /* Native counterpart of source moon-shot-effects: select a single
    earliest contact before mutating any target or field. */
@@ -1023,41 +1049,47 @@ static void step_shots(Game *g,float dt){
     for(int i=0;i<MAX_PROJECTILES;i++)if(!g->shots[i].active&&g->foe_shot_origins[i].volley)foe_ai_shot_done(g,i,FOE_IGNORED);
     for(int i=0;i<MAX_PROJECTILES;i++){
         Projectile *s=&g->shots[i];if(!s->active)continue;
-        Vec3 from=s->pos,to=vadd(from,vmul(s->vel,fminf(dt,s->life)));
-        s->life-=dt;ShotHit hit=shot_trace(g,s,to);s->pos=hit.point;int outcome=FOE_MISS;
+        bool source=source_physics_active(g);
+        Vec3 from=s->pos,to=vadd(from,vmul(s->vel,source?dt:fminf(dt,s->life)));
+        if(source&&s->life<dt){if(s->enemy)foe_ai_shot_done(g,i,FOE_MISS);
+            else if(g->source_ground_shot[i])world_deposit_matter(g,s->pos,s->element,true);
+            g->source_ground_shot[i]=0;s->active=false;continue;}
+        s->life-=dt;ShotHit hit=source?source_shot_trace(g,s,to):shot_trace(g,s,to);s->pos=hit.point;int outcome=FOE_MISS;
         switch(hit.kind){
         case SHOT_BUILDING: {
             Building *b=&g->buildings[hit.index];if(!s->enemy){
-                b->hp=fmaxf(0,b->hp-s->power);
-                if(b->hp==0){g->towns[b->town].trust-=9;community_alarm(g,b->town);game_history(g,"A building was destroyed by a projectile.");}
+                b->hp=fmaxf(0,b->hp-(source?(s->element==FIRE?5:ceilf(s->power*.25f)):s->power));
+                if(b->hp==0&&b->town<TOWN_COUNT){g->towns[b->town].trust-=9;community_alarm(g,b->town);game_history(g,"A building was destroyed by a projectile.");}
             }break;
         }
         case SHOT_MONUMENT: chronicle_shot_apply(g,s,hit.index);break;
         case SHOT_OBJECT: if(!s->enemy)object_shot_apply(g,s,hit.index);break;
-        case SHOT_FIELD: field_deposit_matter(g,&g->fields[hit.index],s->element,3);break;
+        case SHOT_FIELD: field_deposit_matter(g,&g->fields[hit.index],s->element,source&&!g->fields[hit.index].atmospheric?3.5f:3);break;
         case SHOT_HERO:{
-            Vec3 contact=vsub(s->pos,vunit(s->vel));bool source=false;
+            Vec3 contact=vsub(s->pos,vunit(s->vel));bool source_bolt=false;
             FoeShotOrigin o=g->foe_shot_origins[i];
             if(g->terrain->reference_grid&&g->mode==STORY&&o.volley&&o.volley<=32){
                 const FoeVolley*v=g->foe_volleys+o.volley-1;
                 if(v->active&&v->token==o.token&&v->owner&&v->owner<=g->creature_count){
                     const Creature*c=g->creatures+v->owner-1;
-                    source=c->seed==v->seed&&c->species>=LANTERN_MOTH&&c->species<=REDACTOR;
+                    source_bolt=c->seed==v->seed&&c->species>=LANTERN_MOTH&&c->species<=REDACTOR;
                 }
             }
-            outcome=foe_ai_outcome(g,source?combat_receive_source_projectile(g,contact,s->power*.1f):combat_receive(g,NULL,contact,s->power));break;
+            outcome=foe_ai_outcome(g,source_bolt?combat_receive_source_projectile(g,contact,s->power*.1f):combat_receive(g,NULL,contact,s->power));break;
         }
         case SHOT_CREATURE:{
-            Creature *c=&g->creatures[hit.index];float dealt=game_damage_status(g,c,s->power,DAMAGE_GUARD);if(dealt>0)world_apply_element(g,c,s->element,s->power);break;
+            Creature *c=&g->creatures[hit.index];
+            if(source&&s->element!=NONE)elemental_field_contact(g,c,s->element,4);
+            else{float dealt=game_damage_status(g,c,s->power,DAMAGE_GUARD);if(dealt>0)world_apply_element(g,c,s->element,s->power);}break;
         }
         case SHOT_CARAVAN: community_damage_caravan(g,&g->caravans[hit.index],s->power);break;
         case SHOT_GROUND: if(!s->enemy)world_deposit_matter(g,s->pos,s->element,true);break;
         default:break;
         }
-        if(hit.kind!=SHOT_NONE||s->life<=0){
+        if(hit.kind!=SHOT_NONE||(!source&&s->life<=0)){
             if(s->enemy)foe_ai_shot_done(g,i,outcome);
             if(hit.kind!=SHOT_NONE){if(s->enemy&&s->element==NONE)combat_ink_impact(g,s->pos,s->vel);else combat_spell_impact(g,s->pos,s->vel,s->element,s->power,hit.kind==SHOT_SCENERY||hit.kind==SHOT_BUILDING||hit.kind==SHOT_GROUND);}
-            s->active=false;
+            g->source_ground_shot[i]=0;s->active=false;
         }
     }
 }
@@ -1637,7 +1669,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 56 };
+enum { C_SAVE_VERSION = 57 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1662,6 +1694,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 56 && h.size == offsetof(Game,source_ground_shot)) ||
                (h.version == 55 && h.size == offsetof(Game,source_hero_momentum)) ||
                (h.version == 54 && h.size == offsetof(Game,source_adventure_difficulty)) ||
                (h.version == 53 && h.size == offsetof(Game,source_foe_life)) ||
@@ -1749,6 +1782,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     if(!isfinite(vlen(tmp.source_hero_momentum))||!isfinite(vlen(tmp.source_hero_drift)))return false;
     for(int k=0;k<MAX_CREATURES;k++)if(!isfinite(vlen(tmp.source_kinetic_foe[k].momentum))||!isfinite(vlen(tmp.source_kinetic_foe[k].drive)))return false;
     for(int k=0;k<MAX_OBJECTS;k++)if(tmp.source_arcane_pending[k]>1)return false;
+    for(int k=0;k<MAX_PROJECTILES;k++)if(tmp.source_ground_shot[k]>1)return false;
     if(tmp.source_story_flags>3||tmp.source_folk_flags>63||tmp.source_shop_bought[0]>3||tmp.source_shop_bought[1]>3||tmp.source_shop_bought[2]>2||tmp.source_shop_bought[3]>99||tmp.source_shop_bought[4]>99)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
