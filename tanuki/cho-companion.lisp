@@ -171,7 +171,8 @@
              (list :cho-scout "Scout ahead" "Cho marks a nearby unlit lamp or route." t)
              (list :cho-lore (if stage "Talk about our journey" "Remember our travels") "Personal conversation" t)
              (list :cho-back "Keep walking" "" t)
-             (list :cho-party "Traveling companions" (or (expedition-name w) "Cho only") t))))))
+             (list :cho-party "Traveling companions" (or (expedition-name w) "Cho only") t)
+             (list :cho-explore "Look for an unexplored trail" "Get a local clue" t))))))
 (defun cho-quest-point (g)
   (let* ((q (current-quest g)) (at (and q (quest-at q))))
     (if (functionp at) (funcall at (game-world g)) at)))
@@ -243,6 +244,7 @@
   (case action
     (:cho-back (game-with g :mode :explore :scene nil))
     (:cho-party (cho-opening-menu g :party))
+    (:cho-explore (exploration-scout g))
     (:party-back (cho-opening-menu g :cho))
     (:party-talk (let ((r (expedition-profile (expedition-active (game-world g)))))
                    (if r (cho-dialogue g (list (list (second r) (sixth r)) (list (second r) (seventh r))) :party)

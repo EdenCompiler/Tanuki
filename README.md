@@ -2,7 +2,11 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R52 — On the Road
+## R53 — Trails of the Quoted Moon
+
+Thirty new authored exploration sites across all ten districts: ten vistas that chart the land, ten magical shelters with bounded rest and local return travel, and ten relic sites with live glyph puzzles and regional stories. A field-journal Trails section, optional Cho directions and paid Seekpath help players venture off the main road, while each discovery contributes to Journey progression. [Read the exploration guide](docs/R53-TRAILS-OF-THE-MOON.md).
+
+### R52 — On the Road
 
 Cho now travels throughout the campaign and develops four new personal stories. Three recruitable companions share the Wanderer's journeys, while regional contacts follow local routines, remember conversations and respond to world restoration. Android receives touch-first controls and a dedicated spell construction workbench for Mandala and Loom. [Read the companion and mobile guide](docs/R52-ON-THE-ROAD.md).
 

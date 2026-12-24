@@ -29,15 +29,23 @@
 
 (defun travel-reveal (world pos)
   (let ((w world) (count 0))
-    (dolist (cache +travel-caches+)
-      (destructuring-bind (id title x z hue hint) cache
-        (declare (ignore title hue hint))
-        (when (and (not (travel-cache-found-p w id)) (<= (xz-distance pos (v3 x 0 z)) 90.0))
-          (unless (travel-cache-known-p w id) (incf count))
-          (setf w (world-set-flag w (list :travel-known id) t)
-                w (reveal-around w x z)))))
-    (world-note w (if (plusp count) (format nil "Seekpath revealed ~D new treasure marks. Check the map." count)
-                       "No new hidden marks nearby. Revealed treasure stays on your map."))))
+    ;; The old seven authored valley caches belong to that map, not every
+    ;; remote district. A paid Seekpath also charts nearby new trail marks.
+    (unless (and (campaign-p w) (campaign-atlas-remote-p w))
+      (dolist (cache +travel-caches+)
+        (destructuring-bind (id title x z hue hint) cache
+          (declare (ignore title hue hint))
+          (when (and (not (travel-cache-found-p w id)) (<= (xz-distance pos (v3 x 0 z)) 90.0))
+            (unless (travel-cache-known-p w id) (incf count))
+            (setf w (world-set-flag w (list :travel-known id) t)
+                  w (reveal-around w x z))))))
+    (when (and (campaign-p w) (not (dungeon-active-p w)) (fboundp 'exploration-local-sites))
+      (dolist (r (exploration-local-sites w))
+        (when (and (not (exploration-state w r :done)) (<= (xz-distance pos (exploration-pos w r)) 90f0))
+          (unless (exploration-state w r :seek-revealed) (incf count))
+          (setf w (exploration-set w r :seek-revealed t)))))
+    (world-note w (if (plusp count) (format nil "Seekpath revealed ~D new treasure or trail marks. Check the map." count)
+                       "No new hidden marks nearby. Revealed marks stay on your map."))))
 
 (defun travel-effect (world fx)
   (destructuring-bind (op kind pos) fx

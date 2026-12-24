@@ -443,7 +443,7 @@ turned, so the pause costs nothing but a beat of weight."
 
 ;;; The journal: tab 0 objectives, 1 lore, 2 foes, 3 the ledger, 4 the map (where ENTER travels to a waystone).
 
-(defun journal-tabs () '("OBJECTIVES" "LORE" "FOES" "LEDGER" "MAP" "REPUTATION" "RESIDENTS" "GLYPHS"))
+(defun journal-tabs () '("OBJECTIVES" "LORE" "FOES" "LEDGER" "MAP" "REPUTATION" "RESIDENTS" "GLYPHS" "TRAILS"))
 (defun open-map (g) (if (side-trip-p g) (game-with g :mode :journal :tab +map-tab+ :menu 0) (campaign-atlas-open g)))
 
 (defun open-objectives (g)
@@ -480,6 +480,7 @@ turned, so the pause costs nothing but a beat of weight."
           ((input-pressed-p input :page-down) (game-with g :menu (min (max 0 (1- count)) (+ (game-menu g) 8))))
           ((input-pressed-p input :page-up) (game-with g :menu (max 0 (- (game-menu g) 8))))
           ((and map-p (input-pressed-p input :confirm)) (fast-travel g))
+          ((and (campaign-p (game-world g)) (= (game-tab g) 8) (input-pressed-p input :confirm)) (exploration-track g))
           ((and (campaign-p (game-world g)) (= (game-tab g) 0) (input-pressed-p input :confirm))
            (track-journal-objective g))
           ((input-pressed-p input :down) (game-with g :menu (if map-p (mod (1+ (game-menu g)) stops) (min (max 0 (1- count)) (1+ (game-menu g))))))

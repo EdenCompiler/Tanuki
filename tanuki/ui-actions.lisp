@@ -69,10 +69,10 @@
     (when (in-ui-box-p x y (- end w 9) 631 (+ w 18) 30)
       (return-from journal-click (game-with g :mode :explore))))
   (let ((cx 128))
-    (loop for name in (journal-tabs) for i from 0 for w = (ui-text-width name 2.1)
+    (loop for name in (journal-tabs) for i from 0 for w = (ui-text-width name 1.85)
           do (when (in-ui-box-p x y (- cx 7) 73 (+ w 14) 37)
                (return-from journal-click (game-with g :tab i :menu 0)))
-             (incf cx (+ w 37))))
+             (incf cx (+ w 23))))
   (let* ((tab (game-tab g)) (n (journal-row-count g)) (sel (max 0 (min (1- n) (game-menu g)))))
     (cond
       ((and (= tab +map-tab+) (in-ui-box-p x y 657 540 484 38)) (fast-travel g))

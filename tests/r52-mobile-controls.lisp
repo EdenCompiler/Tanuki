@@ -53,7 +53,7 @@
   (setf g (r52-touch-button shell s "Cho"))
   (assert (eq :cho (getf (game-scene g) :npc)))
   (assert (social-menu-p g))
-  (assert (= 5 (length (social-options g))))
+  (assert (= 6 (length (social-options g))))
   (setf g (r52-touch-social shell s :cho-lore) g (r52-touch-advance shell s))
   (assert (eq :cho-choice (getf (game-scene g) :social-stage)))
   (setf g (r52-touch-social shell s :cho-care) g (r52-touch-advance shell s))

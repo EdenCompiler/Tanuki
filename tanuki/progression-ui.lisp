@@ -339,13 +339,13 @@
     (:back 1000 631 133 35 "Back")))
 (defun progression-journal-footer (g)
   (loop for (action x y w h label) in +progression-journal-nav+
-        unless (or (eq action :character) (and (eq action :track) (or (/= (game-tab g) 0) (not (campaign-p (game-world g))))))
-        append (grimoire-book-button x y w h "" label (eq action :track))))
+        unless (or (eq action :character) (and (eq action :track) (or (not (member (game-tab g) '(0 8))) (not (campaign-p (game-world g))))))
+        append (grimoire-book-button x y w h "" (if (and (eq action :track) (= (game-tab g) 8)) "Track trail" label) (eq action :track))))
 (defun progression-journal-track (g)
-  (if (= (game-tab g) 0) (track-journal-objective g) g))
+  (case (game-tab g) (0 (track-journal-objective g)) (8 (exploration-track g)) (otherwise g)))
 (defun progression-journal-click (g x y)
   (loop for (action bx by bw bh label) in +progression-journal-nav+
-        when (and (or (not (eq action :track)) (and (= (game-tab g) 0) (campaign-p (game-world g)))) (in-ui-box-p x y bx by bw bh))
+        when (and (or (not (eq action :track)) (and (member (game-tab g) '(0 8)) (campaign-p (game-world g)))) (in-ui-box-p x y bx by bw bh))
           do (return-from progression-journal-click
                (case action
                  (:character (progression-open g))

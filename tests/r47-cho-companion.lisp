@@ -9,7 +9,7 @@
   (setf g (r47-cho-press g input :hint))
   (assert (eq (game-mode g) :talk))
   (assert (social-menu-p g))
-  (assert (= 5 (length (social-options g))))
+  (assert (= 6 (length (social-options g))))
   (assert (> (length (game-ui g)) 20))
   (setf g (r47-cho-press g input (digit-action 3)))
   (assert (eq :cho-choice (getf (game-scene g) :cho-after)))

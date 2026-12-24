@@ -190,6 +190,10 @@ clauses. Binding declarations are not spell calls."
 (defun school-source-problem (g tokens form)
   (when (school-dsl-active-p g)
     (cond ((loom-source-p tokens) (or (when (and (member :seal tokens) (not (progression-cross-master-p (game-world g)))) "SEAL requires rank 3 in both schools and lost geometry from a reliquary.") (loom-rank-problem g tokens)))
+          ;; The three authored traversal shortcuts are public SELF-only
+          ;; forms, not permission to use arbitrary legacy spell instructions.
+          ;; The VM still checks target, rank, sealed arenas and ink cost.
+          ((member form '((:seekpath :self) (:tidewalk :self) (:windstep :self)) :test #'equal) nil)
           ((not (school-source-legacy-slot-p g tokens))
            (if (margin-spell-p tokens (game-world g))
                "Field spells use the flat loom language; switch to Margin and begin with WARP."

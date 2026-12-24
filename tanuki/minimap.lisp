@@ -346,6 +346,7 @@
   (let ((world (game-world g)) (terrain (game-terrain g)) (registry (game-registry g)))
     (append
      (dungeon-map-pins g)
+     (exploration-map-pins g)
      (ruin-pins g)
      (heritage-map-pins g)
      (loop for e in (world-of-kind world :patron-temple) for p = (entity-pos e)
