@@ -8,7 +8,7 @@
     ("Settings" . "Configurações") ("SETTINGS" . "CONFIGURAÇÕES") ("Difficulty, display, help and every key." . "Dificuldade, tela, ajuda e controles.")
     ("Continue" . "Continuar") ("Play Story Demo" . "Jogar demo da história") ("New Game" . "Novo jogo") ("Load Game" . "Carregar jogo") ("Save Game" . "Salvar jogo")
     ("Play Bell Demo" . "Demo do sino") ("Quit" . "Sair") ("Training" . "Treinamento") ("TRAINING" . "TREINAMENTO") ("Training Grove" . "Bosque de treino") ("TRAINING GROVE" . "BOSQUE DE TREINO")
-    ("The Training Grove and the Moon Dojo." . "Bosque de treino e Dojo da Lua.") ("Extras" . "Extras") ("Arena, Waves, Creative Sandbox and extras." . "Arena, ondas, modo criativo e extras.")
+    ("The Training Grove and the Moon Dojo." . "Bosque de treino e Dojo da Lua.") ("Extras" . "Extras") ("Arena Trials, Waves, Workshop and mods." . "Desafios da arena, ondas, oficina e mods.")
     ("Arena Trials" . "Desafios da arena") ("Waves" . "Ondas") ("Creative Sandbox" . "Modo criativo") ("CREATIVE SANDBOX" . "MODO CRIATIVO") ("CREATIVE" . "CRIATIVO")
     ("Four repeatable arena challenges." . "Quatro desafios de arena.") ("Ten escalating waves, restocks and two guardian battles." . "Dez ondas, suprimentos e dois guardiões.")
     ("Infinite ink, flight, all glyphs and debug tools." . "Tinta infinita, voo, glifos e depuração.")

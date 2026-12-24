@@ -1,9 +1,6 @@
 # Creative Sandbox
 
-Open **Extras → Creative Sandbox** from the main menu. This creates a fresh, fully colored
-open world for free experimentation. The story demos, Practice, and Moon Dojo
-remain separate. Creative sessions are disposable: they never overwrite or load
-a campaign save. Copy spell codes out of the Grimoire to keep your creations.
+**Legacy developer reference.** R44 no longer offers Creative Sandbox in Extras on desktop or mobile. The internal implementation remains available to regression tests and compatible older sessions; it does not overwrite campaign saves.
 
 ## Controls
 
@@ -49,5 +46,5 @@ remain in place even with infinite ink.
 controller. Its public predicates guard the shared game systems so story
 progression, progression costs, saves, and input bindings retain their original
 behavior outside Creative. `tests/creative-tests.lisp` covers these boundaries.
-`bin/creative-playthrough.lisp` exercises the sandbox through real menu and
+`bin/creative-playthrough.lisp` exercises the legacy sandbox through internal entry and
 game input, with optional native rendering and audio capture.

@@ -12,7 +12,7 @@ Villages, living populations, caravans, destructible structures, food and
 artifact logistics and rail travel continue independently. Local side quests
 are optional. Glyph ranks also follow cumulative exploration, combat, shrine
 discoveries and trusted relationships rather than chapters. The unlimited
-Creative Sandbox remains a separate extra, as do the arena, Waves and training.
+Creative Sandbox is no longer exposed in Extras; arena, Waves and training remain available.
 
 ## Faith and gods
 

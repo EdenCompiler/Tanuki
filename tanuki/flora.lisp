@@ -196,9 +196,8 @@
 
 (defun pillar-instances (terrain shrine)
   "A ring of stone posts around a shrine, a pale floor disc and a few raked rings."
-  (let* ((p (shrine-pos shrine)) (x0 (v3-x p)) (z0 (v3-z p)) (n 10) (r 12.0))
-    (loop for i below n
-          for a = (* +tau+ (/ i n))
+  (let* ((p (shrine-pos shrine)) (x0 (v3-x p)) (z0 (v3-z p)) (r 12.0))
+    (loop for a in (opening-shrine-angles shrine)
           collect (let ((x (+ x0 (* r (cos a)))) (z (+ z0 (* r (sin a)))))
                     (instance-at x (terrain-height terrain x z) z 0.55 (+ 2.2 (* 0.5 (sin (* 3.0 a)))) 0.55 (rgb 0.62 0.6 0.7))))))
 
@@ -206,7 +205,7 @@
   "Base and cap ornaments for every existing pillar. The original collider
    and pillar locations remain unchanged."
   (let* ((p (shrine-pos shrine)) (x0 (v3-x p)) (z0 (v3-z p)) (r 12.0))
-    (loop for i below 10 for a = (* +tau+ (/ i 10))
+    (loop for a in (opening-shrine-angles shrine)
           append (let* ((x (+ x0 (* r (cos a)))) (z (+ z0 (* r (sin a))))
                         (y (terrain-height terrain x z)) (height (+ 2.2 (* 0.5 (sin (* 3.0 a))))))
                    (list (instance-at x y z 0.68 0.23 0.68 (rgb 0.37 0.30 0.42))
@@ -365,29 +364,47 @@ surface names are looked up in."
                      (dolist (p placed) (push (list (first p) (second p) radius) colliders)))))))
       (loop for (kind . points) in +opening-groves+ for i from 0 do (plant kind points (+ 713 (* i 55))))
       (loop for (x z r) in +opening-garden-beds+ for i from 0
-            for points = (loop for k below 26
+            for points = (loop for k below 11
                                for a = (* 6.283 (roll-of (+ (* 29 i) k) 219))
                                for radius = (* r (sqrt (roll-of (+ (* 29 i) k) 28)))
                                collect (list (+ x (* radius (cos a))) (+ z (* radius (sin a)))))
             do (plant :grass points (+ 1100 (* i 29)))
-               (when (evenp i) (plant :mushroom (subseq points 0 3) (+ 1500 i))))
+               (when (evenp i) (plant :mushroom (subseq points 0 1) (+ 1500 i))))
       (values pieces colliders))))
 
 (defun opening-architecture (terrain meshes surfaces)
-  (let* ((p (terrain-point terrain 6.5 .0))
-         (parts (append (opening-teahouse (mat4-translation p))
-                        (loop for (x z) in +opening-lanterns+
-                              when (> (terrain-height terrain x z) -.8)
-                              append (lantern-model (mat4-translation (terrain-point terrain x z)) 0.0 .65)))))
-    (model-parts->batches :opening-architecture meshes parts :outline 1.45 :surfaces surfaces)))
-
+  (flet ((root (point &optional (yaw 0f0))
+           (mat4-mul (mat4-translation (terrain-point terrain (first point) (second point))) (mat4-rotation-y yaw))))
+    (let ((parts (append
+                  (opening-plaza (root +opening-plaza-centre+))
+                  (opening-teahouse (root +opening-teahouse-centre+))
+                  (opening-storehouse (root +opening-storehouse-centre+))
+                  (opening-garden (root +opening-garden-centre+))
+                  (opening-waypost (root '(-5.7f0 11.6f0)) -1f0)
+                  (opening-waypost (root '(6.2f0 6.2f0)) 1f0)
+                  (opening-route-gate (root '(-20.0f0 15.4f0) (/ +pi+ 2f0)))
+                  (opening-route-gate (root '(25.6f0 18.2f0) (/ +pi+ 2f0)))
+                  (loop for (x z) in +opening-lanterns+
+                        when (> (terrain-height terrain x z) -.8)
+                        append (lantern-model (root (list x z)) 0f0 .55f0)))))
+      (model-parts->batches :opening-architecture meshes parts :outline 1.25 :surfaces surfaces))))
 (defun opening-architecture-colliders (terrain)
-  (append (loop for dx in '(-2.1 2.1) append
-                (loop for dz in '(-1.7 1.7) collect (list (+ 6.5 dx) dz .45)))
-          (list (list 6.5 -.65 1.0))
-          (loop for (x z) in +opening-lanterns+
-                when (> (terrain-height terrain x z) -.8) collect (list x z .45))))
-
+  (destructuring-bind (tx tz) +opening-teahouse-centre+
+    (destructuring-bind (sx sz) +opening-storehouse-centre+
+      (append (loop for dx in '(-2.35f0 2.35f0) append
+                    (loop for dz in '(-1.9f0 1.9f0) collect (list (+ tx dx) (+ tz dz) .46f0)))
+              (list (list tx (- tz 1.1f0) .94f0) (list (- tx 1.4f0) (- tz 1.34f0) .62f0)
+                    (list (+ tx 1.4f0) (- tz 1.34f0) .62f0))
+              ;; Closed storage hut, physically solid around its perimeter.
+              (loop for x from -1.9f0 to 2.0f0 by .8f0 append
+                    (list (list (+ sx x) (- sz 1.55f0) .59f0) (list (+ sx x) (+ sz 1.55f0) .59f0)))
+              (loop for z from -.8f0 to .81f0 by .8f0 append
+                    (list (list (- sx 1.95f0) (+ sz z) .59f0) (list (+ sx 1.95f0) (+ sz z) .59f0)))
+              (loop for (x z) in '((-20f0 15.4f0) (25.6f0 18.2f0))
+                    append (list (list x (- z 1.7f0) .42f0) (list x (+ z 1.7f0) .42f0)))
+              (list (list -5.7f0 11.6f0 .30f0) (list 6.2f0 6.2f0 .30f0))
+              (loop for (x z) in +opening-lanterns+
+                    when (> (terrain-height terrain x z) -.8) collect (list x z .38f0))))))
 (define-model bell-court-monument (height)
   (:let ((stone (rgb .42 .40 .45)) (trim (rgb .62 .55 .49))))
   (part foot :mesh :sculptor-stone-base :surface :stone :scale (.64 .45 .64) :color stone)
@@ -400,7 +417,7 @@ surface names are looked up in."
   "A deliberate ring of carved witnesses around the boss court. Gaps at the
    road and bell create an entrance and a clear combat silhouette."
   (model-parts->batches :bell-court-witnesses meshes
-     (loop for a in '(.32 .92 1.50 2.12 3.20 3.83 4.45 5.1)
+     (loop for a in +opening-bell-posts+
            for i from 0 for x = (+ 23.0 (* 10.9 (sin a))) for z = (+ 43.0 (* 10.9 (cos a)))
            when (>= (terrain-height terrain x z) (+ *water-level* .3))
            append (bell-court-monument
@@ -434,7 +451,7 @@ surface names are looked up in."
                                       :outline 1.1 :surface (pmap-get surfaces :stone))
                             (batch-of :floors (pmap-get meshes :disc) :toon (mapcan (lambda (s) (shrine-floor-instances terrain s)) shrines) :surface (pmap-get surfaces :tile))))
      :colliders (append colliders (opening-architecture-colliders terrain)
-                        (loop for a in '(.32 .92 1.50 2.12 3.20 3.83 4.45 5.1)
+                        (loop for a in +opening-bell-posts+
                               for x = (+ 23.0 (* 10.9 (sin a))) for z = (+ 43.0 (* 10.9 (cos a)))
                               when (>= (terrain-height terrain x z) (+ *water-level* .3)) collect (list x z .48))
                         (ruin-static-circles)
@@ -461,7 +478,7 @@ surface names are looked up in."
                                 collect (multiple-value-bind (xx zz) (around x z (getf props :yaw 0.0) 0.0 -1.1)
                                           (list xx zz 0.37)))
                         (loop for s in shrines
-                              append (loop for i below 10 for a = (* +tau+ (/ i 10))
+                              append (loop for a in (opening-shrine-angles s)
                                            collect (list (+ (v3-x (shrine-pos s)) (* 12.0 (cos a)))
                                                          (+ (v3-z (shrine-pos s)) (* 12.0 (sin a))) 0.65)))))))
 

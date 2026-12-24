@@ -3,7 +3,7 @@
 (in-package :tanuki)
 
 (defparameter +witness-sites+
-  '((:bell 0.0 5.1) (:first 8.0 13.0) (:ambush 16.0 30.0)
+  '((:bell -10.5 -5.5) (:first 8.0 13.0) (:ambush 16.0 30.0)
     (:second 18.0 35.0) (:redactor 23.0 43.0) (:altar 23.0 47.0)))
 (defun witness-site (id) (rest (assoc id +witness-sites+)))
 (defun witness-position (id)

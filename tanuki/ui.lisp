@@ -99,6 +99,12 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
 
 (defun compact-shrine (g)
   "A single actionable line instead of permanent lore paragraphs."
+  (when (and (campaign-p (game-world g)) (not (world-flag (game-world g) :campaign-briefed))
+             (not (dungeon-active-p (game-world g))))
+    (return-from compact-shrine
+      (append (folio-card 18 104 247 45 :r 9)
+              (list (ui-text 30 112 1.55 "The Stone Circle" +ui-gold+)
+                    (ui-text 30 132 1.28 "Speak to the teapot elder." +ui-paper+)))))
   (when (dungeon-active-p (game-world g))
     (let ((d (dungeon-current g)) (q (dungeon-objective g)))
       (return-from compact-shrine
@@ -384,6 +390,8 @@ FOCUS-RANGE (start . end) brightest. Returns (values items next-y)."
                                                        (string-downcase (symbol-name (entity-prop e :eco-state :wander)))) +ui-paper+))))))
 
 (defun hud-shrine-hint (g)
+  (when (and (campaign-p (game-world g)) (not (world-flag (game-world g) :campaign-briefed))
+             (not (dungeon-active-p (game-world g)))) (return-from hud-shrine-hint nil))
   (when (dungeon-active-p (game-world g))
     (let* ((d (dungeon-current g)) (q (dungeon-objective g))
            (lines (wrap-text (quest-text q) 31)))
@@ -1516,7 +1524,7 @@ row shown) is. NIL when every row fits."
            (list (centered "FIGHT!" 265 7 (v4 1 .85 .40 (- 1.0 (smoothstep .35 .65 age))))))
           (t nil))))
 (defun travel-hud (g)
-  (when (and (travel-available-p g) (eq (game-mode g) :explore))
+  (when (and (or (not (campaign-p (game-world g))) (world-flag (game-world g) :campaign-briefed)) (travel-available-p g) (eq (game-mode g) :explore))
     (let* ((w (game-world g)) (tide (travel-left w :tidewalk)) (wind (travel-left w :windstep)))
       (when (or (plusp tide) (plusp wind) (and (settings-hints (game-settings g)) (not (guide-state g)) (not (travel-cache-known-p w :moon-islet))))
         (append (folio-card 1036 282 228 52 :r 8)

@@ -98,7 +98,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
 (defun settings-row () (submenu-row "Settings" "Difficulty, display, help and every key." :settings))
 (defun extras-row (g)
   (declare (ignore g))
-  (submenu-row "Extras" "Arena, Waves, Creative Sandbox and extras." :extras))
+  (submenu-row "Extras" "Arena Trials, Waves, Workshop and mods." :extras))
 (defun chapter-title-rows (g)
   (let ((newest (newest-slot g)))
     (list (make-menu-row :label "Continue" :enabled (and newest t)
@@ -154,8 +154,7 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
   "Replayable challenges and side experiences, independent of story saves."
   (append (list (submenu-row "Arena Trials" "Four repeatable arena challenges." :trials)
                 (make-menu-row :label "Waves" :value ">" :hint "Ten escalating waves, restocks and two guardian battles."
-                               :action (lambda (g) (push-screen g :trial-loadout :trial-kind :waves)))
-                (make-menu-row :label "Creative Sandbox" :hint "Infinite ink, flight, all glyphs and debug tools." :action (lambda (g) (choose-character-before g #'creative-start))))
+                               :action (lambda (g) (push-screen g :trial-loadout :trial-kind :waves))))
           (when (menu-pause-p g) (list (submenu-row "Scribe's Satchel" "Materials, equipment and recipes." :satchel) (wardrobe-row) (photo-row)))
           (unless (or *chapter-release* (menu-pause-p g)) (list (make-menu-row :label "Lantern Accord (short)" :hint "Replay the original shorter chapter." :action (lambda (g) (demo-start g)))))
           (list (workshop-row) (mods-row) (back-row))))

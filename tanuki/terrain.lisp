@@ -343,9 +343,9 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
              collect (multiple-value-bind (ax az) (frontier-road-point x z a)
                        (multiple-value-bind (bx bz) (frontier-road-point x z b)
                          (list ax az bx bz 1.85f0 :trail :earth-road (list :village-approach id i)))))))
-   (loop for walk in +opening-walks+ append
-     (loop for (a b) on walk while b
-           collect (list (first a) (second a) (first b) (second b) 1.75f0 :footpath :earth-road)))))
+   (loop for walk in +opening-walks+ for path-id from 0 append
+     (loop for (a b) on walk while b for segment-id from 0
+           collect (list (first a) (second a) (first b) (second b) 1.75f0 :footpath :earth-road (list :opening-road path-id segment-id))))))
 
 (defvar *roadbed-segments* nil)
 (defun roadbed-segments ()
@@ -397,8 +397,7 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
 (defun roadbed-grid ()
   (or *roadbed-grid* (setf *roadbed-grid* (make-roadbed-grid (roadbed-segments)))))
 (defun roadbed-protected-p (x z)
-  (or (ruin-floor-level-at x z)
-      (< (+ (* x x) (* z z)) 49f0)
+  (or (opening-plaza-p x z) (ruin-floor-level-at x z)
       (< (+ (expt (+ x 30f0) 2) (expt (- z 18f0) 2)) 25f0)
       (< (+ (expt (- x 23f0) 2) (expt (- z 43f0) 2)) 49f0)))
 (defun road-segment-rise (segment x z)
@@ -509,7 +508,11 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
                          (lerpf .45 h (smoothstep 2.5 8.0 d)) h)))))
          ;; The authored foundation takes precedence over all terrain sites,
          ;; including pilgrimage roads and encounters added above.
-         (visual-fn (lambda (x z) (ruin-foundation-height (funcall fn x z) x z)))
+         (visual-fn (lambda (x z)
+                      (let* ((h (funcall fn x z))
+                             (d (opening-distance x z '(0f0 5f0)))
+                             (h (if (< d 24f0) (lerpf .78f0 h (smoothstep 15.8f0 24f0 d)) h)))
+                        (ruin-foundation-height h x z))))
          (mesh (paint-opening-terrain
                 (world-grid-mesh visual-fn (float size 1.0) cells (lambda (x z) (ground-at regions x z)))))
          (surface (mesh-height-sampler mesh (float size 1f0) cells))

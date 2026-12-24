@@ -83,7 +83,7 @@
 ;; Placements generated around useful locations, away from the authored roads,
 ;; quests, NPCs and actual static circles, not randomly scattered obstacles.
 (defparameter +body-anchors+
-  '((:hollow 0.0 5.1 :crate :stone)
+  '((:hollow 20.2 -3.7 :crate :stone)
     (:crossing -73.0 -22.0 :stone :barrel)
     (:orchard -235.0 -94.0 :stone :crate)
     (:petalbrook -296.0 -91.0 :crate :pot)

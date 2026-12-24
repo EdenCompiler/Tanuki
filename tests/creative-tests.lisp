@@ -2,11 +2,12 @@
 
 (defun creative-game () (tk-call "CREATIVE-START" (title-screen)))
 
-(deftest creative-public-title-separates-world-and-unlocks-magic
+(deftest legacy-creative-world-remains-compatible-without-menu-entry
   (let* ((tanuki::*public-demo-only* t)
          (title (title-screen))
-         (g (via title "Extras" "Creative Sandbox"))
+         (g (tk-call "CREATIVE-START" title))
          (w (world-of g)))
+    (check (not (member "Creative Sandbox" (menu-labels (choose title "Extras")) :test #'equal)))
     (check= :explore (mode-of g))
     (check (tk-call "CREATIVE-P" g))
     (check (tk-call "CREATIVE-INFINITE-INK-P" w))

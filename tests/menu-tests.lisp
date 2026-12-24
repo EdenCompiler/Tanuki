@@ -51,8 +51,8 @@
   (check= '("Training Grove" "Moon Dojo" "Back") (menu-labels (via (title-screen) "Training")))
   (check= '("Training Grove" "Moon Dojo" "Back") (menu-labels (via (paused) "Training")))
   ;; the wardrobe and photo mode need an adventure, so only the pause menu has them
-  (check= '("Arena Trials" "Waves" "Creative Sandbox" "Lantern Accord (short)" "Workshop" "Mods" "Back") (menu-labels (via (title-screen) "Extras")))
-  (check= '("Arena Trials" "Waves" "Creative Sandbox" "Scribe's Satchel" "Wardrobe" "Photo Mode" "Workshop" "Mods" "Back") (menu-labels (via (paused) "Extras"))))
+  (check= '("Arena Trials" "Waves" "Lantern Accord (short)" "Workshop" "Mods" "Back") (menu-labels (via (title-screen) "Extras")))
+  (check= '("Arena Trials" "Waves" "Scribe's Satchel" "Wardrobe" "Photo Mode" "Workshop" "Mods" "Back") (menu-labels (via (paused) "Extras"))))
 
 (deftest nothing-is-called-two-things
   (dolist (g (list (title-screen) (paused) (via (title-screen) "Training") (via (paused) "Extras") (via (paused) "Settings")))

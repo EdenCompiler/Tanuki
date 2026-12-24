@@ -378,7 +378,7 @@
                  (row (campaign-encounter-id (first arc)) (campaign-title arc) text point
                       (eq (campaign-arc-state w (first arc)) :complete)
                       (not (member (first arc) +campaign-primary-towns+))))))
-      (row :campaign-brief "The Unwritten Traveler" "Speak with Bunbuku at the first stone circle." '(5f0 3f0) (world-flag w :campaign-briefed))
+      (row :campaign-brief "Meet Bunbuku" "Leave the stone circle toward the tea pavilion and speak with Bunbuku, the old teapot." '(5f0 3f0) (world-flag w :campaign-briefed))
       (row :campaign-first-light "A Light on the Road" "Restore all three lanterns of the Lantern Court. The brush edits radiance; stand within reach." '(-30f0 18f0) (member :lantern-court solved))
       (when (campaign-open-p w solved)
         (dolist (id +campaign-primary-towns+) (arc-row (campaign-arc id)))

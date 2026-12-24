@@ -59,7 +59,7 @@ version. This keeps quest-critical areas and authored dungeon floors stable.
 - **F8** opens the Civilizations ledger from exploration, with one detail page
   per settlement showing reserves, production, consumption, trade, population
   and supplier dependencies.
-- **Extras → Creative Sandbox → F7 Tools**: travel to a biome, open the ledger,
+- **Legacy developer sandbox (no longer exposed in Extras) → F7 Tools**: travel to a biome, open the ledger,
   raze the current settlement, or advance the economy a turn. These last two
   direct controls are sandbox-only. Normal gameplay uses damage and live time.
 - Destruction, crop viability, convoy queues, food, hunger and population

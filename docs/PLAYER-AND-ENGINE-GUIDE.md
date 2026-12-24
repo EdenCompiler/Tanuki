@@ -1,7 +1,7 @@
 # Tanuki player and engine guide
 
 ## Play
-Choose Tanuki or the Serpent in the character room. New Game opens the living-world sandbox; explore the Hollow, uncover glyphs, visit settlements, practice in the Training Grove or select an arena under Extras. Creative Sandbox is a separate laboratory with infinite ink and tools.
+Choose Tanuki or the Serpent in the character room. New Game opens the living-world sandbox; explore the Hollow, uncover glyphs, visit settlements, practice in the Training Grove or select an arena under Extras. Arena Trials, Waves, Workshop and Mods remain in Extras; Creative Sandbox is no longer offered.
 
 PC: WASD to move; mouse camera; F claws, C dodge, V drum; E spell editor, K grimoire, M map, J journal, Esc menu. On Android drag the left joystick and the right camera area, and use visible action buttons. Settings choose language, render profile and HUD layout.
 

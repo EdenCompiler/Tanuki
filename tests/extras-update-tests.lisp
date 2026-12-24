@@ -6,15 +6,14 @@
          (training (choose title "Training"))
          (waves (choose extra "Waves"))
          (trial (choose waves "Storm Scribe"))
-         (arena (choose extra "Arena Trials"))
-         (creative (choose extra "Creative Sandbox")))
+         (arena (choose extra "Arena Trials")))
     (check= '("Training Grove" "Moon Dojo" "Back") (menu-labels training))
     (check (not (member "Creative Sandbox" (menu-labels title) :test #'equal)))
     (check= :trial-loadout (screen-of waves))
     (check= :waves (tk-call "ARENA-RUN-KIND" (tk-call "GAME-TRIAL" trial)))
     (check= 10 (tk-call "TRIAL-TOTAL" :waves))
     (check= :trials (screen-of arena))
-    (check (tk-call "CREATIVE-P" creative))
+    (check (not (member "Creative Sandbox" (menu-labels extra) :test #'equal)))
     (dolist (label '("Continue" "New Game" "Load Game" "Play Bell Demo"))
       (check (tk-call "MENU-ROW-RELEASE-LOCKED" (release-menu-row title label))))))
 
@@ -38,7 +37,7 @@
 
 (deftest extras-update-grimoire-is-session-local-and-resumes
   (let* ((title (title-screen))
-         (creative (via title "Extras" "Creative Sandbox"))
+         (creative (tk-call "CREATIVE-START" title))
          (arena (via title "Extras" "Waves" "Storm Scribe"))
          (dojo (via title "Training" "Moon Dojo" "Gama"))
          (grove (via title "Training" "Training Grove" "1. First Steps")))
@@ -62,7 +61,7 @@
 
 (deftest extras-update-creative-return-preserves-adventure
   (let* ((base (fresh-game)) (w (world-of base))
-         (creative (via (press base 256) "Extras" "Creative Sandbox"))
+         (creative (tk-call "CREATIVE-START" (press base 256)))
          (return (via (press creative 256) "Return to Adventure" "Yes")))
     (check (tk-call "CREATIVE-P" creative))
     (check (not (tk-call "CREATIVE-P" return)))

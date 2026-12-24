@@ -2,8 +2,9 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R43 — The Living Road (campaign preview)
+## R44 — The Stone Circle (campaign preview)
 
+- **Opening district:** an authored stone plaza, distinct tea pavilion and storehouse, Ume's garden, directional routes, fewer obstructions and clearer first objective. Creative Sandbox removed from Extras.
 - **One canonical world:** ten explorable 3.6 × 3.6 km terrain districts connected by fourteen authored roads. The continental atlas spans 480 × 480 km; travel loads regional districts rather than rendering the entire continent as a continuous dense terrain. This is geographic extent, not 230,400 km² of continuous walkable detail.
 - **Campaign:** regional witnesses, non-linear investigation, magical puzzles, encounters, faction choices, covenant laws and the final confrontation. Settlement life continues alongside your adventure.
 - **Character-led dialogue:** distinct authored voices, personal topics, player responses, persistent memories, ordinary citizens' work and relationships, and regional circumstances.
@@ -13,7 +14,7 @@ A story-driven open-world magical RPG written in Common Lisp, powered by the cus
 - **Original art and lore:** the Moon Scribe's unfinished sentence, Yamata-no-Kakko and Bunbuku's missing-ring reveal are foregrounded again. The campaign begins wholly ink-blighted, with the old violet hatching and warm moving restoration front. Shrines, plants, quests and relic recovery return physical pigments.
 - **Engine:** R40 streamed geometry budgets and R41 direct packed instance submission, scenery selection caching, and native Android audio remain available.
 
-Read [R43 world/dungeon research](docs/R43-WORLD-AND-DUNGEON-RESEARCH.md), [original lore and color restoration](docs/R43-ORIGINAL-LORE-AND-COLORS.md), [the campaign guide](docs/R42-CAMPAIGN.md), [worldbuilding research and design](docs/R42-WORLDBUILDING-RESEARCH.md), [R40 geometry budget](docs/R40-GEOMETRY-BUDGET.md), and [R41 performance/audio](docs/R41-PERFORMANCE-AND-ANDROID-AUDIO.md).
+Read [the R44 opening guide](docs/R44-THE-STONE-CIRCLE.md), [R43 world/dungeon research](docs/R43-WORLD-AND-DUNGEON-RESEARCH.md), [original lore and color restoration](docs/R43-ORIGINAL-LORE-AND-COLORS.md), [the campaign guide](docs/R42-CAMPAIGN.md), [worldbuilding research and design](docs/R42-WORLDBUILDING-RESEARCH.md), [R40 geometry budget](docs/R40-GEOMETRY-BUDGET.md), and [R41 performance/audio](docs/R41-PERFORMANCE-AND-ANDROID-AUDIO.md).
 
 ## Run and test
 
