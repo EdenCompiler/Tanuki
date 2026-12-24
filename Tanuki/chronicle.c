@@ -77,6 +77,16 @@ void chronicle_destruction(Game *g,int town,uint32_t subject,const char *name,bo
 void chronicle_player(Game *g,int town,uint32_t subject,const char *text){
     write_event(g,CH_PLAYER,town,UINT32_MAX,subject,text,true);
 }
+/* A typed compact subject preserves the source front, counterpart and phase.
+   Phase four is a skirmish report, not a phase-transition landmark. */
+void chronicle_border_war(Game *g,int town,int counterpart,int front,int phase,const char *text,bool landmark){
+    uint32_t subject=UINT32_C(0x80000000)|((uint32_t)(front+1)<<16)|((uint32_t)(counterpart+1)<<8)|(uint32_t)phase;
+    write_event(g,CH_WAR,town,0,subject,text,landmark);
+}
+void chronicle_border_player(Game *g,int town,int front,bool truce,const char *text){
+    uint32_t subject=UINT32_C(0x90000000)|((uint32_t)(front+1)<<16)|(truce?1u:0u);
+    write_event(g,CH_PLAYER,town,UINT32_MAX,subject,text,truce);
+}
 void chronicle_civic(Game *g,int kind,int town,const char *text){
     if(!enabled(g))return;
     /* Research completion is recorded by the actual inventor and census

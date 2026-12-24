@@ -378,6 +378,9 @@ typedef struct {
     uint16_t source_id; /* initial registry ID, fits old tail padding */
 } WildlifeMind;
 typedef struct {uint32_t seed;float hp,fear,flee_until;Vec3 threat;} WildlifeExperience;
+/* One original defender per town/role. Its location and pending action
+   persist while the aggregate roster makes it temporarily inactive. */
+typedef struct {Vec3 pos;float yaw,ready,strike_at;uint32_t target_id;bool initialized,striking,target_player;} SourceMilitaryGuard;
 typedef struct {uint32_t id;Vec3 threat;float until;uint8_t hp;bool derived;} CitizenInjury;
 typedef struct {uint32_t life_id;Vec3 target,points[5],motor;float stuck,last_update;uint8_t count,next,activity;bool ready;} ResidentRoute;
 typedef struct {uint32_t seed;float angle;int8_t side;bool target_open,initialized;} RoomDoorState;
@@ -557,6 +560,7 @@ typedef struct {
     uint32_t source_monument_ids[TOWN_COUNT];
     /* Stable crew identity survives resident streaming and slot reuse. */
     _Alignas(8) uint32_t source_city_builder_id[TOWN_COUNT],source_road_builder_id[TOWN_COUNT];
+    _Alignas(8) SourceMilitaryGuard source_military_guards[TOWN_COUNT][10];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

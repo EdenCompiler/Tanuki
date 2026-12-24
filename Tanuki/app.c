@@ -22,6 +22,8 @@
 #include "../Leaf/scene_batch.h"
 #include "../Leaf/volume_fx.h"
 #include "combat.h"
+#include "military.h"
+#include "model_military.h"
 #include "../Leaf/precision.h"
 #include "../Leaf/showcase.h"
 #include "village_plan.h"
@@ -156,7 +158,7 @@ void app_destroy(App *a) {
     workshop_destroy();
     precision_release_cache();
     beast_models_destroy();
-    hero_models_destroy();model_wildlife_cache_destroy();
+    hero_models_destroy();model_wildlife_cache_destroy();model_military_cache_destroy();
     reference_scenery_close();
     leaf_reference_close();
     reference_terrain_close();
@@ -3327,7 +3329,18 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         if(social)root.yaw=actor_bearing(c->body.pos,g->hero.body.pos,root.yaw);
         root.scale *= (.86f+c->appearance*.042f)*life_stature(g,c);
         if((c->species>=IMP&&c->species<=OPEN_PARENTHESIS)||(c->species>=GREAT_ASTERISK&&c->species<=AMPERSAND))root.scale=1;
-        if(c->species==MOTH_SPIRIT){
+        if(c->citizen&&c->soldier&&c->town>=0&&c->town<TOWN_COUNT){
+            bool striking=military_guard_striking(g,c);
+            float walk=military_walk_angle(g->time,source_actor_identity(g,c),striking);
+            float swing=military_guard_strike_progress(g,c);
+            const Town *town=&g->towns[c->town];
+            root.scale=1.f;
+            if(!striking&&town->alarm_until<=g->time&&xzdist(c->body.pos,g->hero.body.pos)>18.f)
+                model_military_soldier_shared(m,root,c->town,town_defs[c->town].human,
+                    c->role<town->armor,c->role<town->weapons,walk,detail<2);
+            else model_military_soldier(m,root,c->town,town_defs[c->town].human,
+                    c->role<town->armor,c->role<town->weapons,walk,swing,detail<2);
+        }else if(c->species==MOTH_SPIRIT){
             root.scale=1;model_source_moth(m,actor_glow,root,g->time,c->harmony);
         }else if(c->species==WISP&&(c->mod_actor||c->shrine)){
             root.scale=1;
@@ -3383,27 +3396,10 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         }
         float flash=combat_hit_flash(g,c)*(a->settings.reduced_flashes?.24f:.60f);
         if(flash>.001f)for(size_t i=start;i<m->count;i++)m->v[i].color=color_mix(m->v[i].color,RGB(1,.90f,.64f),flash);
-        if (c->citizen && c->soldier) {
-            float tint = .88f + .025f * c->appearance;
-            for (size_t v = start; v < m->count; v++)
-                m->v[v].color = shade(m->v[v].color, tint);
-            Color metal = c->armored ? RGB(.37f, .43f, .48f) : RGB(.63f, .45f, .25f);
-            model_ellipsoid(m, root, V3(0, 1.02f, .06f), V3(.34f, .30f, .27f), 16, metal);
-            Vec3 a0 = V3(.48f, .68f, .25f), tip = V3(.50f, 1.78f, .32f);
-            model_bone(m, root, a0, tip, .04f, .035f, RGB(.32f, .24f, .15f));
-            if (c->weapon == 0)
-                model_bone(m, root, tip, vadd(tip, V3(0, .33f, 0)), .095f, .008f, metal);
-            else if (c->weapon == 1)
-                mesh_box(m, model_point(root, vadd(tip, V3(.09f, -.08f, 0))), V3(.17f, .18f, .052f),
-                         root.yaw, metal);
-            else
-                model_bone(m, root, vadd(a0, V3(0, .28f, 0)), tip, .09f, .04f, metal);
-        }
-
         /* The original grounds every living foe and NPC after articulation.
            In particular this cancels the below-floor displacement during ink
            emergence while retaining the gradual scale-up of the whole rig. */
-        if(c->alive&&(beast_spec(c->species)||c->sapient))
+        if(c->alive&&(beast_spec(c->species)||c->sapient||c->soldier))
             actor_ground_pose(m,start,root.origin,terrain_height,g->terrain);
 
         if(trace)fprintf(stderr,"ACTOR %d species %d habitat %d detail %d verts %zu %.2f ms\n",i,c->species,c->habitat,detail,m->count-start,render_clock_ms()-actor_start);

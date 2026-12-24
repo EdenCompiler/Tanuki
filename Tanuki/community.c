@@ -1,4 +1,5 @@
 #include "chronicle.h"
+#include "military.h"
 #include "economy.h"
 #include "resources.h"
 #include "caravans.h"
@@ -11,6 +12,7 @@
 #include "room_plan.h"
 #include "village_plan.h"
 #include "community.h"
+#include "model_military.h"
 #include "climate.h"
 #include "deeds.h"
 #include <stdio.h>
@@ -95,7 +97,7 @@ static const FrontDef *front_def(int i) {
     return i >= 0 && i < BORDER_FRONT_COUNT ? &fronts[i] : NULL;
 }
 static bool community_town_ok(int t) { return t >= 0 && t < TOWN_COUNT; }
-void community_record(Game *g, CivicEventKind kind, int town, const char *text) {
+static void community_record_internal(Game *g,CivicEventKind kind,int town,const char *text,bool archive,bool note) {
     PolityState *p = &g->polity;
     CivicEvent *e = &p->events[p->event_cursor];
     *e = (CivicEvent){.time = g->time, .kind = kind,
@@ -104,8 +106,11 @@ void community_record(Game *g, CivicEventKind kind, int town, const char *text) 
     p->event_cursor = (p->event_cursor + 1) % CIVIC_EVENT_LIMIT;
     if (p->event_count < CIVIC_EVENT_LIMIT)
         ++p->event_count;
-    chronicle_civic(g,kind,town,text);
-    game_history(g, text);
+    if(archive)chronicle_civic(g,kind,town,text);
+    if(note)game_history(g,text);
+}
+void community_record(Game *g,CivicEventKind kind,int town,const char *text){
+    community_record_internal(g,kind,town,text,true,true);
 }
 const CivicEvent *community_civic_event(const Game *g, unsigned newest_index) {
     const PolityState *p = &g->polity;
@@ -1243,7 +1248,10 @@ static void reference_soldiers(Game *g){
         for(int i=0;i<g->creature_count;i++){
             Creature *c=&g->creatures[i];
             if(!c->alive||!c->soldier||c->town!=t)continue;
-            if(c->role<0||c->role>=count||g->source_soldier_damage[t][c->role]>=8||present[c->role]){c->alive=false;continue;}
+            if(c->role<0||c->role>=count||g->source_soldier_damage[t][c->role]>=8||present[c->role]){
+                if(c->role>=0&&c->role<10&&!present[c->role])military_guard_capture(g,c);
+                c->alive=false;continue;
+            }
             present[c->role]=true;c->armored=c->role<v->armor;
         }
         for(int role=0;role<count;role++)if(!present[role]&&g->source_soldier_damage[t][role]<8){
@@ -1255,6 +1263,7 @@ static void reference_soldiers(Game *g){
             c->citizen=c->soldier=c->handborn=true;c->role=role;
             c->weapon=t==5?2:t==2?1:0;c->armored=role<v->armor;
             c->max_hp=32;c->hp=32-4*g->source_soldier_damage[t][role];c->last_chat_day=c->last_gift_day=-1;
+            military_guard_restore(g,c);
         }
     }
 }
@@ -1532,6 +1541,7 @@ static void border_phase(Game *g, int i, FrontPhase phase) {
     if (b->phase == phase)
         return;
     b->phase = phase;
+    if(g->terrain->reference_grid)return; /* Source records the transition after the skirmish. */
     char text[96];
     snprintf(text, sizeof text, "%s: %s.", f->name, community_front_phase(g, i));
     community_record(g, CIVIC_CONFLICT, f->animal, text);
@@ -1558,7 +1568,11 @@ bool community_front_aid(Game *g, int i, bool human) {
     g->polity.allegiance = human ? 1 : -1;
     char text[96];
     snprintf(text, sizeof text, "The Wanderer supplied %s at %s.", town_defs[target].name, f->name);
-    community_record(g, CIVIC_PLAYER, target, text);
+    if(g->terrain->reference_grid){
+        snprintf(text,sizeof text,"You supplied %s's border company.",town_defs[target].name);
+        chronicle_border_player(g,target,i,false,text);
+        community_record_internal(g,CIVIC_PLAYER,target,text,false,true);
+    }else community_record(g,CIVIC_PLAYER,target,text);
     game_notice(g, text);
     return true;
 }
@@ -1582,7 +1596,12 @@ bool community_front_negotiate(Game *g, int i) {
     b->tension = (uint8_t)fmaxf(12, (int)b->tension - 25);
     g->polity.allegiance = 0;
     border_phase(g, i, FRONT_TRUCE);
-    community_record(g, CIVIC_PLAYER, f->animal, "The Wanderer negotiated a temporary armistice.");
+    if(g->terrain->reference_grid){
+        char text[144];snprintf(text,sizeof text,"The Wanderer negotiated an armistice between %s and %s.",
+            town_defs[f->animal].name,town_defs[f->human].name);
+        chronicle_border_player(g,f->animal,i,true,text);
+        community_record_internal(g,CIVIC_PLAYER,f->animal,"Negotiated a temporary armistice.",false,true);
+    }else community_record(g, CIVIC_PLAYER, f->animal, "The Wanderer negotiated a temporary armistice.");
     game_notice(g, "Both companies accept your temporary armistice.");
     return true;
 }
@@ -1620,7 +1639,7 @@ static void border_tick(Game *g) {
         Town *a = &g->towns[f->animal], *h = &g->towns[f->human];
         float ap = supply_power(a), hp = supply_power(h);
         ++b->turn;
-        bool ref=g->terrain->reference_grid;
+        bool ref=g->terrain->reference_grid;FrontPhase before=(FrontPhase)b->phase;
         if (a->destroyed || h->destroyed || (ref&&(!a->population||!h->population))) {
             border_phase(g, i, FRONT_WITHDRAWAL);
         } else if (b->truce) {
@@ -1649,36 +1668,31 @@ static void border_tick(Game *g) {
                 char text[96];
                 snprintf(text, sizeof text, "%s skirmish: %s lost %u; %s lost %u.",
                          f->name, town_defs[f->animal].name, al, town_defs[f->human].name, hl);
-                community_record(g, CIVIC_CONFLICT, f->animal, text);
+                if(ref){
+                    static const char *const ids[]={"ORCHARD-MARCH","REED-MARCH","FORGE-MARCH"};
+                    char source_text[144];snprintf(source_text,sizeof source_text,"Skirmish at %s: %s lost %u troops; %s lost %u.",
+                        ids[i],town_defs[f->animal].name,al,town_defs[f->human].name,hl);
+                    chronicle_border_war(g,f->animal,f->human,i,4,source_text,false);
+                    community_record_internal(g,CIVIC_CONFLICT,f->animal,text,false,false);
+                }else community_record(g, CIVIC_CONFLICT, f->animal, text);
                 if (b->turn % 9 == 0)
                     b->truce = 3;
             }
         }
+        if(ref&&before!=b->phase){
+            static const char *const titles[]={"Orchard-March","Reed-March","Forge-March"};
+            static const char *const phases[]={"STANDOFF","SKIRMISH","WITHDRAWAL","TRUCE"};
+            char text[96];snprintf(text,sizeof text,"Border %s: %s.",titles[i],phases[b->phase]);
+            chronicle_border_war(g,f->animal,f->human,i,b->phase,text,true);
+            community_record_internal(g,CIVIC_CONFLICT,f->animal,text,false,true);
+        }
     }
 }
 void community_front_draw(Mesh *m, const Game *g, Vec3 focus, float range) {
-    if (!world_has_fronts(g))
-        return;
-    const Color canvas[] = {RGB(.26f,.46f,.31f), RGB(.52f,.28f,.19f)};
-    const Color frame = RGB(.23f,.16f,.12f), brass = RGB(.84f,.62f,.34f);
-    for (int i = 0; i < BORDER_FRONT_COUNT; ++i) {
-        Vec3 p = community_front_position(g, i);
-        if (xzdist(p, focus) > range)
-            continue;
-        for (int side = 0; side < 2; ++side) {
-            Vec3 tent = land(g, vadd(p, V3(side ? 3.8f : -3.8f, 0, -1.8f)));
-            mesh_roof(m, vadd(tent,V3(0,.16f,0)), 1.75f, 1.42f, 1.6f, side ? .21f : -.21f, canvas[side]);
-            Vec3 post = land(g, vadd(p, V3(side ? 2.1f : -2.1f, 0, 1.6f)));
-            mesh_tube(m,post,vadd(post,V3(0,2.8f,0)),.07f,.04f,7,frame);
-            mesh_box(m,vadd(post,V3(.42f,2.32f,0)),V3(.38f,.29f,.018f),0,canvas[side]);
-            mesh_box(m,vadd(post,V3(.42f,2.32f,.021f)),V3(.19f,.035f,.02f),0,brass);
-        }
-        const BorderFront *b = &g->polity.fronts[i];
-        Color glow = b->phase == FRONT_SKIRMISH ? RGB(1,.28f,.16f)
-                   : b->phase == FRONT_TRUCE ? RGB(.42f,.85f,.62f) : brass;
-        mesh_tube(m,p,vadd(p,V3(0,.91f,0)),.28f,.12f,7,frame);
-        mesh_ellipsoid(m,vadd(p,V3(0,1.03f,0)),V3(.16f,.18f,.16f),0,8,4,glow);
-    }
+    if(!world_has_fronts(g))return;
+    for(int i=0;i<BORDER_FRONT_COUNT;i++)
+        if(xzdist(community_front_position(g,i),focus)<=range)
+            model_military_camp(m,g,i,focus);
 }
 typedef enum { TECH_FOOD, TECH_TOOLS, TECH_TRADE, TECH_STORAGE } TechnologyEffect;
 typedef struct {
@@ -1945,7 +1959,7 @@ void community_step(Game *g, float dt) {
         if (!c->alive || !c->soldier || c->town < 0)
             continue;
         Town *v = &g->towns[c->town];
-        if(g->terrain->reference_grid){c->hostile=source_soldier_active(g,c)&&g->mode==STORY&&v->alarm_until>g->time&&xzdist(c->body.pos,g->hero.body.pos)<24;continue;}
+        if(g->terrain->reference_grid)continue; /* Source soldier AI owns hostility and strike state. */
         c->hostile =
             g->mode == STORY && (v->trust < -24 || v->suspicion >= 45 || v->alarm_until > g->time);
     }

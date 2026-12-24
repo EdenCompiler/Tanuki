@@ -12,6 +12,7 @@
 #include "roads.h"
 #include "economy.h"
 #include "ecology.h"
+#include "military.h"
 #include "village_plan.h"
 #include "land_use.h"
 #include <stdio.h>
@@ -194,9 +195,7 @@ static uint32_t original_civic_id(const Game *g,ShotKind kind,int i){
     case SHOT_WELL:
         for(size_t j=0;j<n;j++)if(p[j].town==i&&p[j].role==CIVIC_PLOT_GATE)return p[j].id-1;
         return 10000u+i;
-    case SHOT_SOLDIER:{const Creature *c=g->creatures+i;unsigned last=0;
-        for(size_t j=0;j<n;j++)if(p[j].town==c->town&&p[j].role==CIVIC_PLOT_STALL&&p[j].id>last)last=p[j].id;
-        return last+1+c->role;}
+    case SHOT_SOLDIER:{const Creature *c=g->creatures+i;return source_actor_identity(g,c);}
     case SHOT_OBJECT:return g->source_object_ids[i]?g->source_object_ids[i]:20000u+kind*1000u+i;
     case SHOT_MONUMENT:return g->source_monument_ids[i]?g->source_monument_ids[i]:20000u+kind*1000u+i;
     default:return 20000u+kind*1000u+i;
@@ -250,8 +249,10 @@ bool source_civic_damage(Game *g,ShotKind kind,int i,float amount){
         uint8_t *d=&g->source_soldier_damage[c->town][c->role];
         *d=(uint8_t)fminf(8,*d+dealt);c->hp=4*(8-*d);c->max_hp=32;
         v->alarm_until=g->time+50;
-        if(*d==8){c->alive=false;c->hostile=false;c->attack=0;v->army=v->army>0?v->army-1:0;v->casualties++;if(v->weapons>0)v->weapons--;if(g->mode!=SANDBOX)v->trust=(int)clampf(v->trust-12,-100,100);
-            for(int j=0;j<g->creature_count;j++){Creature *other=g->creatures+j;if(other->alive&&other->soldier&&other->town==c->town&&other->role>=v->army){other->alive=false;other->hostile=false;}}
+        if(*d==8){
+            military_guard_capture(g,c);
+            c->alive=false;c->hostile=false;c->attack=0;v->army=v->army>0?v->army-1:0;v->casualties++;if(v->weapons>0)v->weapons--;if(g->mode!=SANDBOX)v->trust=(int)clampf(v->trust-12,-100,100);
+            for(int j=0;j<g->creature_count;j++){Creature *other=g->creatures+j;if(other->alive&&other->soldier&&other->town==c->town&&other->role>=v->army){military_guard_capture(g,other);other->alive=false;other->hostile=false;}}
         }
         game_burst(g,vadd(at,V3(0,1,0)),RGB(.75f,.66f,.48f),6);return true;}
     case SHOT_BUILDING:{Building *b=g->buildings+i;town=b->town;hall=b->role==HALL&&!g->city_lots[i].assigned;landmark=b->role==HALL;
@@ -280,31 +281,57 @@ bool source_civic_damage(Game *g,ShotKind kind,int i,float amount){
             chronicle_destruction(g,town,id,name,landmark);
             if(g->mode!=SANDBOX)v->trust=(int)clampf(v->trust-9,-100,100);
             if(hall){v->destroyed=true;v->food=v->tools=0;g->civic_status[town]=CIVIC_RUINED;
-                for(int j=0;j<g->creature_count;j++){Creature *c=g->creatures+j;if(c->alive&&c->soldier&&c->town==town){c->alive=false;c->hostile=false;}}
+                for(int j=0;j<g->creature_count;j++){Creature *c=g->creatures+j;if(c->alive&&c->soldier&&c->town==town){military_guard_capture(g,c);c->alive=false;c->hostile=false;}}
             }
             char line[96];snprintf(line,sizeof line,"%s: %s destroyed.",town_defs[town].name,name);game_history(g,line);game_notice(g,line);
         }
     }
     return true;
 }
-bool source_civic_area(Game *g,Vec3 at,float radius,float amount,bool cone,float yaw){
-    bool hit=false;Vec3 forward=V3(sinf(yaw),0,cosf(yaw));
+/* Source civic effects reduce over the original global entity registry. A
+   guard casualty can deactivate a higher-index reserve; a hall collapse can
+   deactivate its entire roster before a later damage event reaches them. */
+typedef struct {uint32_t id;int index;ShotKind kind;} CivicImpact;
+enum { CIVIC_IMPACT_CAP=MAX_BUILDINGS+MAX_OBJECTS+MAX_CREATURES+TOWN_COUNT*34 };
+static void impact_order(CivicImpact *list,unsigned *count,CivicImpact item){
+    if(*count>=CIVIC_IMPACT_CAP)return;
+    unsigned i=(*count)++;
+    while(i&&list[i-1].id>item.id){list[i]=list[i-1];i--;}
+    list[i]=item;
+}
+static bool impact_inside(const Game *g,const Field *field,Vec3 at,float radius,bool cone,Vec3 forward,Vec3 p,float r){
+    if(field)return field_contains_world(g,field,p);
+    Vec3 d=vsub(p,at);d.y=0;float l2=vdot(d,d),reach=radius+r;
+    if(l2>=reach*reach)return false;
+    return !cone||l2<1e-10f||vdot(d,forward)>sqrtf(l2)*cosf(1.3f);
+}
+static bool source_civic_impacts(Game *g,const Field *field,Vec3 at,float radius,float amount,bool cone,float yaw){
+    if(!isfinite(amount)||amount<=0)return false;
+    CivicImpact list[CIVIC_IMPACT_CAP];unsigned count=0;Vec3 forward=V3(sinf(yaw),0,cosf(yaw));
     for(size_t k=0;k<sizeof civic_kinds/sizeof*civic_kinds;k++){
         ShotKind kind=civic_kinds[k];int n=civic_count(g,kind);
-        for(int i=0;i<n;i++){Vec3 p;float r;if(!civic_target(g,kind,i,&p,&r))continue;
-            Vec3 d=vsub(p,at);d.y=0;float l=vlen(d);
-            if(l<radius+r&&(!cone||l<.00001f||vdot(d,forward)>l*cosf(1.3f)))hit|=source_civic_damage(g,kind,i,amount);
+        for(int i=0;i<n;i++){
+            Vec3 p;float r;if(!civic_target(g,kind,i,&p,&r)||!impact_inside(g,field,at,radius,cone,forward,p,r))continue;
+            impact_order(list,&count,(CivicImpact){original_civic_id(g,kind,i),i,kind});
         }
     }
-    for(int i=0;i<g->creature_count;i++){Creature *c=g->creatures+i;if(!c->alive||!c->habitat||c->sapient||c->hostile)continue;
-        Vec3 d=vsub(c->body.pos,at);d.y=0;float l=vlen(d);
-        if(l<radius+.5f&&(!cone||l<.00001f||vdot(d,forward)>l*cosf(1.3f)))hit|=ecology_reference_hit(g,c,amount,at)>0;}
+    for(int i=0;i<g->creature_count;i++){
+        Creature *c=g->creatures+i;
+        if(!c->alive||!c->habitat||c->sapient||c->hostile||!impact_inside(g,field,at,radius,cone,forward,c->body.pos,.5f))continue;
+        impact_order(list,&count,(CivicImpact){ecology_source_identity(g,c),i,SHOT_CREATURE});
+    }
+    bool hit=false;
+    for(unsigned j=0;j<count;j++){
+        CivicImpact q=list[j];
+        if(q.kind==SHOT_CREATURE){Creature*c=g->creatures+q.index;if(c->alive&&c->habitat)
+            hit|=ecology_reference_hit(g,c,amount,field?c->body.pos:at)>0;}
+        else hit|=source_civic_damage(g,q.kind,q.index,amount);
+    }
     return hit;
 }
+bool source_civic_area(Game *g,Vec3 at,float radius,float amount,bool cone,float yaw){
+    return source_civic_impacts(g,NULL,at,radius,amount,cone,yaw);
+}
 void source_civic_field(Game *g,const Field *f,float amount){
-    for(size_t k=0;k<sizeof civic_kinds/sizeof*civic_kinds;k++){
-        ShotKind kind=civic_kinds[k];int n=civic_count(g,kind);
-        for(int i=0;i<n;i++){Vec3 p;float r;if(civic_target(g,kind,i,&p,&r)&&field_contains_world(g,f,p))source_civic_damage(g,kind,i,amount);}
-    }
-    for(int i=0;i<g->creature_count;i++){Creature *c=g->creatures+i;if(c->alive&&c->habitat&&!c->sapient&&!c->hostile&&field_contains_world(g,f,c->body.pos))ecology_reference_hit(g,c,amount,c->body.pos);}
+    if(f&&f->active)source_civic_impacts(g,f,V3(0,0,0),0,amount,false,0);
 }

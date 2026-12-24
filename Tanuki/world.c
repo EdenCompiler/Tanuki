@@ -19,6 +19,7 @@
 #include "room_doors.h"
 #include "room_contents.h"
 #include "combat.h"
+#include "military.h"
 #include "projectile_trace.h"
 #include "room_plan.h"
 #include "village_plan.h"
@@ -1263,6 +1264,9 @@ static void step_creatures(Game *g, float dt) {
         Creature *c = &g->creatures[i];
         if (!c->alive)
             continue;
+        /* Source guards have their own source-driven patrol and strike phase;
+           generic monster pursuit would run twice and break marked targets. */
+        if(source_civic_rules(g)&&c->soldier)continue;
         if(c->species==MOTH_SPIRIT||((!g->seed||g->terrain->reference_grid)&&c->species==WISP&&c->shrine>0&&c->shrine<=8))continue;
         if (g->mode == TRAINING && c->role == 254)
             continue;
@@ -1700,6 +1704,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         if ((g->mode == STORY || g->mode == SANDBOX)&&!g->terrain->reference_grid)
             ecology_tick(g, dt);
         step_creatures(g, dt);
+        if(source_civic_rules(g))military_live_step(g,dt);
         if(g->terrain->reference_grid)ecology_reference_warnings(g);
         resident_minds_tick(g);
     }
@@ -1765,7 +1770,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 62 };
+enum { C_SAVE_VERSION = 63 };
 typedef struct {size_t begin,bytes;} SaveGap;
 #define OLD_BUILDINGS 144u
 #define OLD_ROADS 96u
@@ -1825,6 +1830,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 62 && h.size == offsetof(Game,source_military_guards)) ||
                (h.version == 61 && save_size_matches(h.size,offsetof(Game,source_city_builder_id),&expected)) ||
                (h.version == 60 && save_size_matches(h.size,offsetof(Game,source_wild_citizen_target),&expected)) ||
                (h.version == 59 && save_size_matches(h.size,offsetof(Game,source_living_next),&expected)) ||
@@ -1916,6 +1922,11 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
     }
     for(int i=0;i<MAX_CREATURES;i++){
         const SourceBossRuntime *b=tmp.source_boss+i;if(b->phase>BOSS_DYING||b->last_contact>2||!isfinite(b->at)||!isfinite(b->duration)||!isfinite(b->called_at)||b->duration<0||b->duration>20)return false;
+    }
+    for(int t=0;t<TOWN_COUNT;t++)for(int role=0;role<10;role++){
+        const SourceMilitaryGuard *m=&tmp.source_military_guards[t][role];
+        if(m->initialized&&(!isfinite(m->pos.x)||!isfinite(m->pos.y)||!isfinite(m->pos.z)||!isfinite(m->yaw)||
+            !isfinite(m->ready)||!isfinite(m->strike_at)||(m->striking&&!m->target_player&&!m->target_id)))return false;
     }
     if(tmp.source_adventure_difficulty>2)return false;
     if(!isfinite(vlen(tmp.source_hero_momentum))||!isfinite(vlen(tmp.source_hero_drift)))return false;
@@ -2063,6 +2074,11 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
         unsigned b=g->city_projects[town].builder,r=g->civic_roads[town].builder;
         if(b&&b<=(unsigned)g->creature_count&&g->life[b-1].live)g->source_city_builder_id[town]=g->life[b-1].id;
         if(r&&r<=(unsigned)g->creature_count&&g->life[r-1].live)g->source_road_builder_id[town]=g->life[r-1].id;
+    }
+    if(h.version<63&&terrain->reference_grid)for(int i=0;i<g->creature_count;i++){
+        const Creature *c=g->creatures+i;
+        if(c->alive&&c->soldier&&c->town>=0&&c->town<TOWN_COUNT&&c->role>=0&&c->role<10)
+            military_guard_capture(g,c);
     }
     if(g->citizen_injury_count>MAX_CREATURES+COLD_CITIZEN_LIMIT)g->citizen_injury_count=0;
     if(h.version<43){

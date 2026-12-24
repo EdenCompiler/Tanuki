@@ -6,6 +6,8 @@ typedef enum { CH_FOUNDING,CH_GROWTH,CH_CONSTRUCTION,CH_RESEARCH,CH_INVENTION,CH
 void chronicle_initialize(Game *g,bool fresh);
 void chronicle_tick(Game *g);
 void chronicle_civic(Game *g,int kind,int town,const char *text);
+void chronicle_border_war(Game *g,int town,int counterpart,int front,int phase,const char *text,bool landmark);
+void chronicle_border_player(Game *g,int town,int front,bool truce,const char *text);
 void chronicle_note(Game *g,const char *text);
 void chronicle_destruction(Game *g,int town,uint32_t subject,const char *name,bool landmark);
 void chronicle_player(Game *g,int town,uint32_t subject,const char *text);
