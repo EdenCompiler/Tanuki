@@ -3,6 +3,12 @@
 #include "world.h"
 
 void ecology_init(Game *g);
+float ecology_reference_delta(float distance,bool critical,float elapsed,float dt,unsigned id,bool mobile);
+float ecology_reference_hit(Game *g,Creature *c,float amount,Vec3 origin);
+bool ecology_reference_feed(Game *g,Creature *pred,Creature *prey);
+void ecology_reference_recover_citizens(Game *g);
+void ecology_reference_warnings(Game *g);
+const CitizenInjury *ecology_citizen_injury(const Game *g,uint32_t id);
 void ecology_reference_decide(Game *g,Creature *c,bool near);
 void ecology_tick(Game *g, float dt);
 bool ecology_move(Game *g, Creature *c, float dt);

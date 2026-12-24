@@ -1,5 +1,6 @@
 #include "resident_mind.h"
 #include "life.h"
+#include "ecology.h"
 #include "community.h"
 #include "room_plan.h"
 #include <string.h>
@@ -16,11 +17,12 @@ static const ResidentMind *read_mind(const Game *g,const Creature *c){
 void resident_mind_observe_activity(Game *g,Creature *c){
     if(!g->terrain->reference_grid)return;
     ResidentMind *m=mind(g,c);if(!m)return;
-    m->activity=(uint8_t)resident_reference_activity(g,c,life_record(g,c));m->activity_valid=1;
+    const ResidentLife *l=life_record(g,c);const CitizenInjury *r=ecology_citizen_injury(g,l->id);
+    m->activity=(uint8_t)(r&&r->until>g->time&&!l->room?4:resident_reference_activity(g,c,l));m->activity_valid=1;
 }
 int resident_mind_activity(const Game *g,const Creature *c,const ResidentLife *l){
     const ResidentMind *m=read_mind(g,c);
-    return m&&m->activity_valid==1&&m->activity<=3?m->activity:resident_reference_activity(g,c,l);
+    return m&&m->activity_valid==1&&m->activity<=4?m->activity:resident_reference_activity(g,c,l);
 }
 static const Creature *by_id(const Game *g,uint32_t id,int town){
     if(!id)return NULL;
@@ -134,7 +136,7 @@ void resident_reference_minds_tick(Game *g){
             ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey||p->town!=town)continue;
             ResidentMind *m=&p->mind;if(m->id!=p->life.id){*m=(ResidentMind){0};m->id=p->life.id;m->last_alarm=-100;}
             Creature c={.citizen=true,.seed=p->life.seed,.name_key=p->name_key,.town=p->town,.role=p->role,.temperament=p->temperament};
-            uint8_t activity=m->activity_valid==1&&m->activity<=3?m->activity:resident_reference_activity(g,&c,&p->life);
+            uint8_t activity=m->activity_valid==1&&m->activity<=4?m->activity:resident_reference_activity(g,&c,&p->life);
             social_insert(people,&n,(SocialPerson){p->life.id,resident_reference_id(&c,&p->life),p->pos,p->home,activity,m});
         }
         for(unsigned i=0;i<n;i++){
@@ -229,7 +231,12 @@ bool resident_navigation_active(const Game *g,const Creature *c){
 }
 Vec3 resident_mind_goal(Game *g,Creature *c,Vec3 target,int activity){
     ResidentMind *m=mind(g,c);if(!m||life_room_collision(g,c))return target;Vec3 p=c->body.pos;
-    if(m->panic_until>g->time)target=m->panic_goal;
+    if(m->panic_until>g->time){
+        const CitizenInjury *r=g->terrain->reference_grid?ecology_citizen_injury(g,m->id):NULL;
+        if(r&&r->until>g->time){
+            Vec3 d=vsub(p,r->threat);d.y=0;target=vadd(p,vmul(vunit(d),8));
+        }else target=m->panic_goal;
+    }
     else if(activity==2){
         const Creature *f=resident_friend(g,c);const ResidentLife *a=life_record(g,c),*b=f?life_record(g,f):NULL;
         if(b&&!b->room&&xzdist(p,f->body.pos)<30){

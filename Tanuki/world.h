@@ -367,6 +367,8 @@ typedef struct {
     uint8_t source_reserved;
     uint16_t source_id; /* initial registry ID, fits old tail padding */
 } WildlifeMind;
+typedef struct {uint32_t seed;float hp,fear,flee_until;Vec3 threat;} WildlifeExperience;
+typedef struct {uint32_t id;Vec3 threat;float until;uint8_t hp;bool derived;} CitizenInjury;
 typedef struct {uint32_t seed;float angle;int8_t side;bool target_open,initialized;} RoomDoorState;
 enum { TRADE_ROUTE_COUNT=10 };
 typedef struct {uint32_t sent,received,lost;} TradeBalance;
@@ -501,6 +503,9 @@ typedef struct {
     _Alignas(8) uint8_t civic_status[TOWN_COUNT]; /* stable/shortage/famine/ruined/low */
     uint32_t chronicle_recent_clock[CHRONICLE_RECENT],chronicle_landmark_clock[CHRONICLE_LANDMARKS];
     _Alignas(8) uint32_t source_life_serial; /* Lisp birth-id serial, independent of native life IDs */
+    _Alignas(8) WildlifeExperience wildlife_experience[MAX_CREATURES];
+    CitizenInjury citizen_injury[MAX_CREATURES+COLD_CITIZEN_LIMIT];
+    uint16_t citizen_injury_count;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

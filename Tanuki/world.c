@@ -529,7 +529,7 @@ void game_economy(Game *g) {
     community_tick(g);
     if(source)city_households(g);
     life_needs_tick(g);
-    if(source){resident_reference_minds_tick(g);ecology_tick(g,20.f);}
+    if(source){resident_reference_minds_tick(g);ecology_reference_recover_citizens(g);ecology_tick(g,20.f);}
     if(!source)city_households(g);
     if(source)civic_roads_tick(g);
     chronicle_tick(g);
@@ -675,6 +675,8 @@ float game_damage_status(Game *g,Creature *c,float amount,unsigned flags){
     if(marked)amount+=8;
     if (c->armored)
         amount = fmaxf(.05f, amount * .72f);
+    if(g->terrain->reference_grid&&c->habitat&&!c->sapient)
+        return ecology_reference_hit(g,c,amount*.25f,g->hero.body.pos)*4.f;
     float before_hp=c->hp;
     c->hp = fmaxf(0, c->hp - amount);
     float dealt=before_hp-c->hp;
@@ -1000,6 +1002,8 @@ static void step_creatures(Game *g, float dt) {
             } else
                 desired = V3(0, 0, 0);
             speed = c->soldier?2.1f:resident_walk_speed(g,c)*(resident_mind_fear(g,c)?1.8f:1);
+            if(g->terrain->reference_grid){const ResidentLife *l=life_record(g,c);const CitizenInjury *r=l?ecology_citizen_injury(g,l->id):NULL;
+                if(r&&r->until>g->time&&!l->room)speed=3.8f;}
         } else {
             c->timer -= dt;
             if (c->timer <= 0) {
@@ -1289,6 +1293,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         if ((g->mode == STORY || g->mode == SANDBOX)&&!g->terrain->reference_grid)
             ecology_tick(g, dt);
         step_creatures(g, dt);
+        if(g->terrain->reference_grid)ecology_reference_warnings(g);
         resident_minds_tick(g);
     }
     if (g->mode != SANDBOX && g->mode != TRAINING) {
@@ -1347,7 +1352,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 44 };
+enum { C_SAVE_VERSION = 45 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1372,6 +1377,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 44 && h.size == offsetof(Game,wildlife_experience)) ||
                (h.version == 43 && h.size == offsetof(Game,source_life_serial)) ||
                (h.version == 42 && h.size == offsetof(Game,civic_status)) ||
                (h.version == 41 && h.size == offsetof(Game,military_pending)) ||
@@ -1525,6 +1531,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         for(int i=0;i<TOWN_COUNT;i++)g->source_life_serial+=g->life_census[i].births+g->life_census[i].settlers;
     }
     if(g->source_life_serial<24)g->source_life_serial=24;
+    if(g->citizen_injury_count>MAX_CREATURES+COLD_CITIZEN_LIMIT)g->citizen_injury_count=0;
     if(h.version<43){
         for(int k=0;k<g->chronicle.recent_count;k++)g->chronicle_recent_clock[k]=g->chronicle.recent[k].day?120*(g->chronicle.recent[k].day-1):0;
         for(int k=0;k<g->chronicle.landmark_count;k++)g->chronicle_landmark_clock[k]=g->chronicle.landmarks[k].day?120*(g->chronicle.landmarks[k].day-1):0;
