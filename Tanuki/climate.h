@@ -47,6 +47,7 @@ const char *moon_name(float clock);
 float moon_ink_factor(float clock);
 RegionId region_at(Vec3 pos);
 Weather weather_at(RegionId region, float clock);
+Weather weather_at_ironvale(float clock);
 AirClimate climate_air(RegionId region, float clock);
 const char *weather_name(WeatherKind kind);
 float weather_flash(Weather weather, float clock);

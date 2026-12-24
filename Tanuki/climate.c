@@ -157,7 +157,7 @@ static int region_salt(RegionId region) {
         salt = (salt * 31 + (unsigned char)*c) % 100003;
     return salt;
 }
-Weather weather_at(RegionId region, float clock) {
+static Weather weather_at_salt(RegionId region, float clock,int salt_override) {
     if ((unsigned)region >= REGION_COUNT)
         region = REGION_WILDS;
     clock = safe_clock(clock);
@@ -193,7 +193,7 @@ Weather weather_at(RegionId region, float clock) {
             }
         }
     }
-    int total = 0, salt = region_salt(region);
+    int total = 0, salt = salt_override>=0?salt_override:region_salt(region);
     for (int i = 0; i < n; ++i)
         total += options[i].weight;
     float roll = leaf_unit(leaf_hash2((int32_t)turn, salt)) * total;
@@ -208,6 +208,13 @@ Weather weather_at(RegionId region, float clock) {
     float fade = smoothstep(0,.2f,phase) * (1 - smoothstep(.8f,1,phase));
     float power = .55f + .45f * leaf_unit(leaf_hash2((int32_t)(turn + 977u), salt));
     return (Weather){selected, selected == WEATHER_CLEAR ? 0 : fade * power};
+}
+Weather weather_at(RegionId region,float clock){return weather_at_salt(region,clock,-1);}
+Weather weather_at_ironvale(float clock){
+    /* The R39 habitat uses :IRONVALE, while the map labels the biome
+       :IRONWOOD-CRAGS. Both have default climate but distinct hash salts. */
+    int salt=7;for(const char *c="IRONVALE";*c;c++)salt=(salt*31+*c)%100003;
+    return weather_at_salt(REGION_CRAGS,clock,salt);
 }
 AirClimate climate_air(RegionId region, float clock) {
     if (region == REGION_WILDS)

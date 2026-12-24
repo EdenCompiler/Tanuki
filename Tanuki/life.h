@@ -16,6 +16,7 @@ int life_next_role(const Game *g,int town);
 const LifeMemorial *life_remembered(const Game *g,uint32_t id);
 void life_reconcile_town(Game *g,int town);
 void life_depart(Game *g,Creature *c,bool dead);
+void life_reference_needs(ResidentLife *l,float now,int civic_status,int activity);
 void life_needs_tick(Game *g);
 void life_restore(Game *g);
 const ResidentLife *life_record(const Game *g,const Creature *c);

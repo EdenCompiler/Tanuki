@@ -527,6 +527,7 @@ void game_economy(Game *g) {
     city_growth_tick(g);
     community_tick(g);
     life_needs_tick(g);
+    if(source)ecology_tick(g,20.f);
     city_households(g);
     if(source)civic_roads_tick(g);
     chronicle_tick(g);
@@ -1282,7 +1283,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         community_step(g, dt);
         refugee_advance(g,dt);
         life_stream(g);
-        if (g->mode == STORY || g->mode == SANDBOX)
+        if ((g->mode == STORY || g->mode == SANDBOX)&&!g->terrain->reference_grid)
             ecology_tick(g, dt);
         step_creatures(g, dt);
         resident_minds_tick(g);

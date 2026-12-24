@@ -1,6 +1,7 @@
 #ifndef TANUKI_ROADS_H
 #define TANUKI_ROADS_H
 #include "world.h"
+uint32_t civic_source_building_id(const Game *g,int slot);
 void civic_roads_tick(Game *g);
 void civic_roads_sync(Game *g);
 bool civic_road_worker_goal(const Game *g,const Creature *c,Vec3 *goal);

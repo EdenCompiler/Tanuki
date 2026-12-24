@@ -212,12 +212,12 @@ static void resource_tick(Game *g, Season season) {
         Habitat *h = &g->ecology.habitats[i];
         if (!h->enabled)
             continue;
-        bool rain = weather_at(sites[i].region,g->time).kind == WEATHER_RAIN;
+        bool rain = (g->terrain->reference_grid&&i==5?weather_at_ironvale(g->time):weather_at(sites[i].region,g->time)).kind == WEATHER_RAIN;
         bool heat = season == SUMMER && sites[i].warmth > .7f;
         float growth = season == SPRING ? 5 : season == SUMMER ? (heat ? 1.5f : 3.7f)
                             : season == AUTUMN ? 2 : .35f;
         float refill = h->shore || rain ? 7 : heat ? .5f : season == WINTER ? 1 : 2.4f;
-        float capacity=resources_food_capacity(g,i);
+        float capacity=g->terrain->reference_grid?h->food_cap:resources_food_capacity(g,i);
         h->food = fminf(capacity,h->food+growth+(rain ? 1 : 0));
         h->water = fminf(h->water_cap,h->water+refill);
     }
@@ -274,6 +274,12 @@ void ecology_tick(Game *g, float dt) {
                 c->eco_decide = 0;
         }
     }
+    int member_head[HABITAT_COUNT],member_next[MAX_CREATURES];
+    for(int i=0;i<HABITAT_COUNT;i++)member_head[i]=-1;
+    if(g->terrain->reference_grid)for(int i=n-1;i>=0;i--){
+        Creature *c=&g->creatures[i];if(!wildlife_active(c))continue;
+        unsigned h=c->habitat-1;member_next[i]=member_head[h];member_head[h]=i;
+    }
     for (int i = 0; i < n; ++i) {
         Creature *c = &g->creatures[i];
         if (!wildlife_active(c) || !c->eco_female)
@@ -284,8 +290,13 @@ void ecology_tick(Game *g, float dt) {
         if (c->gestation > 0 && g->time >= c->gestation) {
             c->gestation = 0;
             c->breed = g->time+180;
+            Creature *newborn=NULL;
             if (c->hunger < 9 && c->thirst < 9 && occupancy[home] < HABITAT_LIMIT &&
-                wild_spawn(g,c->species,c->body.pos,c->habitat,!(((int)g->time+i)&1),c)) {
+                (newborn=wild_spawn(g,c->species,c->body.pos,c->habitat,!(((int)g->time+i)&1),c))) {
+                if(g->terrain->reference_grid){
+                    int idx=(int)(newborn-g->creatures);
+                    member_next[idx]=member_head[home];member_head[home]=idx;
+                }
                 ++occupancy[home];
                 wildlife_event(g,&g->ecology.births,c,"was born in",sites[home].name,false);
             }
@@ -294,7 +305,7 @@ void ecology_tick(Game *g, float dt) {
                    h->food > 5 && h->water > 4 && occupancy[home] < HABITAT_LIMIT) {
             bool mate = false;
             unsigned count = 0;
-            for (int j = 0; j < n; ++j) {
+            for (int j = g->terrain->reference_grid?member_head[home]:0; j>=0&&j<(g->terrain->reference_grid?g->creature_count:n); j=g->terrain->reference_grid?member_next[j]:j+1) {
                 const Creature *q = &g->creatures[j];
                 if (wildlife_active(q) && q->species == c->species && q->habitat == c->habitat) {
                     ++count;

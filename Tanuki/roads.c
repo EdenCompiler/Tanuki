@@ -88,6 +88,18 @@ static bool choose(Game *g,int town,CivicRoad *out){
 typedef struct {uint16_t entity,seed;uint8_t kind;float x,z,dx,dz;CivicRoad link;} RoadDestination;
 typedef struct {const CivicRoad *blueprints;size_t blueprint_count;const RoadDestination *destinations;size_t destination_count;} SourceRoadTown;
 #include "r39_road_blueprints.h"
+uint32_t civic_source_building_id(const Game *g,int slot){
+    if(slot<0||slot>=g->building_count)return UINT32_MAX;
+    const Building *b=&g->buildings[slot];if(b->town<0||b->town>=TOWN_COUNT)return UINT32_MAX;
+    const SourceRoadTown *src=&r39_roads[b->town];
+    if(!g->city_lots[slot].assigned)for(size_t i=0;i<src->destination_count;i++){
+        const RoadDestination *d=&src->destinations[i];
+        if((d->kind==0&&(b->role==HOME||b->role==SHOP||b->role==WORKSHOP||b->role==STOREHOUSE)&&b->seed==d->seed)||
+           (d->kind==1&&b->role==HALL)||(d->kind==2&&b->role==FARM&&xzdist(b->pos,V3(d->x,0,d->z))<.1f))
+            return d->entity;
+    }
+    return 1000u+(g->city_lots[slot].assigned?b->seed:(unsigned)slot);
+}
 static bool same_segment(const CivicRoad *a,const CivicRoad *b){
     return (xzdist(a_point(a),a_point(b))<.025f&&xzdist(b_point(a),b_point(b))<.025f)||
            (xzdist(a_point(a),b_point(b))<.025f&&xzdist(b_point(a),a_point(b))<.025f);

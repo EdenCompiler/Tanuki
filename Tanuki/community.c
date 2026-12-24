@@ -163,6 +163,11 @@ static bool founder_identity(const Creature *c,int *town,int *role){
     if(t<0||t>=TOWN_COUNT||r<0||r>=24||c->seed!=founder_seed(t,r))return false;
     *town=t;*role=r;return true;
 }
+uint32_t resident_reference_id(const Creature *c,const ResidentLife *l){
+    int town,role;
+    if(founder_identity(c,&town,&role))return 571u+24u*(unsigned)town+(unsigned)role;
+    return l?1000u+l->id:1000u;
+}
 static Species founder_species(int town,int role,bool *handborn){
     *handborn=true;
     if(town_defs[town].human)return HUMAN;
@@ -299,9 +304,9 @@ int resident_schedule_kind(const Game *g,const Creature *c) {
     if(c->town<0||c->town>=TOWN_COUNT)return 2;
     if(c->soldier)return 1;
     int town,role;
-    if(founder_identity(c,&town,&role)){
+    if(founder_identity(c,&town,&role)||(g->terrain->reference_grid&&life_record(g,c))){
         /* R39 life-activity uses the original registry ID, not slot number. */
-        unsigned id=571u+24u*(unsigned)town+(unsigned)role;
+        unsigned id=resident_reference_id(c,life_record(g,c));
         float phase=fmodf(g->time+.8f*(id%7),120.f)/120.f;
         const ResidentLife *l=life_record(g,c);
         if(phase>.82f||phase<.22f||(l&&l->fatigue>=9))return 0;
