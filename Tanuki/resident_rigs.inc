@@ -565,6 +565,10 @@ bool model_resident_motion(Mesh *m,const Creature *c,ModelRoot root,float t,Resi
         }
         return true;
     }
+    if(c->species==FROG){
+        model_margin_folk_pose(m,root,FOLK_GAMA,t,speaking?1.f:0.f,detail<2);
+        return true;
+    }
     if(c->species==CRANE) {
         model_character(m,CRANE,root,t,speed,0,false,false);
         res_egg(m,a,V3(0,1.27f,.30f),V3(.113f,.059f,.092f),f.coat);

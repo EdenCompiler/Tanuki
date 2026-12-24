@@ -164,6 +164,26 @@ static void make_buildings(Game *g) {
     railway_generate(&rail,g->terrain);
     for(int t=0;t<TOWN_COUNT;++t) {
         uint32_t used=0;
+        int starters[2]={-1,-1};
+        if(g->terrain->reference_grid){
+            /* R39 founds each village with the two closest residential
+               blueprints, keeping their source lot identity. Reserve them
+               before selecting other, planned plots. */
+            for(int n=0;n<2;n++){
+                float best=1e20f;
+                for(int lot=0;lot<24;lot++){
+                    if(used&(1u<<lot))continue;
+                    VillageLot q=village_lot(t,lot);
+                    if(q.role!=HOME)continue;
+                    float d=q.x*q.x+q.z*q.z;
+                    if(d<best){best=d;starters[n]=lot;}
+                }
+                if(starters[n]>=0)used|=1u<<starters[n];
+            }
+            if(starters[1]<starters[0]){
+                int swap=starters[0];starters[0]=starters[1];starters[1]=swap;
+            }
+        }
         unsigned farm_index=0;
         for(int k=0;k<24;++k) {
             int capacity=economy_farm_capacity(t);
@@ -172,7 +192,12 @@ static void make_buildings(Game *g) {
             bool any=k>6 && !farm && k!=8 && k!=9 && k!=11;
             VillageLot choice={0,0,0,1,need,false};
             uint32_t seed=(uint32_t)((t+1)*1000+32+k);
-            if(need==HALL)
+            int founder_lot=k==2?starters[0]:k==8?starters[1]:-1;
+            if(founder_lot>=0){
+                choice=village_lot(t,founder_lot);
+                choice.yaw=copysignf(1.5708f,choice.yaw);
+                seed=(uint32_t)((t+1)*1000+founder_lot);
+            }else if(need==HALL)
                 choice=(VillageLot){45,0,-LEAF_PI*.5f,1,HALL,false};
             else if(need==FARM) {
                 static const float standard[][2]={{-43,-40},{-43,40},{43,-40},{43,40}};
@@ -205,7 +230,9 @@ static void make_buildings(Game *g) {
             }
             Vec3 pos=village_world(t,choice.x,choice.z);
             Vec3 size=vmul(village_blueprint(choice.role,choice.cottage,seed),choice.scale);
-            if(village_rail_buffer(&rail,pos,.5f*hypotf(size.x,size.z)+1)) {
+            bool source_initial=g->terrain->reference_grid&&(founder_lot>=0||k==0||(k==1&&farm));
+            if(source_initial&&need==HALL)choice.yaw=-1.5708f;
+            if(!source_initial&&village_rail_buffer(&rail,pos,.5f*hypotf(size.x,size.z)+1)) {
                 /* Keep authored rail lanes clear without changing the lot's role. */
                 for(int retry=0;retry<6;++retry) {
                     choice.z-=6;
@@ -217,7 +244,7 @@ static void make_buildings(Game *g) {
             g->buildings[g->building_count++]=(Building){
                 .pos=on_land(g,pos.x,pos.z),.width=size.x,.length=size.z,.height=size.y,
                 .yaw=village_yaw(t)+choice.yaw,.hp=hp,.max_hp=hp,.town=t,
-                .role=choice.role,.seed=seed,.built=k==0||k==2||k==8||(k==1&&farm)
+                .role=choice.role,.seed=seed,.built=(!g->terrain->reference_grid&&k==0)||k==2||k==8||(k==1&&farm)
             };
         }
     }
@@ -378,6 +405,7 @@ static void build_next(Game *g, int i) {
     else if(v->population>=10&&!count_buildings(g,i,SHOP))role=SHOP;
     else if(v->population>=16&&!count_buildings(g,i,WORKSHOP))role=WORKSHOP;
     else if(v->population>=20&&!count_buildings(g,i,STOREHOUSE))role=STOREHOUSE;
+    else if(g->terrain->reference_grid&&v->population>=18&&!count_buildings(g,i,HALL))role=HALL;
     else if(v->population>=24&&!count_buildings(g,i,SHRINE))role=SHRINE;
     else return;
     TownResearch *r=&g->polity.research[i];
@@ -390,7 +418,7 @@ static void build_next(Game *g, int i) {
     }
     if(best<0)return;
     g->buildings[best].built=true;r->wood-=5;r->stone-=3;v->tools--;
-    const char *name=role==SHOP?"market":role==FARM?"farm":role==WORKSHOP?"workshop":role==STOREHOUSE?"storehouse":role==SHRINE?"shrine":"house";
+    const char *name=role==SHOP?"market":role==FARM?"farm":role==WORKSHOP?"workshop":role==STOREHOUSE?"storehouse":role==SHRINE?"shrine":role==HALL?"civic hall":"house";
     char msg[96];snprintf(msg,sizeof msg,"%s built a %s.",town_defs[i].name,name);
     community_record(g,CIVIC_REPAIR,i,msg);
 
@@ -401,7 +429,17 @@ void game_economy(Game *g) {
     for(int i=0;i<TOWN_COUNT;i++){
         Town *v=&g->towns[i];v->turns++;
         if(v->destroyed)continue;
-        if(!count_buildings(g,i,HALL)){
+        /* A planned council hall is not a destroyed council hall. Newly
+           founded R39 villages remain alive before construction. */
+        bool hall_lost=!count_buildings(g,i,HALL);
+        if(hall_lost&&g->terrain->reference_grid){
+            hall_lost=false;
+            for(int k=0;k<g->building_count;k++){
+                const Building *b=&g->buildings[k];
+                if(b->town==i&&b->role==HALL&&b->built&&b->hp<=0){hall_lost=true;break;}
+            }
+        }
+        if(hall_lost){
             economy_ruin(g,i);
             char msg[96];snprintf(msg,sizeof msg,"%s lost its civic hall and disbanded.",town_defs[i].name);
             community_record(g,CIVIC_CONFLICT,i,msg);continue;
@@ -835,7 +873,7 @@ static void step_creatures(Game *g, float dt) {
         Creature *c = &g->creatures[i];
         if (!c->alive)
             continue;
-        if(c->species==MOTH_SPIRIT||(!g->seed&&c->species==WISP&&c->shrine>0&&c->shrine<=8))continue;
+        if(c->species==MOTH_SPIRIT||((!g->seed||g->terrain->reference_grid)&&c->species==WISP&&c->shrine>0&&c->shrine<=8))continue;
         if (g->mode == TRAINING && c->role == 254)
             continue;
         if (ecology_move(g, c, dt))
@@ -889,7 +927,7 @@ static void step_creatures(Game *g, float dt) {
                 c->yaw = atan2f(desired.x, desired.z);
             } else
                 desired = V3(0, 0, 0);
-            speed = c->soldier ? 2.1f : 1.25f*lerpf(.75f,1,life_stature(g,c))*(resident_mind_fear(g,c)?1.8f:1);
+            speed = c->soldier?2.1f:resident_walk_speed(g,c)*(resident_mind_fear(g,c)?1.8f:1);
         } else {
             c->timer -= dt;
             if (c->timer <= 0) {
@@ -1310,14 +1348,14 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         return false;
     for (int i = 0; i < tmp.creature_count; ++i) {
         const Creature *c = &tmp.creatures[i];
-        if ((unsigned)c->species > MOTH_SPIRIT || c->habitat > HABITAT_COUNT ||
+        if ((unsigned)c->species > FROG || c->habitat > HABITAT_COUNT ||
             c->migration > HABITAT_COUNT || c->town >= TOWN_COUNT)
             return false;
     }
     if(h.version<39)for(int i=0;i<tmp.creature_count;i++)tmp.creatures[i].name_key=0;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
     for(int i=0;i<tmp.cold_count;i++){const ColdCitizen *p=&tmp.cold_people[i];if(!p->life.live)continue;
-        if(p->town>=TOWN_COUNT||p->species>AMPERSAND||p->role>=96||p->life.stage>LIFE_ELDER||!p->life.id||
+        if(p->town>=TOWN_COUNT||(p->species>AMPERSAND&&p->species!=FROG)||p->role>=96||p->life.stage>LIFE_ELDER||!p->life.id||
            !isfinite(p->pos.x)||!isfinite(p->pos.y)||!isfinite(p->pos.z))return false;
         if(p->journey&&p->journey!=UINT32_MAX){bool found=false;for(int j=0;j<MAX_REFUGEE_GROUPS;j++)found|=tmp.refugees[j].active&&tmp.refugees[j].serial==p->journey;if(!found)return false;}}
     if(tmp.life_memorial_count>LIFE_MEMORIAL_LIMIT||tmp.life_memorial_cursor>=LIFE_MEMORIAL_LIMIT)return false;

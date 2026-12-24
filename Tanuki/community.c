@@ -9,6 +9,7 @@
 #include "../Leaf/surface.h"
 #include "../Leaf/precision.h"
 #include "room_plan.h"
+#include "village_plan.h"
 #include "community.h"
 #include "climate.h"
 #include "deeds.h"
@@ -126,19 +127,107 @@ static Vec3 land(const Game *g, Vec3 p) {
     p.y = terrain_height(g->terrain, p.x, p.z);
     return p;
 }
+/* Source population.lisp: independent salted random fields ensure that
+ * changing world terrain, roster growth or appearance never rerolls a
+ * named resident. The 24 original identities remain compact seed+role data. */
+static const char *const founder_roles[24]={
+    "Keeper","Courier","Forager","Baker","Smith","Gardener","Watch","Carpenter",
+    "Weaver","Fisher","Traveler","Miller","Herbalist","Cook","Mason","Potter",
+    "Tailor","Scribe","Woodcutter","Porter","Teacher","Merchant","Apprentice","Caretaker"
+};
+static const char *const founder_families[TOWN_COUNT][6]={
+    {"Blossom","Copperleaf","Plum","Moonbark","Lantern","Wildpetal"},
+    {"Sunthread","Amberwell","Dunewalker","Redstone","Saffron","Caravan"},
+    {"Pinebell","Snowridge","Hearthwood","Frostmill","Woolmark","Northwatch"},
+    {"Lotusknot","Willowbank","Fenwake","Reedlace","Stillpool","Mudfin"},
+    {"Wheatfield","Amberseed","Millbrook","Oatbloom","Thistle","Breadhall"},
+    {"Hammerstone","Copperclaw","Slatefur","Flintpaw","Anvil","Redrock"}
+};
+static const Job founder_jobs[24]={
+    JOB_MARKET,JOB_GATE,JOB_GARDEN,JOB_MARKET,JOB_WORKSHOP,JOB_GARDEN,
+    JOB_GATE,JOB_WORKSHOP,JOB_WORKSHOP,JOB_GARDEN,JOB_MARKET,JOB_MARKET,
+    JOB_GARDEN,JOB_MARKET,JOB_WORKSHOP,JOB_WORKSHOP,JOB_WORKSHOP,JOB_HALL,
+    JOB_GARDEN,JOB_GATE,JOB_HALL,JOB_MARKET,JOB_WORKSHOP,JOB_HALL
+};
+static uint32_t founder_seed(int town,int role){return (uint32_t)((town+1)*10007+83*role+911);}
+static int founder_choice(uint32_t seed,int salt,int count){
+    return (int)fminf(count-1,floorf(count*leaf_unit(leaf_hash2((int32_t)seed,salt))));
+}
+static float founder_range(uint32_t seed,int salt,float low,float high){
+    return low+(high-low)*leaf_unit(leaf_hash2((int32_t)seed,salt));
+}
+static bool founder_identity(const Creature *c,int *town,int *role){
+    if(!c||!c->citizen||c->soldier)return false;
+    int t=c->name_key?(int)(c->name_key>>13)-1:c->town;
+    int r=c->name_key?(int)(c->name_key&8191)-1:c->role;
+    if(t<0||t>=TOWN_COUNT||r<0||r>=24||c->seed!=founder_seed(t,r))return false;
+    *town=t;*role=r;return true;
+}
+static Species founder_species(int town,int role,bool *handborn){
+    *handborn=true;
+    if(town_defs[town].human)return HUMAN;
+    if(town==3&&(role==9||role==14))return SERPENT;
+    if(role==6||role==11||role==17||role==22){*handborn=false;return SERPENT;}
+    if(role==0||role==4||role==8||role==12||role==15||role==19||role==23){
+        *handborn=false;
+        return town==3?(Species[]){OTTER,TANUKI,FOX}[role%3]:(Species[]){FOX,TANUKI,OTTER}[role%3];
+    }
+    if(town==0)return role==1?HARE:(Species[]){TANUKI,FOX,HARE}[role%3];
+    if(town==3)return role==1?OTTER:(Species[]){TANUKI,FROG,OTTER}[role%3];
+    return TANUKI;
+}
+static Vec3 founder_spawn(const Game *g,int town,int role){
+    if(role<3)return land(g,village_world(town,2.5f*role-2.5f,1.2f));
+    static const float rows[]={-44,-30,-15,15,30,44},cols[]={-28,-10,10,28};
+    int i=role%4,j=role/4;
+    float bend=town==0||town==4?1.1f:town==3?-1.2f:town==2?.6f:0;
+    float x=cols[i]+bend*sinf(1.4f*j+i);
+    float z=rows[j]+.48f*cosf(j+1.8f*i);
+    return land(g,village_world(town,copysignf(fabsf(x)<18?3.2f:19.7f,x),z));
+}
+float resident_culture_sociability(const Creature *c){
+    int town,role;
+    if(!founder_identity(c,&town,&role))return .5f;
+    switch(c->temperament){
+      case 0:return .88f;case 6:return .91f;case 2:return .22f;
+      default:return founder_range(c->seed,10,.15f,.95f);
+    }
+}
+float resident_walk_speed(const Game *g,const Creature *c){
+    if(c->soldier)return 2.1f;
+    int town,role;
+    if(!founder_identity(c,&town,&role))
+        return 1.25f*lerpf(.75f,1,life_stature(g,c));
+    float form=c->handborn?(c->species==SERPENT?.90f:1.f):(c->species==SERPENT?.76f:1.12f);
+    int age=role==0?4:founder_choice(c->seed,2,5);
+    float age_scale=age==4?.74f:age==0?1.12f:1.f;
+    const ResidentLife *l=life_record(g,c);
+    return form*(role==1?2.65f:2.f)*age_scale*founder_range(c->seed,23,.88f,1.12f)*
+           (l&&l->stage==LIFE_CHILD?.82f:1.f);
+}
 const char *resident_name(const Creature *c) {
     if (c->town < 0)
         return c->sapient ? "Cho" : "Wild creature";
     unsigned code=c->name_key,origin=code>>13,label=code&8191;
     if(!origin||origin>TOWN_COUNT||!label)return names[c->town%TOWN_COUNT][(unsigned)c->role%24];
     --label;
-    if(label<24)return names[origin-1][label];
+    if(label<24){
+        int t,r;
+        if(founder_identity(c,&t,&r)){
+            static char labels[8][48];static unsigned cursor;
+            char *out=labels[cursor++%8];
+            snprintf(out,48,"%s %s",names[t][(7*r+t)%24],founder_families[t][founder_choice(c->seed,17,6)]);
+            return out;
+        }
+        return names[origin-1][label];
+    }
     /* Ring allows several resident names in one formatted sentence. */
     static char generated[8][48];static unsigned cursor;
     char *out=generated[cursor++%8];snprintf(out,48,"%s %u",names[origin-1][label%24],label-23);
     return out;
 }
 const char *resident_job(const Creature *c) {
+    int t,r;if(founder_identity(c,&t,&r))return founder_roles[r];
     switch (heritage_worker_site(c)) {
     case 1:return "Potter";
     case 3:return "Carpenter";
@@ -158,6 +247,16 @@ const char *resident_rank(const Creature *c) {
                                : "Stranger";
 }
 Creature community_resident_profile(const Game *g,int town,int index){
+    if(g->terrain->reference_grid&&index>=0&&index<24){
+        uint32_t seed=founder_seed(town,index);bool handborn;
+        Species species=founder_species(town,index,&handborn);
+        return (Creature){.species=species,.body.pos=founder_spawn(g,town,index),
+            .town=town,.citizen=true,.sapient=true,.alive=true,.seed=seed,.role=index,
+            .name_key=(uint16_t)(((town+1)<<13)|(index+1)),.job=founder_jobs[index],
+            .temperament=founder_choice(seed,3,8),.appearance=(uint8_t)founder_choice(seed,34,6),
+            .handborn=handborn,.relation=town_defs[town].human?-4:2,
+            .last_chat_day=-1,.last_gift_day=-1};
+    }
     uint32_t seed=leaf_hash2((int)g->seed+town*251,index);
     Vec3 p=town_defs[town].pos;
     float a=leaf_unit(seed)*LEAF_TAU,d=5+leaf_unit(leaf_hash(seed))*22;
@@ -199,6 +298,18 @@ void community_found(Game *g) {
 int resident_schedule_kind(const Game *g,const Creature *c) {
     if(c->town<0||c->town>=TOWN_COUNT)return 2;
     if(c->soldier)return 1;
+    int town,role;
+    if(founder_identity(c,&town,&role)){
+        /* R39 life-activity uses the original registry ID, not slot number. */
+        unsigned id=571u+24u*(unsigned)town+(unsigned)role;
+        float phase=fmodf(g->time+.8f*(id%7),120.f)/120.f;
+        const ResidentLife *l=life_record(g,c);
+        if(phase>.82f||phase<.22f||(l&&l->fatigue>=9))return 0;
+        if((l&&l->hunger>=6)||(phase>.48f&&phase<.56f))return 2;
+        if((l&&l->stage==LIFE_CHILD)||phase>.72f||
+           (phase>.62f&&resident_culture_sociability(c)>.75f))return 2;
+        return 1;
+    }
     const LocalCulture *local=&local_cultures[c->town];
     float day=fmodf(g->time,local->cycle)/local->cycle;
     int normal=day<.22f||day>.84f?0:day>local->craft||(c->job==JOB_MARKET&&fabsf(day-local->market)>.2f)?2:1;
