@@ -6,6 +6,7 @@
 #include "roads.h"
 #include "resident_mind.h"
 #include "village_plan.h"
+#include "../Leaf/path.h"
 #include "room_doors.h"
 #include <stdio.h>
 #include <string.h>
@@ -500,6 +501,54 @@ void life_needs_tick(Game *g){
         if(!valid_work(g,l->work,&c))l->work=find_work(g,&c);
     }
 
+}
+static Vec3 source_village_local(int town,Vec3 p){
+    Vec3 center=town_defs[town].pos;float yaw=village_yaw(town),cs=cosf(yaw),sn=sinf(yaw);
+    float x=p.x-center.x,z=p.z-center.z;
+    return V3((x*cs-z*sn)/1.5f,0,(x*sn+z*cs)/1.5f);
+}
+static Vec3 source_village_world(int town,Vec3 p){
+    Vec3 center=town_defs[town].pos;float yaw=village_yaw(town),cs=cosf(yaw),sn=sinf(yaw);
+    return V3(center.x+1.5f*p.x*cs+1.5f*p.z*sn,0,center.z-1.5f*p.x*sn+1.5f*p.z*cs);
+}
+int life_reference_route_local(int town,Vec3 start,Vec3 local_goal,Vec3 points[5]){
+    static const float lanes[]={-37,-18.5f,0,18.5f,37};
+    static const float crosses[]={-49,-37,-22,0,22,37,49};
+    int count=leaf_orthogonal_route(source_village_local(town,start),local_goal,lanes,5,crosses,7,points);
+    for(int i=0;i<count;i++)points[i]=source_village_world(town,points[i]);
+    return count;
+}
+int life_reference_route(int town,Vec3 start,Vec3 goal,Vec3 points[5]){
+    return life_reference_route_local(town,start,source_village_local(town,goal),points);
+}
+ResidentRoute *life_reference_route_state(Game *g,const Creature *c){
+    const ResidentLife *l=life_record(g,c);if(!l)return NULL;
+    ResidentRoute *r=&g->resident_routes[c-g->creatures];
+    if(r->life_id!=l->id||r->count>5||r->next>r->count){*r=(ResidentRoute){.life_id=l->id,.last_update=g->time-1};}
+    return r;
+}
+Vec3 life_reference_waypoint(Game *g,const Creature *c,Vec3 goal,int activity){
+    ResidentRoute *r=life_reference_route_state(g,c);if(!r)return goal;
+    if(!r->ready||r->activity!=activity||xzdist(r->target,goal)>.15f||r->stuck>1.5f||
+        (r->next==r->count&&xzdist(goal,c->body.pos)>.35f)){
+        Vec3 local=resident_reference_local_target(c,activity);
+        if(xzdist(source_village_world(c->town,local),goal)<.025f)
+            r->count=(uint8_t)life_reference_route_local(c->town,c->body.pos,local,r->points);
+        else r->count=(uint8_t)life_reference_route(c->town,c->body.pos,goal,r->points);
+        r->next=0;r->stuck=0;r->activity=(uint8_t)activity;r->target=goal;r->ready=true;
+    }
+    while(r->next<r->count&&xzdist(c->body.pos,r->points[r->next])<.30f)r->next++;
+    r->target=goal;Vec3 q=r->next<r->count?r->points[r->next]:goal;
+    q.y=terrain_height(g->terrain,q.x,q.z);return q;
+}
+float life_reference_delta(float distance,bool critical,float elapsed,float dt,unsigned id,bool mobile){
+    bool near=distance<82;
+    if(!near)return elapsed>=.75f+.12f*(id%4)?fminf(elapsed,1.2f):0;
+    if(critical)return dt;
+    float cadence=distance<=(mobile?14.f:40.f)?dt:distance<(mobile?35.f:60.f)?
+        (mobile?.12f:.08f):(mobile?.25f:.12f);
+    if(cadence==dt)return dt;
+    return elapsed>=cadence||elapsed>=.75f+.12f*(id%4)?fminf(elapsed,1.2f):0;
 }
 static Vec3 door_point(const Game *g,int slot,float offset){
     const Building *b=&g->buildings[slot-1];Vec3 q=room_world(b,V3(0,0,room_front(room_plan(b),false)+offset));

@@ -347,6 +347,40 @@ int resident_schedule_kind(const Game *g,const Creature *c) {
     int normal=day<.22f||day>.84f?0:day>local->craft||(c->job==JOB_MARKET&&fabsf(day-local->market)>.2f)?2:1;
     return life_activity(g,c,normal);
 }
+static Vec3 source_spot(unsigned index,int job){
+    float side=index%2? -1:1,i=index%6,j=.42f*(index%5);
+    switch(job){
+    case JOB_MARKET:return V3(side*(2.1f+.18f*i),0,-8+3*i);
+    case JOB_GATE:return V3(side*(.7f+j),0,-50+.7f*i);
+    case JOB_GARDEN:return V3(side*37,0,(index%6)%2?15-j:-15+j);
+    case JOB_HALL:return V3(36.3f,0,-2.4f+.9f*i);
+    case JOB_WORKSHOP:return V3(side*(18.5f+.13f*i),0,(index%6)%2?22-j:-22+j);
+    default:return V3(4.3f,0,-2+.65f*i);
+    }
+}
+Vec3 resident_reference_local_target(const Creature *c,int activity){
+    int origin=c->town,index=c->role;if(!source_identity(c,&origin,&index)){index=c->role;origin=c->town;}
+    unsigned role=(unsigned)index%24;
+    if(activity==0){
+        static const float rows[]={-44,-30,-15,15,30,44},cols[]={-28,-10,10,28};
+        unsigned i=role%4,j=role/4;float bend=origin==0||origin==4?1.1f:origin==3?-1.2f:origin==2?.6f:0;
+        float x=cols[i]+bend*sinf(1.4f*j+i),z=rows[j]+.48f*cosf(j+1.8f*i);
+        return V3(copysignf(fabsf(x)<18?3.2f:19.7f,x),0,z);
+    }
+    if(activity==3)return source_spot(index,JOB_MARKET);
+    if(activity==4)return source_spot(index,JOB_GATE);
+    if(activity==2)return source_spot(index,c->temperament==2?JOB_GARDEN:c->temperament==1?JOB_HALL:c->temperament==4?JOB_GATE:JOB_WELL);
+    if(index<24&&((origin==0&&role==15)||(origin==2&&role==7)||(origin==1&&role==4)||(origin==3&&role==17)))return V3(13.5f,0,7.4f);
+    static const Vec3 farms[3][6]={
+        {{-43,0,-40},{-43,0,40}},
+        {{-43,0,-40},{-43,0,40},{43,0,-40},{43,0,40}},
+        {{-43,0,-40},{-43,0,-26},{-43,0,27},{-43,0,42},{43,0,-40},{43,0,40}}};
+    int farm=origin==0?0:origin==3?1:origin==4?2:-1;
+    if(farm>=0&&(role==5||role==2||role==12||role==9||role==11)){
+        Vec3 p=farms[farm][index%(2+2*farm)];p.x-=copysignf(5.4f,p.x);return p;
+    }
+    return source_spot(index,c->job);
+}
 float resident_arrival_radius(const Creature *c) { return heritage_worker_site(c)>=0 ? .40f : 1.f; }
 Vec3 resident_destination(const Game *g, const Creature *c) {
     if (c->town < 0)
@@ -368,6 +402,22 @@ Vec3 resident_destination(const Game *g, const Creature *c) {
         }
         float patrol = angle + g->time * .017f;
         return land(g, vadd(center, V3(30 * cosf(patrol), 0, 30 * sinf(patrol))));
+    }
+    if(g->terrain->reference_grid){
+        const ResidentLife *l=life_record(g,c);int activity=resident_reference_activity(g,c,l);
+        if(activity==0){Vec3 home;if(city_home_goal(g,c,&home))return home;}
+        if(activity==1){
+            Vec3 work;if(city_worker_goal(g,c,&work)||civic_road_worker_goal(g,c,&work))return work;
+            if(l&&l->work&&l->work<=g->building_count){
+                const Building *b=&g->buildings[l->work-1];
+                if(b->town==c->town&&b->built&&b->hp>0){
+                    if(b->role==FARM){Vec3 dir=vunit(vsub(town_defs[c->town].pos,b->pos));dir.y=0;return land(g,vadd(b->pos,vmul(dir,4.5f)));}
+                    return land(g,room_world(b,V3(0,0,room_front(room_plan(b),false)+1.05f)));
+                }
+            }
+        }
+        Vec3 p=resident_reference_local_target(c,activity);
+        return land(g,village_world(c->town,p.x,p.z));
     }
     if (resident_schedule_kind(g,c)==0){
         Vec3 home;if(city_home_goal(g,c,&home))return home;

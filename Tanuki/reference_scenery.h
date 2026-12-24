@@ -9,6 +9,7 @@ void reference_scenery_close(void);
 bool reference_scenery_active(const Terrain *terrain);
 size_t reference_scenery_instances(const Terrain *terrain);
 size_t reference_scenery_colliders(const Terrain *terrain);
+Vec3 reference_scenery_resolve(const Terrain *terrain,Vec3 point,float radius);
 bool reference_scenery_blocks(const Terrain *terrain,Vec3 point,float radius);
 bool reference_scenery_render(Mesh *out,const Terrain *terrain,Vec3 focus,float range,
                               SceneryOccluders *occluders,SceneryExclusion exclusion,void *user);

@@ -230,7 +230,7 @@ bool resident_navigation_active(const Game *g,const Creature *c){
     const ResidentMind *m=read_mind(g,c);return m&&m->detour;
 }
 Vec3 resident_mind_goal(Game *g,Creature *c,Vec3 target,int activity){
-    ResidentMind *m=mind(g,c);if(!m||life_room_collision(g,c))return target;Vec3 p=c->body.pos;
+    ResidentMind *m=mind(g,c);if(!m)return target;if(life_room_collision(g,c)){if(g->terrain->reference_grid){ResidentRoute *r=life_reference_route_state(g,c);if(r)r->ready=false;}return target;}Vec3 p=c->body.pos;
     if(m->panic_until>g->time){
         const CitizenInjury *r=g->terrain->reference_grid?ecology_citizen_injury(g,m->id):NULL;
         if(r&&r->until>g->time){
@@ -241,7 +241,8 @@ Vec3 resident_mind_goal(Game *g,Creature *c,Vec3 target,int activity){
         const Creature *f=resident_friend(g,c);const ResidentLife *a=life_record(g,c),*b=f?life_record(g,f):NULL;
         if(b&&!b->room&&xzdist(p,f->body.pos)<30){
             Vec3 d=vsub(p,f->body.pos);d.y=0;
-            if(xzdist(p,f->body.pos)<2.2f)target=p;
+            if(g->terrain->reference_grid)target=vadd(f->body.pos,vmul(vunit(d),.9f));
+            else if(xzdist(p,f->body.pos)<2.2f)target=p;
             else if(a->id>b->id||resident_schedule_kind(g,f)!=2)
                 target=vadd(f->body.pos,vmul(vunit(d),1.55f));
         }else if(!f&&g->terrain->reference_grid){
@@ -249,7 +250,7 @@ Vec3 resident_mind_goal(Game *g,Creature *c,Vec3 target,int activity){
                 const ResidentContact *q=&m->contacts[k];if(q->strength<2)continue;
                 const ColdCitizen *cold=cold_by_id(g,q->id,c->town);if(!cold)continue;
                 Vec3 d=vsub(p,cold->pos);d.y=0;float dist=xzdist(p,cold->pos);
-                if(!cold->life.room&&dist<30)target=dist<2.2f?p:vadd(cold->pos,vmul(vunit(d),1.55f));
+                if(!cold->life.room&&dist<30)target=vadd(cold->pos,vmul(vunit(d),.9f));
                 break;
             }
         }
@@ -262,5 +263,9 @@ Vec3 resident_mind_goal(Game *g,Creature *c,Vec3 target,int activity){
         }
     }
     target.y=terrain_height(g->terrain,target.x,target.z);
+    if(g->terrain->reference_grid){
+        if(m->panic_until>g->time){ResidentRoute *r=life_reference_route_state(g,c);if(r)r->ready=false;return target;}
+        return life_reference_waypoint(g,c,target,activity);
+    }
     return nav(g,c,m,target);
 }

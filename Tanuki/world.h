@@ -369,6 +369,7 @@ typedef struct {
 } WildlifeMind;
 typedef struct {uint32_t seed;float hp,fear,flee_until;Vec3 threat;} WildlifeExperience;
 typedef struct {uint32_t id;Vec3 threat;float until;uint8_t hp;bool derived;} CitizenInjury;
+typedef struct {uint32_t life_id;Vec3 target,points[5],motor;float stuck,last_update;uint8_t count,next,activity;bool ready;} ResidentRoute;
 typedef struct {uint32_t seed;float angle;int8_t side;bool target_open,initialized;} RoomDoorState;
 enum { TRADE_ROUTE_COUNT=10 };
 typedef struct {uint32_t sent,received,lost;} TradeBalance;
@@ -506,6 +507,7 @@ typedef struct {
     _Alignas(8) WildlifeExperience wildlife_experience[MAX_CREATURES];
     CitizenInjury citizen_injury[MAX_CREATURES+COLD_CITIZEN_LIMIT];
     uint16_t citizen_injury_count;
+    _Alignas(8) ResidentRoute resident_routes[MAX_CREATURES];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

@@ -1,5 +1,6 @@
 #ifndef LEAF_PHYSICS_H
 #define LEAF_PHYSICS_H
+#include <stddef.h>
 #include "math.h"
 typedef struct {
     Vec3 pos, velocity;
@@ -18,6 +19,8 @@ typedef struct {Vec3 motor,drift,last_velocity,last_position;float mass;bool rea
 void body_drive_step(Body *b,BodyDrive *drive,Vec3 target,float rate,float gravity,
                      float dt,float traction,bool jumped,float fall_cap,HeightFn ground,const void *context);
 void body_drive_finish(Body *b,BodyDrive *drive);
+bool leaf_circle_push(Vec3 *p,float radius,float x,float z,float obstacle_radius);
+Vec3 leaf_resolve_circles(Vec3 p,float radius,const float *packed,size_t count);
 bool body_overlap(Body *a, Body *b);
 /* Resolves horizontal contact; returns normal closing speed before the impulse. */
 float body_contact(Body *a, Body *b, bool static_b, float restitution);

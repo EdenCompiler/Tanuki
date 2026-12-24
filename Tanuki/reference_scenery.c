@@ -1,4 +1,5 @@
 #include "reference_scenery.h"
+#include "../Leaf/physics.h"
 #include "reference_terrain.h"
 #include "land_use.h"
 #include "../Leaf/mesh_bank.h"
@@ -121,6 +122,26 @@ bool reference_scenery_blocks(const Terrain *t,Vec3 p,float radius){
         if(dx*dx+dz*dz<r*r&&!land_use_clearance(t,c.x,c.z,c.r*1.45f))return true;
     }
     return false;
+}
+Vec3 reference_scenery_resolve(const Terrain *t,Vec3 p,float radius){
+    if(!reference_scenery_active(t))return p;
+    Scene *s=scene_for(t);size_t first=0;
+    while(first<s->nc){
+        uint32_t hits[64];SpatialResult r;
+        if(!spatial_grid_circle_query(&s->circles_grid,p.x,p.z,radius,1,&s->scratch,hits,64,&r))break;
+        bool moved=false,scan=r.matched>64;
+        size_t n=scan?s->nc:r.matched;
+        for(size_t j=scan?first:0;j<n;j++){
+            size_t id=scan?j:hits[j];if(id<first)continue;
+            Circle c=s->circles[id];
+            if(land_use_clearance(t,c.x,c.z,c.r*1.45f))continue;
+            if(leaf_circle_push(&p,radius,c.x,c.z,c.r)){
+                first=id+1;moved=true;break; /* requery after push, original ordinal */
+            }
+        }
+        if(!moved)break;
+    }
+    return p;
 }
 static const Mesh *cached(Scene *s,unsigned id){
     SourceMesh *a=&s->meshes[id];

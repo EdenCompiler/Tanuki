@@ -61,6 +61,7 @@ void community_spawn_resident(Game *g, int town, int index);
 Creature community_resident_profile(const Game *g,int town,int index);
 Creature *community_spawn_resident_kind(Game *g,int town,int index,bool child);
 /* 0 home/rest, 1 work, 2 social. Same boundaries as routing. */
+Vec3 resident_reference_local_target(const Creature *c,int activity);
 int resident_reference_activity(const Game *g,const Creature *c,const ResidentLife *l);
 int resident_schedule_kind(const Game *g,const Creature *c);
 /* R39 named residents retain stable identity across world seeds. */

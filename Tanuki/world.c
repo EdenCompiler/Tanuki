@@ -11,6 +11,7 @@
 #include "elemental.h"
 #include "resident_mind.h"
 #include "life.h"
+#include "reference_scenery.h"
 #include "city.h"
 #include "roads.h"
 #include "matter_props.h"
@@ -961,6 +962,7 @@ static void step_creatures(Game *g, float dt) {
         float speed = 2.8f;
         float emergence=trial_spawn_age(g,c);
         bool source_motor=emergence>=0&&c->species==IMP;
+        bool source_resident=false;Vec3 resident_goal=c->body.pos;float resident_span=dt;ResidentRoute *route=NULL;
         /* Remove only the previous locomotion component. Spell impulses,
            contact velocity and vertical physics remain in the rigid body. */
         if(source_motor){c->body.velocity=vsub(c->body.velocity,g->trial_motor[i]);g->trial_motor[i]=V3(0,0,0);}
@@ -988,14 +990,30 @@ static void step_creatures(Game *g, float dt) {
                 speed = c->species == GUARDIAN ? 2.2f : 3.5f;
             }
         } else if (c->citizen && c->town >= 0) {
+            source_resident=g->terrain->reference_grid&&!c->soldier&&life_record(g,c);
+            if(source_resident){
+                route=life_reference_route_state(g,c);
+                bool critical=resident_mind_fear(g,c);
+#ifdef __ANDROID__
+                bool mobile=true;
+#else
+                bool mobile=false;
+#endif
+                resident_span=life_reference_delta(dist,critical,g->time-route->last_update,dt,resident_reference_id(c,life_record(g,c)),mobile);
+                if(resident_span<=0&&vlen(vsub(c->body.velocity,route->motor))<.1f)continue;
+                if(resident_span<=0)resident_span=dt;
+                route->last_update=g->time;
+            }
             resident_mind_observe_activity(g,c);
+            int activity=source_resident?resident_reference_activity(g,c,life_record(g,c)):resident_schedule_kind(g,c);
             Vec3 dest = resident_destination(g, c);
-            dest=life_route(g,c,dest,resident_schedule_kind(g,c));
-            dest=resident_mind_goal(g,c,dest,resident_schedule_kind(g,c));
+            dest=life_route(g,c,dest,activity);
+            dest=resident_mind_goal(g,c,dest,activity);
+            resident_goal=dest;
             Vec3 delta = vsub(dest, c->body.pos);
             delta.y = 0;
             float d = vlen(delta);
-            float arrival=resident_navigation_active(g,c)?.33f:life_arrival_radius(g,c,resident_arrival_radius(c));
+            float arrival=source_resident?.15f:resident_navigation_active(g,c)?.33f:life_arrival_radius(g,c,resident_arrival_radius(c));
             if (d > arrival) {
                 desired = vunit(delta);
                 c->yaw = atan2f(desired.x, desired.z);
@@ -1045,13 +1063,26 @@ static void step_creatures(Game *g, float dt) {
             force=vmul(motor,c->body.mass/(fmaxf(.001f,drag)*dt));
             g->trial_motor[i]=motor;
         }
-        body_step_traction(&c->body, force, terrain_height, g->terrain, dt, grip);
+        if(source_resident&&route&&c->body.mass_time<=0&&c->body.gravity_time<=0&&c->body.friction_time<=0&&
+           !life_room_collision(g,c)&&fabsf(c->body.pos.y-terrain_height(g->terrain,c->body.pos.x,c->body.pos.z))<.35f&&
+           vlen(vsub(c->body.velocity,route->motor))<.1f){
+            float dist=xzdist(before,resident_goal),step=dist<.15f?0:fminf(dist,speed*resident_span);
+            Vec3 q=vadd(before,vmul(desired,step));
+            q=reference_scenery_resolve(g->terrain,q,.24f);
+            if(terrain_height(g->terrain,q.x,q.z)<-1.2f)q=before;
+            q.y=terrain_height(g->terrain,q.x,q.z);c->body.pos=q;c->body.grounded=true;
+            route->motor=resident_span>0?vmul(vsub(q,before),1/resident_span):V3(0,0,0);c->body.velocity=route->motor;
+            if(dist>.35f&&xzdist(q,before)<.002f)route->stuck+=resident_span;else route->stuck=0;
+        }else{
+            body_step_traction(&c->body, force, terrain_height, g->terrain, dt, grip);
+            if(route)route->motor=c->body.velocity;
+        }
         if(c->hostile&&(g->mode==STORY||g->mode==SANDBOX)&&
            (opening_prop_blocks(g->terrain,c->body.pos,c->body.radius)||resources_blocks(g,c->body.pos,c->body.radius))&&
            !(opening_prop_blocks(g->terrain,before,c->body.radius)||resources_blocks(g,before,c->body.radius))){
             c->body.pos.x=before.x;c->body.pos.z=before.z;c->body.velocity.x=c->body.velocity.z=0;
         }
-        if(life_room_collision(g,c)||resident_navigation_active(g,c)||c->hostile)game_room_resolve(g,&c->body,before);
+        if(source_resident||life_room_collision(g,c)||resident_navigation_active(g,c)||c->hostile)game_room_resolve(g,&c->body,before);
         life_room_update(g,c);
         dungeon_resolve_move(g, &c->body, before);
         water_magic_body(g,&c->body,dt);
@@ -1352,7 +1383,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 45 };
+enum { C_SAVE_VERSION = 46 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1377,6 +1408,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 45 && h.size == offsetof(Game,resident_routes)) ||
                (h.version == 44 && h.size == offsetof(Game,wildlife_experience)) ||
                (h.version == 43 && h.size == offsetof(Game,source_life_serial)) ||
                (h.version == 42 && h.size == offsetof(Game,civic_status)) ||

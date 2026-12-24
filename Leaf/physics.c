@@ -198,3 +198,16 @@ bool body_prop_step(Body *b,Vec3 force,HeightFn ground,const void *ctx,float dt,
     }
     return true;
 }
+
+
+bool leaf_circle_push(Vec3 *p,float radius,float x,float z,float obstacle_radius){
+    float dx=p->x-x,dz=p->z-z,r=radius+obstacle_radius,d2=dx*dx+dz*dz;
+    if(d2>=r*r)return false;
+    if(d2>1e-10f){float scale=r/sqrtf(d2);p->x=x+dx*scale;p->z=z+dz*scale;}
+    else{p->x=x+r;p->z=z;}
+    return true;
+}
+Vec3 leaf_resolve_circles(Vec3 p,float radius,const float *packed,size_t count){
+    for(size_t i=0;i<count;i++)leaf_circle_push(&p,radius,packed[3*i],packed[3*i+1],packed[3*i+2]);
+    return p;
+}
