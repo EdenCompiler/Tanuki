@@ -23,7 +23,7 @@ int main(void){
     g->hero.body.pos=V3(0,terrain_height(t,0,8),8);g->time=10;
     unsigned bad=0;
     for(unsigned i=0;i<sizeof damage_cases/sizeof *damage_cases;i++){
-        const DamageCase*q=damage_cases+i;const SourceCombatFoe*f=source_combat_foes+q->species;
+        g->time=10.f+i;const DamageCase*q=damage_cases+i;const SourceCombatFoe*f=source_combat_foes+q->species;
         Creature*c=game_spawn(g,q->species,V3(0,0,11),true,false,-1);assert(c);
         float scale=(i&1)?3:4;c->hp=c->max_hp=f->hp*scale;
         c->shield=q->bits&1;c->attack=q->phase==1?1:q->phase==2?-1:0;

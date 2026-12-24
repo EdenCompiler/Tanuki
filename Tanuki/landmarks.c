@@ -389,14 +389,15 @@ static bool source_spawn_wave(Game *g,int k,int wave){
     int need=(k==6&&wave==1),free=MAX_CREATURES-g->creature_count;
     const size_t n=sizeof source_ring_spawns/sizeof *source_ring_spawns;
     for(size_t j=0;j<n;j++)need+=source_ring_spawns[j].ring==k&&source_ring_spawns[j].wave==wave;
-    for(int j=0;j<g->creature_count;j++)free+=!g->creatures[j].alive&&!g->life_journey[j];
+    for(int j=0;j<g->creature_count;j++)free+=!g->creatures[j].alive&&!g->life_journey[j]&&source_foe_dying_age(g,g->creatures+j)<0;
     if(free<need)return false;
     Vec3 p=V3(ink_rings[k].x,0,ink_rings[k].z);
     if(k==6&&wave==1){Creature *body=game_spawn(g,KAKKO_BODY,p,false,false,-1);if(body)body->shrine=32+k;}
+    unsigned head_index=0;
     for(size_t j=0;j<n;j++){
         const SourceRingSpawn *s=source_ring_spawns+j;if(s->ring!=k||s->wave!=wave)continue;
         Creature *c=game_spawn(g,s->species,V3(s->x,0,s->z),true,false,-1);
-        if(c){c->shrine=32+k;if(s->species==OPEN_PARENTHESIS)beast_anchor_head(c,p);}
+        if(c){c->shrine=32+k;if(s->species==OPEN_PARENTHESIS){c->role=head_index++;beast_anchor_head(c,p);}}
     }
     g->ring_started|=1u<<k;g->ring_wave[k]=wave;g->source_ring_lull_mask&=~(1u<<k);
     char text[96];snprintf(text,sizeof text,"%s: wave %d of %d",ink_rings[k].title,wave,ink_rings[k].wave_count);game_notice(g,text);

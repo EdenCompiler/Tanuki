@@ -214,6 +214,7 @@ bool beast_begin_gape(Game *g, Creature *head) {
         return false;
     if (head->gape == 0) {
         head->gape = 9;
+        if(source_foe_hit_hearts(g,head->species)>0)g->source_foe_life[head-g->creatures].gape_until=g->time+9.f;
         head->attack = head->recover = 0;
         head->shield = false;
         game_burst(g, head->body.pos, RGB(1, .84f, .38f), 24);
@@ -244,6 +245,7 @@ void beast_release_brood(Game *g, const Creature *summoner) {
         Creature *c = &g->creatures[i];
         if (c->alive && c->minion && c->owner_seed == summoner->seed && c != summoner) {
             c->alive = false;
+            source_foe_die(g,c);
             game_burst(g, c->body.pos, RGB(.53f, .64f, .84f), 5);
         }
     }
@@ -964,10 +966,15 @@ static bool head_step(Game *g, Creature *c, float dt, Vec3 *desired, float *spee
     if (vlen(direction) > .001f && (c->attack == 0 || c->attack > .30f))
         c->yaw = atan2f(direction.x, direction.z);
     if (c->gape > 0) {
-        c->gape = fmaxf(0, c->gape - dt);
+        bool src=source_foe_hit_hearts(g,c->species)>0;
+        SourceFoeLife *life=g->source_foe_life+(c-g->creatures);
+        if(src&&life->gape_until>0){
+            c->gape=g->time>life->gape_until?0:fmaxf(.00001f,life->gape_until-g->time);
+        }else c->gape=fmaxf(0,c->gape-dt);
         if (!c->gape) {
-            c->hp = fmaxf(1, c->max_hp * .5f);
-            c->recover = 1;
+            c->hp = src?fmaxf(1,3.f*source_foe_scale(g,c)):fmaxf(1,c->max_hp*.5f);
+            c->recover = src?2.6f+.4f*(c->role%4):1;
+            life->gape_until=0;
             game_notice(g, "The unsealed head wakes again.");
         }
         return true;

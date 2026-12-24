@@ -210,7 +210,7 @@ static bool summon(Game *g, int id, const Spawn *sp, unsigned n, bool boss) {
     /* No half-spawn transition if the creature pool is temporarily full. */
     unsigned space = MAX_CREATURES - g->creature_count;
     for (int i = 0; i < g->creature_count; ++i)
-        space += !g->creatures[i].alive&&!g->life_journey[i];
+        space += !g->creatures[i].alive&&!g->life_journey[i]&&source_foe_dying_age(g,g->creatures+i)<0;
     if (n > space)
         return false;
     for (unsigned i = 0; i < n; ++i) {

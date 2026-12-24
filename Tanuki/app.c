@@ -3188,7 +3188,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     uint32_t actor_ids[MAX_CREATURES],in_range[MAX_CREATURES];size_t active=0;
     for(int i=0;a->screen!=INTRO_CINEMATIC&&i<g->creature_count;i++){
         Creature *c=&g->creatures[i];ActorMotion *actor=&a->actor_motion[i];
-        bool dying=beast_spec(c->species)&&actor_motion_dying(actor,c,g->time);
+        bool dying=beast_spec(c->species)&&(source_foe_dying_age(g,c)>=0||actor_motion_dying(actor,c,g->time));
         if(!c->alive&&!dying){a->actor_lod[i].ready=false;continue;}
         actor_x[active]=c->body.pos.x;actor_z[active]=c->body.pos.z;actor_ids[active++]=(uint32_t)i;
     }
@@ -3272,6 +3272,11 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             FoePose pose=foe_pose_sample(actor,c,g->time,gait);
             float born=trial_spawn_age(g,c);
             if(born>=0){pose.emerge=smoothstep(0,.9f,born);if(born<.9f)pose.walk=pose.lunge=pose.crouch=0;}
+            float srcage=source_foe_emerge_age(g,c),death=source_foe_dying_age(g,c);
+            if(srcage>=0){float duration=source_foe_emerge_duration(c);pose.emerge=smoothstep(0,duration,srcage);if(srcage<duration)pose.walk=pose.lunge=pose.crouch=0;}
+            if(death>=0){pose.dying=clampf(death/.8f,0,1);pose.walk=pose.lunge=pose.crouch=pose.guard=0;}
+            const SourceBeastAttack *phase=g->terrain->reference_grid&&g->mode==STORY?beast_source_profile(c->species,c->combat_stage,(AttackKind)c->attack_kind):NULL;
+            if(phase&&c->attack<0){float progress=clampf(1+c->attack/phase->strike,0,1);pose.crouch=1-smoothstep(0,.46f,progress);pose.lunge=smoothstep(.02f,.46f,progress)*(1-smoothstep(.75f,1,progress));pose.walk=0;}
             beast_model_render_pose(m,c,root,pose,detail<2);
         }
         else {

@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.137 R39 beast phases)
+# Tanuki and the Quoted Moon — Leaf native C port (0.138 R39 foe lifecycle)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -612,3 +612,10 @@ deterministic reward rules and pickup timing. See
 Eight Living Margins creatures now use the original phase-specific timing,
 warning shapes, contact windows, hit geometry and guardian transition delays.
 See [R39 beast phases](docs/R39-BEAST-PHASES.md).
+
+## 0.138 — Foe lifecycle
+
+Original emergence and dying clocks, source head-gape recovery, preserved
+dying visual slots and active beast strike poses. Compatible save migration
+from v53. Use Leaf-mobile/build-preview.sh with a persistent development
+signing key to build the side-by-side Android preview.

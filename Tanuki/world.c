@@ -89,7 +89,7 @@ static float species_health(Species s) {
 Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int town) {
     int i;
     for (i = 0; i < g->creature_count; i++)
-        if (!g->creatures[i].alive&&!g->life_journey[i])
+        if (!g->creatures[i].alive&&!g->life_journey[i]&&source_foe_dying_age(g,g->creatures+i)<0)
             break;
     if (i == MAX_CREATURES)
         return NULL;
@@ -118,6 +118,11 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
                     .age = 200,
                     .breed = 120 + random01(g) * 120,
                     .last_chat_day = -1};
+    g->source_foe_life[i]=(SourceFoeLife){0};
+    if(hostile&&source_foe_hit_hearts(g,s)>0){
+        g->source_foe_life[i]=(SourceFoeLife){.seed=c->seed,.born=g->time,.born_valid=true};
+        if(s==SHELL||s==ARCHIVE_WARDEN||s==OPEN_PARENTHESIS)c->shield=true;
+    }
     return c;
 }
 typedef struct { float x,z,yaw,scale; BuildingKind role; bool cottage; } VillageLot;
@@ -725,6 +730,33 @@ float source_foe_scale(const Game *g,const Creature *c){
 }
 float source_foe_hit_hearts(const Game *g,Species s){const SourceCombatFoe *f=source_foe(g,s);return f?f->damage:0;}
 bool source_foe_poise(const Game *g,const Creature *c){const SourceCombatFoe *f=source_foe(g,c->species);return f&&f->poise;}
+float source_foe_emerge_duration(const Creature *c){
+    if(c->species==OPEN_PARENTHESIS)return 1.f+.15f*(c->role&7);
+    if(c->species==REDACTOR)return 1.9f;
+    if(c->species>=LANTERN_MOTH&&c->species<=REDACTOR)return .8f;
+    return .9f;
+}
+static const SourceFoeLife *source_life(const Game *g,const Creature *c){
+    if(!g->terrain||!g->terrain->reference_grid||g->mode!=STORY||c<g->creatures||c>=g->creatures+g->creature_count)return NULL;
+    const SourceFoeLife *p=g->source_foe_life+(c-g->creatures);
+    return p->seed==c->seed?p:NULL;
+}
+float source_foe_emerge_age(const Game *g,const Creature *c){
+    const SourceFoeLife *p=source_life(g,c);
+    return p&&p->born_valid&&c->alive?fmaxf(0,g->time-p->born):-1;
+}
+float source_foe_dying_age(const Game *g,const Creature *c){
+    const SourceFoeLife *p=source_life(g,c);
+    float age=p?g->time-p->dead_at:-1;
+    return p&&p->dying&&!c->alive&&age>=0&&age<=.8f?age:-1;
+}
+void source_foe_die(Game *g,Creature *c){
+    if(!source_foe(g,c->species))return;
+    SourceFoeLife *p=g->source_foe_life+(c-g->creatures);
+    p->seed=c->seed;p->dying=true;p->dead_at=g->time;
+    c->hp=0;c->attack=0;c->recover=0;c->body.velocity=V3(0,0,0);
+}
+
 float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,float max_dealt){
     if(!c||!c->alive||c->species==KAKKO_BODY||c->gape>0||amount<=0)return 0;
     const SourceCombatFoe *source=source_foe(g,c->species);
@@ -779,6 +811,7 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
         beast_release_brood(g, c);
         life_depart(g,c,true);
         c->alive = false;
+        if(source)source_foe_die(g,c);
         g->defeated++;
         community_raid_defeat(g, c);
         if (c->hostile&&(!g->terrain->reference_grid||g->mode!=STORY||source))
@@ -1071,6 +1104,13 @@ static void step_creatures(Game *g, float dt) {
         /* Remove only the previous locomotion component. Spell impulses,
            contact velocity and vertical physics remain in the rigid body. */
         if(source_motor){c->body.velocity=vsub(c->body.velocity,g->trial_motor[i]);g->trial_motor[i]=V3(0,0,0);}
+        float source_emerge=source_foe_emerge_age(g,c);
+        if(source_emerge>=0&&c->attack==0&&c->gape<=0&&c->rooting<=0&&
+           (source_emerge<=source_foe_emerge_duration(c)||source_emerge-dt<=source_foe_emerge_duration(c))){
+            c->body.velocity=V3(0,0,0);
+            if(source_emerge>source_foe_emerge_duration(c)&&c->species==OPEN_PARENTHESIS)c->recover=2.6f+.4f*(c->role%4);
+            continue;
+        }
         if(emergence>=0&&(emergence<=.90001f||emergence-dt<=.90001f)){ /* Source transitions to chase on its own tick. */
         }else if (beast_step(g, c, dt, &desired,
                        &speed)) { /* Data-driven windup, contact and recovery. */
@@ -1502,7 +1542,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 53 };
+enum { C_SAVE_VERSION = 54 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1527,6 +1567,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 53 && h.size == offsetof(Game,source_foe_life)) ||
                (h.version == 52 && h.size == offsetof(Game,source_rewards)) ||
                (h.version == 51 && h.size == offsetof(Game,source_defeated)) ||
                (h.version == 50 && h.size == offsetof(Game,source_forage_ready)) ||
@@ -1603,6 +1644,9 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         const SourceReward *p=tmp.source_rewards+i;
         if(p->active&&(p->kind>REWARD_HEART||!p->amount||!isfinite(p->born)||p->born<0||p->born>tmp.time||
                        !isfinite(p->pos.x)||!isfinite(p->pos.y)||!isfinite(p->pos.z)))return false;
+    }
+    for(unsigned i=0;i<MAX_CREATURES;i++){const SourceFoeLife *p=tmp.source_foe_life+i;
+        if((p->born_valid||p->dying)&&(!isfinite(p->born)||!isfinite(p->dead_at)||!isfinite(p->gape_until)||p->born<0||p->born>tmp.time||p->dead_at>tmp.time||p->gape_until<0))return false;
     }
     if(tmp.source_story_flags>3||tmp.source_folk_flags>63||tmp.source_shop_bought[0]>3||tmp.source_shop_bought[1]>3||tmp.source_shop_bought[2]>2||tmp.source_shop_bought[3]>99||tmp.source_shop_bought[4]>99)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;

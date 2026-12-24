@@ -301,6 +301,7 @@ typedef struct {
 } Loot;
 typedef enum{REWARD_MON,REWARD_INK,REWARD_HEART} RewardKind;
 typedef struct{Vec3 pos;float born;uint8_t kind,amount;bool active;} SourceReward;
+typedef struct{uint32_t seed;float born,dead_at,gape_until;bool born_valid,dying;} SourceFoeLife;
 typedef struct {
     Vec3 pos;
     int from, to, food, tools, weapons, armor;
@@ -528,6 +529,7 @@ typedef struct {
     _Alignas(8) uint32_t source_defeated[FROG+1];
     float source_glide_time;
     _Alignas(8) SourceReward source_rewards[MAX_SOURCE_REWARDS];
+    _Alignas(8) SourceFoeLife source_foe_life[MAX_CREATURES];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
@@ -569,6 +571,10 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
 float source_foe_scale(const Game *g,const Creature *c);
 float source_foe_hit_hearts(const Game *g,Species species);
 bool source_foe_poise(const Game *g,const Creature *c);
+float source_foe_emerge_duration(const Creature *c);
+float source_foe_emerge_age(const Game *g,const Creature *c);
+float source_foe_dying_age(const Game *g,const Creature *c);
+void source_foe_die(Game *g,Creature *c);
 void game_burst(Game *g, Vec3 p, Color c, int n);
 void game_shoot(Game *g, Element e, float power, float speed);
 void game_interact(Game *g);
