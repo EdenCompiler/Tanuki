@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.117 R39 history and research parity)
+# Tanuki and the Quoted Moon — Leaf native C port (0.118 R39 road construction parity)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -520,3 +520,7 @@ See [R39 faction parity](docs/R39-FACTION-PARITY.md) for the executed source tes
 ## 0.117 — History, research and city project parity
 
 See [R39 history, research and city parity](docs/R39-HISTORY-RESEARCH-CITY-PARITY.md) for the executed source fixtures and save migration.
+
+## 0.118 — Road construction parity
+
+See [R39 road construction parity](docs/R39-ROAD-CONSTRUCTION-PARITY.md) for the original blueprint export, differential road turns and indexed terrain-contact measurements.

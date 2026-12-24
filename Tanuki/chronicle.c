@@ -77,11 +77,16 @@ void chronicle_civic(Game *g,int kind,int town,const char *text){
     /* Research completion is recorded by the actual inventor and census
        milestones by the snapshot reconciliation. */
     if(kind==CIVIC_DISCOVERY||kind==CIVIC_CENSUS||
-       (g->terrain->reference_grid&&kind==CIVIC_RESEARCH))return;
+       (g->terrain->reference_grid&&(kind==CIVIC_RESEARCH||(kind==CIVIC_REPAIR&&strstr(text,"road section")))))return;
     int type=kind==CIVIC_CONFLICT?CH_WAR:kind==CIVIC_SHIPMENT?CH_TRADE:kind==CIVIC_REPAIR?CH_CONSTRUCTION:
         kind==CIVIC_RESEARCH?CH_RESEARCH:kind==CIVIC_PLAYER?CH_PLAYER:CH_REPORT;
     bool landmark=kind==CIVIC_PLAYER&&(strstr(text,"armistice")||strstr(text,"witness")||strstr(text,"called a wanderer"));
     write_event(g,type,town,kind==CIVIC_PLAYER?UINT32_MAX:0,0,text,landmark);
+}
+void chronicle_road_milestone(Game *g,int town,int stage){
+    char text[144];const char *name=stage==1?"Straw":stage==2?"Stone":"Cultural paving";
+    snprintf(text,sizeof text,"%s completed its first %s road.",town_name(town),name);
+    write_event(g,CH_CONSTRUCTION,town,0,stage,text,true);
 }
 void chronicle_research(Game *g,int town,int tech,const Creature *worker,const char *text){
     const ResidentLife *l=life_record(g,worker);

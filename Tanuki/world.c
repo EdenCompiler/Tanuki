@@ -523,11 +523,12 @@ void game_economy(Game *g) {
     }
     }
     economy_refugees(g);
-    civic_roads_tick(g);
+    if(!source)civic_roads_tick(g);
     city_growth_tick(g);
     community_tick(g);
     life_needs_tick(g);
     city_households(g);
+    if(source)civic_roads_tick(g);
     chronicle_tick(g);
     land_use_sync(g);
     if(!source)economy_dispatch(g);

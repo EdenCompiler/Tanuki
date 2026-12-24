@@ -75,6 +75,15 @@ typedef enum { NONE, FIRE, WATER, COLD, CHARGE, STEAM, ICE, CONDUCTIVE } Element
 enum { CIVIC_ROAD_LIMIT=96 };
 typedef struct {float ax,az,bx,bz,half;uint16_t key;uint8_t stage,kind;} CivicRoad;
 typedef struct {CivicRoad built[CIVIC_ROAD_LIMIT],project;uint16_t count,builder;uint8_t straw,work,required;bool active;} CivicRoadPlan;
+/* Pointer-free 24m height index for built road strips. Rebuilt only when
+   the road plan changes; overflow falls back to exact linear sampling. */
+enum { ROAD_GRID_DIM=150, ROAD_GRID_LINKS=4096 };
+typedef struct {uint16_t road,next;} CivicRoadCellLink;
+typedef struct {
+    uint16_t heads[ROAD_GRID_DIM*ROAD_GRID_DIM],count;
+    CivicRoadCellLink links[ROAD_GRID_LINKS];
+    bool valid;
+} CivicRoadHeightIndex;
 enum { LAND_SCAR_MAX=512,LAND_FOOTPRINT_MAX=MAX_BUILDINGS+TOWN_COUNT*(CIVIC_ROAD_LIMIT+2) };
 enum { LAND_RECT,LAND_ROAD,LAND_CIRCLE };
 typedef struct {float x,z,radius;} LandScar;
@@ -87,6 +96,7 @@ typedef struct {
     SpatialFixed building_grid;
     CivicRoad road_surface[TOWN_COUNT][CIVIC_ROAD_LIMIT];
     uint16_t road_count[TOWN_COUNT];
+    CivicRoadHeightIndex road_height_index;
     LandFootprint land[LAND_FOOTPRINT_MAX];
     LandScar scars[LAND_SCAR_MAX];
     uint16_t land_count,scar_count;

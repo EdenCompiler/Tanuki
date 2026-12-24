@@ -218,6 +218,7 @@ bool terrain_generate(Terrain *t, uint32_t seed) {
     t->land_count=t->scar_count=0;t->land_revision=0;t->road_revision=0;
     t->building_grid.cell_size = 0;
     memset(t->road_count,0,sizeof t->road_count);
+    t->road_height_index.valid=false;
     t->reference_cells=0;t->reference_grid=reference_terrain_generate(t,seed);
     if(t->reference_grid)return true;
     if(!seed){
