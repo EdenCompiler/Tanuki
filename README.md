@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.134 R39 Glyphcraft mastery)
+# Tanuki and the Quoted Moon — Leaf native C port (0.135 R39 ink foe combat)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -594,3 +594,9 @@ Original skill purchase rules are verified against the Lisp tree. Canonical
 MENDING, VIGOR, IMPULSE, PULSE, ward and mirror honor source spell rules;
 the journal records the rank lesson progression. See
 [R39 mastery parity](docs/R39-MASTERY-PARITY.md).
+
+## 0.135 — Ink foe combat
+
+Source heart-scaled damage, guard, marks, poise, weaknesses and Redactor
+phase protection. Canonical VIGOR and STRIKE enforce original damage limits.
+See [R39 combat parity](docs/R39-COMBAT-PARITY.md).

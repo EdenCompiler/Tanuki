@@ -67,8 +67,12 @@ bool combat_receive(Game *g,Creature *attacker,Vec3 source,float power){
     if(!combat_vulnerable(g)||magic_protect_at(g,attacker,source,attacker?1.7f:.95f))return false;
     Hero *h=&g->hero;CombatRuntime *c=&g->combat;
     float hurt=fmaxf(1,power-gear_stats(h).guard);
+    bool source_mode=g->terrain&&g->terrain->reference_grid&&g->mode==STORY;
+    bool source_hit=source_mode&&attacker&&source_foe_hit_hearts(g,attacker->species)>0;
+    if(source_hit)
+        hurt=100.f*fmaxf(1,roundf(power*.1f)-gear_stats(h).guard)/source_hero_hearts(g);
     /* Purchased hearts increase actual survival, not just the displayed cap. */
-    if(g->terrain&&g->terrain->reference_grid&&g->source_shop_bought[0])
+    if(!source_hit&&g->terrain&&g->terrain->reference_grid&&g->source_shop_bought[0])
         hurt*=((8.f+clampf(h->rank-1,0,4))/source_hero_hearts(g));
     h->hp=fmaxf(0,h->hp-hurt);
     c->slashing=false;c->rolling=false;c->buffered=false;h->attack_cd=0;
@@ -167,7 +171,7 @@ static void strike(Game *g){
     float reach=h->species==SERPENT?(spin?4:2.85f):(spin?3.7f:3);
     /* Scaled to this port's 100HP progression; same source reach, cone,
        timing, finisher bonus, propulsion and shield behavior. */
-    float power=4+h->rank*1.2f+gear_stats(h).claw+source_might_bonus(g)+(spin?2:0);
+    float power=g->terrain->reference_grid&&g->mode==STORY?4*(2+gear_stats(h).claw+(spin?1:0))+source_might_bonus(g):4+h->rank*1.2f+gear_stats(h).claw+source_might_bonus(g)+(spin?2:0);
     bool hit=false;unsigned n=(unsigned)g->creature_count;
     c->strikes++;deeds_note(g,DEED_EVENT_CLAW,0);
     for(unsigned i=0;i<n;i++){
@@ -178,7 +182,7 @@ static void strike(Game *g){
         if(d>reach+foe->body.radius||(!spin&&d>.15f&&vdot(offset,forward)<d*.2674988f))continue;
         float before=foe->hp;c->in_claw_contact=true;float dealt=game_damage_status(g,foe,power,DAMAGE_GUARD);c->in_claw_contact=false;
         if(dealt<=0){hit=true;continue;}
-        if(foe->alive&&!foe->boss_anchored&&foe->gape<=0)
+        if(foe->alive&&!foe->boss_anchored&&foe->gape<=0&&!source_foe_poise(g,foe))
             foe->body.velocity=vadd(foe->body.velocity,vmul(d<.15f?forward:vunit(offset),spin?7:3));
         impact(g,vadd(foe->body.pos,V3(0,.72f,0)),c->slash_yaw,before-foe->hp,spin?1.15f:.85f,spin?2:1);
         sound_emit(g,LEAF_CUE_IMPACT,foe->body.pos,.68f,true);

@@ -6,6 +6,9 @@
 #include "bestiary.h"
 #include "encounters.h"
 #include "objects.h"
+#include "gear.h"
+#include "magic.h"
+#include "landmarks.h"
 #include <stdio.h>
 
 static ElementalMemory *record(Game *g,Creature *c){
@@ -81,14 +84,30 @@ float elemental_extract_wind(Game *g,Creature *c,Element *e){
     if(c->element==*e&&*e!=NONE){c->element=NONE;c->element_time=0;}
     return remaining;
 }
-static void hit(Game *g,Creature *c,float damage,float stun){
+static bool source_element(const Game *g){return g->terrain&&g->terrain->reference_grid&&g->mode==STORY;}
+static float source_spell_power(const Game *g,float hearts,bool might){
+    int storm=g->hero.school==MANDALA&&g->hero.specialization[MANDALA]==1?
+        (int)clampf(g->hero.skill_tier[MANDALA][0],0,fmaxf(0,g->hero.rank-2)):0;
+    return 4*fminf(magic_rank_data(g->hero.rank)->damage_cap,hearts+storm+(might?gear_stats(&g->hero).spell+source_might_bonus(g)*.25f:0));
+}
+static void hit_flags(Game *g,Creature *c,float damage,float stun,unsigned flags){
     if(!c->alive)return;
     /* Source elemental damage pierces ordinary guard; boss-specific actions
        remain intact and the normal damage/loot pathway still runs. */
-    bool shield=c->shield;c->shield=false;
-    if(damage>0)game_damage(g,c,damage);
-    if(c->alive){c->shield=shield;c->attack=0;c->recover=fmaxf(c->recover,stun);}
+    if(source_element(g)){
+        if(damage>0)game_damage_status(g,c,damage,DAMAGE_PIERCE|flags);
+        if(c->alive&&stun>0&&!(c->species==REDACTOR&&c->attack!=0)){
+            float limit=(float[]){.45f,.70f,1,1.35f,1.7f}[(int)clampf(g->hero.rank,1,5)-1];
+            stun=fminf(stun,source_foe_poise(g,c)?.45f:limit);
+            c->shield=false;c->attack=0;c->recover=fmaxf(c->recover,stun);c->rooting=1;c->status_time=fmaxf(c->status_time,stun);
+        }
+    }else{
+        bool shield=c->shield;c->shield=false;
+        if(damage>0)game_damage(g,c,damage);
+        if(c->alive){c->shield=shield;c->attack=0;c->recover=fmaxf(c->recover,stun);}
+    }
 }
+static void hit(Game *g,Creature *c,float damage,float stun){hit_flags(g,c,damage,stun,0);}
 void elemental_refresh_wet(Game *g,Creature *c){
     ElementalMemory *m=record(g,c);if(!m||!c->alive||elemental_frozen(g,c))return;
     m->wet_until=g->time+7;c->wetness=1;
@@ -119,7 +138,7 @@ void elemental_surge(Game *g,Creature *start,bool master,bool glyph,float power)
         float base=master?4:2;
         float amount=wet?base+(i==0?1:0):(glyph?base:0);
         if(!glyph&&wet)amount*=clampf(power*.5f,.5f,2);
-        hit(g,c,amount,wet?.65f:.15f);
+        hit_flags(g,c,source_element(g)&&glyph?source_spell_power(g,amount,i==0):amount,wet?.65f:.15f,DAMAGE_STORM);
         game_burst(g,b,RGB(.72f,.54f,1),master?14:8);
     }
     sound_emit(g,LEAF_CUE_LIGHTNING,start->body.pos,master?.85f:.68f,true);
@@ -144,7 +163,7 @@ void elemental_chain(Game *g,Creature *start){
         Creature *c=path[i];
         Vec3 a=i?vadd(path[i-1]->body.pos,V3(0,.72f,0)):vadd(g->hero.body.pos,V3(0,1,0));
         Vec3 b=vadd(c->body.pos,V3(0,.72f,0));arc(g,a,b,false);
-        hit(g,c,damage[i],.15f);game_burst(g,b,RGB(.72f,.54f,1),10);
+        hit_flags(g,c,source_element(g)?source_spell_power(g,damage[i]*.25f,i==0):damage[i],.15f,DAMAGE_STORM);game_burst(g,b,RGB(.72f,.54f,1),10);
     }sound_emit(g,LEAF_CUE_LIGHTNING,start->body.pos,.8f,true);
 }
 void elemental_flare(Game *g,Creature *start){
@@ -152,13 +171,15 @@ void elemental_flare(Game *g,Creature *start){
     Vec3 centre=start->body.pos;
     for(int i=0;i<g->creature_count;i++){
         Creature *c=&g->creatures[i];if(!c->alive||!c->hostile||c->gape>0||xzdist(c->body.pos,centre)>3.2f)continue;
-        hit(g,c,c==start?8:4,.18f);if(c->alive)elemental_contact(g,c,FIRE,3);
+        hit(g,c,source_element(g)?source_spell_power(g,c==start?2:1,c==start):c==start?8:4,.18f);if(c->alive)elemental_contact(g,c,FIRE,3);
     }game_burst(g,centre,RGB(1,.48f,.16f),28);sound_emit(g,LEAF_CUE_FIRE,centre,.8f,true);
 }
 void elemental_shatter(Game *g,Creature *c){
     ElementalMemory *m=record(g,c);if(!m||!c->alive)return;
-    bool ice=elemental_frozen(g,c);clear_frozen(m,c);
-    hit(g,c,ice?9:4,.25f);
+    bool ice=elemental_frozen(g,c),brittle=ice||c->rooting>0;
+    if(source_element(g))hit_flags(g,c,source_spell_power(g,brittle?6:1,true),0,DAMAGE_SHATTER);
+    clear_frozen(m,c);
+    if(!source_element(g))hit(g,c,ice?9:4,.25f);
     game_burst(g,vadd(c->body.pos,V3(0,.5f,0)),RGB(.72f,.89f,1),ice?18:6);
     sound_emit(g,LEAF_CUE_SHATTER,c->body.pos,.68f,true);
     if(ice)discover(g,REACTION_FRACTURE,"Ice fracture");
@@ -170,11 +191,11 @@ static void contact_excluding(Game *g,Creature *c,Element e,float power,Creature
     if((e==WATER&&burn)||(e==FIRE&&wet)){
         clear_wet(m,c);clear_burn(m,c);clear_frozen(m,c);
         c->element=STEAM;c->element_time=1.8f;
-        hit(g,c,2,.55f);int splash=0;
+        hit(g,c,source_element(g)?source_spell_power(g,2,false):2,.55f);int splash=0;
         for(int i=0;i<g->creature_count&&splash<4;i++){
             Creature *q=&g->creatures[i];if(q==c||!q->alive||!q->hostile||q->gape>0||xzdist(q->body.pos,c->body.pos)>3.5f)continue;
             bool skip=false;for(int k=0;k<excluded;k++)skip|=exclude[k]==q;
-            if(skip)continue;hit(g,q,1,.25f);splash++;
+            if(skip)continue;hit(g,q,source_element(g)?source_spell_power(g,1,false):1,.25f);splash++;
         }
         sound_emit(g,LEAF_CUE_FIRE,c->body.pos,.68f,true);
         discover(g,REACTION_STEAM,"Steam burst");return;

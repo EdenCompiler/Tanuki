@@ -737,7 +737,8 @@ static void source_hit(Game *g,Creature *c,RivalStrike *r,const BeastSpec *spec,
     if(r->attempted||xzdist(at,g->hero.body.pos)>radius)return;
     r->attempted=true;
     bool discrete=source_trial_imp(g,c);
-    float power=discrete?10*fmaxf(1,ceilf(trial_enemy_damage(g)-.001f)):spec->damage*trial_enemy_damage(g);
+    float authored=source_foe_hit_hearts(g,c->species);
+    float power=authored>0?10*authored:discrete?10*fmaxf(1,ceilf(trial_enemy_damage(g)-.001f)):spec->damage*trial_enemy_damage(g);
     r->hit=combat_receive(g,c,at,power);
     if(r->hit&&discrete){
         /* The source's centered hit is a flinch, not an invented shove. */
@@ -944,7 +945,7 @@ bool beast_step(Game *g, Creature *c, float dt, Vec3 *desired, float *speed) {
     }
     foe_ai_observe(g,c,dist<=18&&tactical_lane(g,c->body.pos,h->body.pos,.10f));
     float fraction = c->hp / c->max_hp;
-    uint8_t stage = s->boss ? (fraction < .25f ? 2 : fraction < .60f ? 1 : 0) : 0;
+    uint8_t stage = s->boss ? (fraction <= .25f ? 2 : fraction <= .60f ? 1 : 0) : 0;
     if (stage != c->combat_stage && c->attack <= 0) {
         c->combat_stage = stage;
         char msg[96];

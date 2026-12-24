@@ -1380,6 +1380,7 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
         b = &c->body;
         switch (p) {
         case PROP_HEALTH:
+            if(source_magic(g)&&source_foe_hit_hearts(g,c->species)>0){PropertyRef r=prop_slot(&c->hp,b,c,NULL);r.value=roundf(c->hp/source_foe_scale(g,c));return r;}
             return prop_slot(&c->hp, b, c, NULL);
         case PROP_HARMONY:
             return c->species == WISP || c->species == GLASS_WISP || c->species==MOTH_SPIRIT
@@ -1546,6 +1547,10 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     Property p = i->property;
     switch (p) {
     case PROP_HEALTH:
+        if(source_magic(g)&&c&&source_foe_hit_hearts(g,c->species)>0){
+            if(rank<3||new>old||new<0||change>glyph_rank(g)->damage_cap||new!=floorf(new))return runtime_error(e,"VIGOR may only remove rank-bounded whole hearts from foes.");
+            cost=5;break;
+        }
         if(source_magic(g)&&!c){
             if(rank<2||new<old||new>source_hero_hearts(g)||change>glyph_rank(g)->heal_cap||new!=floorf(new))return runtime_error(e,"VIGOR may only restore rank-bounded whole hearts.");
             cost=rank<4?3:4;break;
@@ -1617,7 +1622,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
             return runtime_error(e, "Element clauses accept 0 or 1");
         if(p==PROP_MONSOON&&(new!=1||group_subject(i->target)||!c||c->gape>0))
             return runtime_error(e,"Monsoon requires one closed, living foe and value 1");
-        cost = p == PROP_MONSOON ? 6 : p == PROP_TEMPEST ? 8 : p==PROP_CONDUCTION?5:p==PROP_WETNESS?2:p==PROP_SIGNATURE?3:(p==PROP_HEAT||p==PROP_FROST)?3:4;
+        cost = p == PROP_MONSOON ? 6 : p == PROP_TEMPEST ? 8 : p==PROP_CONDUCTION?5:p==PROP_WETNESS?2:(p==PROP_SIGNATURE||(source_magic(g)&&p==PROP_ROOTING))?3:(p==PROP_HEAT||p==PROP_FROST)?3:4;
         break;
     case PROP_CHAIN:
     case PROP_FLARE:
@@ -1655,6 +1660,11 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     practice->supported |= (p == PROP_HEALTH && !c) || p == PROP_MENDING ||
                            p == PROP_PROTECTION || p == PROP_REFLECTION;
     if(source_magic(g)&&p==PROP_HEALTH&&!c){h->hp=fminf(100,h->hp+100.f*change/source_hero_hearts(g));return true;}
+    if(p==PROP_HEALTH&&c&&source_magic(g)&&source_foe_hit_hearts(g,c->species)>0){
+        float power=4*(3+gear_stats(h).spell+(practice->branch==1?practice->mastery:0))+source_might_bonus(g);
+        game_damage_status_limit(g,c,fminf(power,4*glyph_rank(g)->damage_cap),DAMAGE_PIERCE,4*change);
+        return true;
+    }
     if (p == PROP_HEALTH && c) {
         /* Direct vigor revision is paid sure-hit magic, not a blocked strike. */
         bool shield=c->shield;c->shield=false;
@@ -1744,6 +1754,15 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         case PROP_CHAIN: elemental_chain(g,c);return true;
         case PROP_FLARE: elemental_flare(g,c);return true;
         case PROP_PIERCING: {
+            if(source_magic(g)){
+                float power=4*(3+gear_stats(h).spell+(practice->branch==1?practice->mastery:0))+source_might_bonus(g);
+                game_damage_status(g,c,fminf(power,4*glyph_rank(g)->damage_cap),DAMAGE_PIERCE);
+                if(c->alive&&!source_foe_poise(g,c)){
+                    Vec3 dir=vsub(c->body.pos,h->body.pos);dir.y=0;
+                    if(vlen(dir)>.01f)c->body.velocity=vadd(c->body.velocity,vmul(vunit(dir),2.f));
+                }
+                game_burst(g,c->body.pos,RGB(.95f,.73f,.55f),14);return true;
+            }
             bool shield=c->shield;c->shield=false;
             game_damage(g,c,g->mode==STORY?4.f*glyph_rank(g)->damage_cap+source_might_bonus(g):3.f*rank);
             if(c->alive)c->shield=shield;
@@ -1757,6 +1776,14 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
             elemental_shatter(g,c);
             return true;
         case PROP_ROOTING:
+            if(source_magic(g)){
+                float stun=(float[]){.45f,.70f,1,1.35f,1.7f}[rank-1];
+                if(source_foe_poise(g,c))stun=.45f;
+                if(!(c->species==REDACTOR&&c->attack!=0)){
+                    c->attack=0;c->shield=false;c->recover=fmaxf(c->recover,stun);c->status_time=stun;c->rooting=1;
+                }
+                return true;
+            }
             if(trial_active(g)){c->attack=0;c->recover=fmaxf(c->recover,3);}
             /* fall through */
         case PROP_SIGNATURE:

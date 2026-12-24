@@ -713,25 +713,60 @@ void game_burst(Game *g, Vec3 p, Color c, int n) {
             k++;
         }
 }
-float game_damage_status(Game *g,Creature *c,float amount,unsigned flags){
+typedef struct{float hp,damage;uint8_t poise,gapes;} SourceCombatFoe;
+#include "r39_combat.h"
+static const SourceCombatFoe *source_foe(const Game *g,Species s){
+    if(!g->terrain||!g->terrain->reference_grid||g->mode!=STORY||(unsigned)s>FROG||source_combat_foes[s].hp<=0)return NULL;
+    return source_combat_foes+s;
+}
+float source_foe_scale(const Game *g,const Creature *c){
+    const SourceCombatFoe *f=source_foe(g,c->species);
+    return f&&c->max_hp>0?c->max_hp/f->hp:4.f;
+}
+float source_foe_hit_hearts(const Game *g,Species s){const SourceCombatFoe *f=source_foe(g,s);return f?f->damage:0;}
+bool source_foe_poise(const Game *g,const Creature *c){const SourceCombatFoe *f=source_foe(g,c->species);return f&&f->poise;}
+float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,float max_dealt){
     if(!c||!c->alive||c->species==KAKKO_BODY||c->gape>0||amount<=0)return 0;
+    const SourceCombatFoe *source=source_foe(g,c->species);
+    float scale=source?source_foe_scale(g,c)*.25f:1.f;
     bool dot=(flags&(DAMAGE_DOT|DAMAGE_FIELD))!=0,marked=!dot&&!(flags&DAMAGE_WEAVE)&&elemental_marked(g,c);
-    if(c->shield&&!(flags&DAMAGE_PIERCE)){
-        if(flags&DAMAGE_GUARD){
+    if(c->shield&&!(flags&(DAMAGE_PIERCE|DAMAGE_BREAK))){
+        if(source||(flags&DAMAGE_GUARD)){
             combat_block_event(g,c);return 0;
         }
         if(c->recover<=0)amount*=.45f;
     }
     /* Source +2 hearts, in native 4:1 creature-health units. Continuous
        damage never gets this bonus for every simulation substep. */
+    float base=amount;
     if(marked)amount+=8;
-    if (c->armored)
+    if(source){
+        switch(c->species){
+        case LANTERN_MOTH:if(flags&DAMAGE_STORM)amount+=8;break;
+        case BRIAR_MAW:if(flags&DAMAGE_DOT)amount+=base;break;
+        case GLASS_WISP:if(flags&(DAMAGE_BREAK|DAMAGE_SHATTER))amount+=8;break;
+        case PAPER_MANTIS:if(c->recover>0&&c->rooting<=0)amount+=4;break;
+        case RED_SENTINEL:if(c->rooting>0)amount+=8;break;
+        case REDACTOR:if(c->recover>0||c->rooting>0)amount+=4;break;
+        default:break;
+        }
+    }
+    amount=fminf(amount,max_dealt)*scale;
+    if (c->armored&&!source)
         amount = fmaxf(.05f, amount * .72f);
     if(g->terrain->reference_grid&&c->habitat&&!c->sapient)
         return ecology_reference_hit(g,c,amount*.25f,g->hero.body.pos)*4.f;
     float before_hp=c->hp;
     c->hp = fmaxf(0, c->hp - amount);
+    if(source&&c->species==REDACTOR&&c->combat_stage<2){
+        float floor=floorf(source->hp*(c->combat_stage==0?.60f:.25f))*source_foe_scale(g,c);
+        c->hp=fminf(before_hp,fmaxf(c->hp,floor));
+    }
     float dealt=before_hp-c->hp;
+    if(source&&(flags&DAMAGE_BREAK))c->shield=false;
+    if(source&&dealt>0&&!dot&&!source->poise&&c->attack>=0&&xzdist(c->body.pos,g->hero.body.pos)<16){
+        c->attack=0;c->recover=fmaxf(c->recover,.3f);c->shield=false;
+    }
     if(!(flags&DAMAGE_FIELD)){if(flags&DAMAGE_DOT)combat_status_event(g,c,dealt,COMBAT_LABEL_BURN);else combat_damage_event(g,c,dealt);}
     if (c->citizen){
         resident_mind_threat(g,c,g->hero.body.pos);
@@ -746,7 +781,7 @@ float game_damage_status(Game *g,Creature *c,float amount,unsigned flags){
         c->alive = false;
         g->defeated++;
         community_raid_defeat(g, c);
-        if (c->hostile)
+        if (c->hostile&&(!g->terrain->reference_grid||g->mode!=STORY||source))
             deeds_note(g, DEED_EVENT_FOE, c->species);
         if (c->citizen && c->town >= 0) {
             Town *v = &g->towns[c->town];
@@ -777,6 +812,7 @@ float game_damage_status(Game *g,Creature *c,float amount,unsigned flags){
     }
     return dealt;
 }
+float game_damage_status(Game *g,Creature *c,float amount,unsigned flags){return game_damage_status_limit(g,c,amount,flags,INFINITY);}
 void game_damage(Game *g,Creature *c,float amount){(void)game_damage_status(g,c,amount,0);}
 void game_shoot(Game *g, Element e, float power, float speed) {
     for (int i = 0; i < MAX_PROJECTILES; i++)
@@ -786,7 +822,7 @@ void game_shoot(Game *g, Element e, float power, float speed) {
             g->shots[i] = (Projectile){vadd(g->hero.body.pos, vadd(V3(0, .85f, 0), vmul(d, .7f))),
                                        vmul(d, speed),
                                        g->mode==STORY?fminf(1.8f,magic_rank_data(g->hero.rank)->reach/fmaxf(speed,1)):1.8f,
-                                       g->mode==STORY?fminf(power+gear_stats(&g->hero).spell,4*magic_rank_data(g->hero.rank)->shot_cap):power+gear_stats(&g->hero).spell,
+                                       g->mode==STORY?fminf(power+gear_stats(&g->hero).spell*(g->terrain->reference_grid?4:1),4*magic_rank_data(g->hero.rank)->shot_cap):power+gear_stats(&g->hero).spell,
                                        e,
                                        true,
                                        false};

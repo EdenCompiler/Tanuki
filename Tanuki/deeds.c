@@ -307,12 +307,16 @@ bool drum_tick(Game *g) {
         if (!c->alive || !c->hostile || fabsf(delta.y) > 2.4f ||
             hypotf(delta.x, delta.z) > radius + c->body.radius)
             continue;
+        bool source=g->terrain->reference_grid&&g->mode==STORY;
+        if(source)game_damage_status(g,c,4,DAMAGE_BREAK);
+        if(!c->alive||c->gape>0){hit=true;continue;}
         c->shield = false;
         c->attack = 0;
+        if(source){c->rooting=1;c->status_time=fmaxf(c->status_time,stun);}
         c->recover = fmaxf(c->recover, stun);
         c->timer = fmaxf(c->timer, stun);
-        c->body.velocity = vadd(c->body.velocity, vmul(vunit(V3(delta.x, 0, delta.z)), 6));
-        game_damage(g, c, 1);hit=true;
+        if(!source_foe_poise(g,c))c->body.velocity = vadd(c->body.velocity, vmul(vunit(V3(delta.x, 0, delta.z)), 6));
+        if(!source)game_damage(g,c,1);hit=true;
     }
     for (int i = 0; i < MAX_PROJECTILES; i++) {
         Projectile *s = &g->shots[i];
