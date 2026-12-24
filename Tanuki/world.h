@@ -302,6 +302,8 @@ typedef struct {
 typedef enum{REWARD_MON,REWARD_INK,REWARD_HEART} RewardKind;
 typedef struct{Vec3 pos;float born;uint8_t kind,amount;bool active;} SourceReward;
 typedef struct{uint32_t seed;float born,dead_at,gape_until;bool born_valid,dying;} SourceFoeLife;
+enum { BOSS_UNSET,BOSS_EMERGE,BOSS_CHASE,BOSS_IDLE,BOSS_WINDUP,BOSS_STRIKE,BOSS_RECOVER,BOSS_STUNNED,BOSS_GAPING,BOSS_DYING };
+typedef struct {uint32_t seed,id,attack_count;float at,duration,called_at;uint8_t phase,last_contact;bool resolved;} SourceBossRuntime;
 typedef struct {
     Vec3 pos;
     int from, to, food, tools, weapons, armor;
@@ -538,6 +540,8 @@ typedef struct {
     _Alignas(8) uint8_t source_ground_shot[MAX_PROJECTILES];
     _Alignas(8) uint8_t source_plot_damage[TOWN_COUNT][32];
     uint8_t source_well_damage[TOWN_COUNT],source_soldier_damage[TOWN_COUNT][10];
+    _Alignas(8) SourceBossRuntime source_boss[MAX_CREATURES];
+    uint32_t source_boss_serial;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

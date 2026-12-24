@@ -99,7 +99,7 @@ static void hit_flags(Game *g,Creature *c,float damage,float stun,unsigned flags
         if(c->alive&&stun>0&&!(c->species==REDACTOR&&c->attack!=0)){
             float limit=(float[]){.45f,.70f,1,1.35f,1.7f}[(int)clampf(g->hero.rank,1,5)-1];
             stun=fminf(stun,source_foe_poise(g,c)?.45f:limit);
-            c->shield=false;c->attack=0;c->recover=fmaxf(c->recover,stun);c->rooting=1;c->status_time=fmaxf(c->status_time,stun);
+            if(beast_source_encounter(g,c))beast_source_stun(g,c,stun);else {c->shield=false;c->attack=0;c->recover=fmaxf(c->recover,stun);c->rooting=1;c->status_time=fmaxf(c->status_time,stun);}
         }
     }else{
         bool shield=c->shield;c->shield=false;
@@ -234,7 +234,7 @@ void elemental_field_contact(Game *g,Creature *c,Element e,float damage){
     }else if(e==COLD||e==ICE){
         float stun=wet?.8f:.35f;
         if(wet){clear_wet(m,c);m->frozen_until=g->time+stun;c->frost_state=c->rooting=1;c->element=ICE;c->element_time=stun;}
-        c->attack=0;c->recover=fmaxf(c->recover,stun);
+        if(beast_source_encounter(g,c))beast_source_stun(g,c,stun);else {c->attack=0;c->recover=fmaxf(c->recover,stun);}
     }else if(e==CHARGE||e==CONDUCTIVE){
         float cap=wet?fminf(8,damage+4):damage;game_damage_status_limit(g,c,cap,DAMAGE_WEAVE|DAMAGE_GUARD|(source_element(g)?DAMAGE_STORM:0),source_element(g)?cap:INFINITY);
         clear_wet(m,c);c->element=CHARGE;c->element_time=.7f;

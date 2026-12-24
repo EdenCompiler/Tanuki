@@ -25,7 +25,7 @@ void foe_ai_observe(Game *g,Creature *c,bool visible){
     if(!visible||!c->alive||xzdist(c->body.pos,g->hero.body.pos)>18)return;
     FoeMind *m=mind(g,c);if(!m||g->time<m->observe_at)return;
     int action=player_action(g);FoeHabit *h=&m->habits[action];
-    h->count=fminf(12,1+.82f*h->count*fmaxf(0,1-(g->time-h->last)/45));
+    h->count=beast_source_encounter(g,c)?1+.82f*h->count:fminf(12,1+.82f*h->count*fmaxf(0,1-(g->time-h->last)/45));
     h->last=g->time;m->observe_at=g->time+.75f;
 }
 float foe_ai_habit(const Game *g,const Creature *c,int action){
@@ -107,7 +107,7 @@ static void finish(Game *g,FoeVolley *v){
     if(v->remaining)return;
     if(v->owner&&v->owner<=g->creature_count){
         Creature *c=&g->creatures[v->owner-1];
-        if(c->alive&&c->seed==v->seed)foe_ai_feedback(g,c,(AttackKind)v->attack,v->hit?FOE_HIT:v->miss?FOE_MISS:FOE_IGNORED);
+        if(c->alive&&c->seed==v->seed&&!beast_source_encounter(g,c))foe_ai_feedback(g,c,(AttackKind)v->attack,v->hit?FOE_HIT:v->miss?FOE_MISS:FOE_IGNORED);
     }
     v->active=false;
 }
@@ -116,6 +116,7 @@ void foe_ai_shot_done(Game *g,int slot,int result){
     FoeShotOrigin origin=g->foe_shot_origins[slot];g->foe_shot_origins[slot]=(FoeShotOrigin){0};
     if(!origin.volley||origin.volley>32)return;FoeVolley *v=&g->foe_volleys[origin.volley-1];
     if(!v->active||v->token!=origin.token||!v->remaining)return;
+    if(v->owner&&v->owner<=g->creature_count){Creature*c=g->creatures+v->owner-1;if(c->alive&&c->seed==v->seed&&beast_source_encounter(g,c))foe_ai_feedback(g,c,(AttackKind)v->attack,result);}
     v->hit|=result==FOE_HIT;v->miss|=result==FOE_MISS;v->remaining--;finish(g,v);
 }
 void foe_ai_volley_end(Game *g,Creature *c,uint32_t token){

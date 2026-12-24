@@ -138,6 +138,15 @@ static float source_field_entry(const Game *g,const Field *f,Vec3 p,Vec3 q){
 }
 ShotHit source_shot_trace(const Game *g,const Projectile *s,Vec3 to){
     Vec3 p=s->pos;ShotHit hit={SHOT_NONE,-1,2,to},carrier=hit,foe=hit,structure=hit;
+    if(s->enemy&&s->element==NONE){
+        /* Original blob-effects: endpoint wall test, then nearest point of
+           the travelled segment to the player. Bolts are not ground doses. */
+        Vec3 resolved=source_world_sweep(g,to,V3(0,0,0),.2f).pos;
+        if(resolved.x!=to.x||resolved.z!=to.z)return (ShotHit){SHOT_SCENERY,-1,1,to};
+        Vec3 d=vsub(to,p),v=vsub(g->hero.body.pos,p);d.y=v.y=0;
+        float den=vdot(d,d),u=den>1e-8f?clampf(vdot(d,v)/den,0,1):0;
+        Vec3 at=vlerp(p,to,u);return xzdist(at,g->hero.body.pos)<=.95f?(ShotHit){SHOT_HERO,0,u,at}:(ShotHit){SHOT_NONE,-1,1,to};
+    }
     float wall=source_world_entry(g,p,to,s->enemy?.2f:.15f);
     if(terrain_height(g->terrain,to.x,to.z)<-1.2f&&(wall<0||wall>1))wall=1;
     if(s->enemy){

@@ -121,7 +121,7 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
                     .age = 200,
                     .breed = 120 + random01(g) * 120,
                     .last_chat_day = -1};
-    g->source_foe_life[i]=(SourceFoeLife){0};g->source_foe_difficulty[i]=g->source_adventure_difficulty;
+    g->source_foe_life[i]=(SourceFoeLife){0};g->source_boss[i]=(SourceBossRuntime){0};g->source_foe_difficulty[i]=g->source_adventure_difficulty;
     memset(&g->source_kinetic_foe[i],0,sizeof g->source_kinetic_foe[i]);g->source_kinetic_foe[i].seed=c->seed;
     if(hostile&&source_foe_hit_hearts(g,s)>0){
         if(source_collision_radius[s]>0)c->body.radius=source_collision_radius[s];
@@ -130,7 +130,7 @@ Creature *game_spawn(Game *g, Species s, Vec3 p, bool hostile, bool sapient, int
             /* The maximum is kept in native model-health units. */
             if(normal>0)c->hp=c->max_hp=c->max_hp*(scaled/normal);}
         g->source_foe_life[i]=(SourceFoeLife){.seed=c->seed,.born=g->time,.born_valid=true};
-        if(s==SHELL||s==ARCHIVE_WARDEN||s==OPEN_PARENTHESIS)c->shield=true;
+        if(s==SHELL||s==ARCHIVE_WARDEN)c->shield=true;
     }
     return c;
 }
@@ -858,7 +858,7 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
     if (c->hp <= 0 && beast_begin_gape(g, c))
         return dealt;
     if (c->hp <= 0) {
-        beast_release_brood(g, c);
+        if(!source_physics_active(g))beast_release_brood(g, c);
         life_depart(g,c,true);
         c->alive = false;
         if(source)source_foe_die(g,c);
@@ -1091,7 +1091,7 @@ static void step_shots(Game *g,float dt){
                 const FoeVolley*v=g->foe_volleys+o.volley-1;
                 if(v->active&&v->token==o.token&&v->owner&&v->owner<=g->creature_count){
                     const Creature*c=g->creatures+v->owner-1;
-                    source_bolt=c->seed==v->seed&&c->species>=LANTERN_MOTH&&c->species<=REDACTOR;
+                    source_bolt=c->seed==v->seed&&source_foe_hit_hearts(g,c->species)>0;
                 }
             }
             outcome=foe_ai_outcome(g,source_bolt?combat_receive_source_projectile(g,contact,s->power*.1f):combat_receive(g,NULL,contact,s->power));break;
@@ -1177,6 +1177,11 @@ void game_interact(Game *g) {
     game_notice(g, "Gathered a wild herb.");
 }
 static void step_creatures(Game *g, float dt) {
+    if(source_physics_active(g))for(int i=0;i<g->creature_count;i++){
+        Creature*c=g->creatures+i;if(!c->alive||!c->minion)continue;
+        bool parent=false;for(int j=0;j<g->creature_count;j++)if(g->creatures[j].alive&&g->creatures[j].gape<=0&&g->creatures[j].seed==c->owner_seed){parent=true;break;}
+        if(!parent){c->alive=false;source_foe_die(g,c);}
+    }
     Hero *h = &g->hero;
     tactics_plan(g);
     for (int i = 0; i < g->creature_count; i++) {
@@ -1208,7 +1213,7 @@ static void step_creatures(Game *g, float dt) {
         if(source_emerge>=0&&c->attack==0&&c->gape<=0&&c->rooting<=0&&
            (source_emerge<=source_foe_emerge_duration(c)||source_emerge-dt<=source_foe_emerge_duration(c))){
             c->body.velocity=V3(0,0,0);
-            if(source_emerge>source_foe_emerge_duration(c)&&c->species==OPEN_PARENTHESIS)c->recover=2.6f+.4f*(c->role%4);
+            if(source_emerge>source_foe_emerge_duration(c)&&beast_source_encounter(g,c))beast_source_emerged(g,c);
             continue;
         }
         if(emergence>=0&&(emergence<=.90001f||emergence-dt<=.90001f)){ /* Source transitions to chase on its own tick. */
@@ -1688,7 +1693,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 58 };
+enum { C_SAVE_VERSION = 59 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1713,6 +1718,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 58 && h.size == offsetof(Game,source_boss)) ||
                (h.version == 57 && h.size == offsetof(Game,source_plot_damage)) ||
                (h.version == 56 && h.size == offsetof(Game,source_ground_shot)) ||
                (h.version == 55 && h.size == offsetof(Game,source_hero_momentum)) ||
@@ -1797,6 +1803,9 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     }
     for(unsigned i=0;i<MAX_CREATURES;i++){const SourceFoeLife *p=tmp.source_foe_life+i;if(tmp.source_foe_difficulty[i]>2)return false;
         if((p->born_valid||p->dying)&&(!isfinite(p->born)||!isfinite(p->dead_at)||!isfinite(p->gape_until)||p->born<0||p->born>tmp.time||p->dead_at>tmp.time||p->gape_until<0))return false;
+    }
+    for(int i=0;i<MAX_CREATURES;i++){
+        const SourceBossRuntime *b=tmp.source_boss+i;if(b->phase>BOSS_DYING||b->last_contact>2||!isfinite(b->at)||!isfinite(b->duration)||!isfinite(b->called_at)||b->duration<0||b->duration>20)return false;
     }
     if(tmp.source_adventure_difficulty>2)return false;
     if(!isfinite(vlen(tmp.source_hero_momentum))||!isfinite(vlen(tmp.source_hero_drift)))return false;

@@ -432,7 +432,9 @@ static void source_ring_step(Game *g){
     g->ring_cleared|=1u<<k;g->source_ring_lull_mask&=~(1u<<k);
     g->hero.coins+=r->coins;g->deeds.praise+=r->praise;
     int cap;hud_health(g,NULL,&cap);g->hero.hp=fminf(100,g->hero.hp+100.f*r->heal/cap);
-    if(k==6){for(int i=0;i<g->creature_count;i++)if(g->creatures[i].species==KAKKO_BODY&&g->creatures[i].shrine==32+k)g->creatures[i].alive=false;deeds_note(g,DEED_EVENT_WIN,1);}
+    if(k==6){for(int i=0;i<g->creature_count;i++)if(g->creatures[i].species==KAKKO_BODY&&g->creatures[i].shrine==32+k&&g->creatures[i].alive)
+        g->source_boss[i]=(SourceBossRuntime){.seed=g->creatures[i].seed,.id=++g->source_boss_serial,.phase=BOSS_DYING,.at=g->time,.duration=2.5f};
+        deeds_note(g,DEED_EVENT_WIN,1);}
     char text[96];snprintf(text,sizeof text,"%s cleared! +%d mon, +%d praise.",r->title,r->coins,r->praise);game_history(g,text);game_notice(g,text);
     deeds_refresh(g);
 }

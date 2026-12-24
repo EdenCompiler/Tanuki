@@ -311,6 +311,7 @@ bool drum_tick(Game *g) {
         bool source=g->terrain->reference_grid&&g->mode==STORY;
         if(source)game_damage_status(g,c,4,DAMAGE_BREAK);
         if(!c->alive||c->gape>0){hit=true;continue;}
+        if(beast_source_encounter(g,c)){beast_source_stun(g,c,stun);hit=true;continue;}
         c->shield = false;
         c->attack = 0;
         if(source){c->rooting=1;c->status_time=fmaxf(c->status_time,stun);}

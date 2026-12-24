@@ -2,7 +2,7 @@
 #define TANUKI_FOE_AI_H
 #include "bestiary.h"
 enum { FOE_IDLE, FOE_MOVE, FOE_ROLL, FOE_CLAW, FOE_WARD, FOE_CAST, FOE_HURT };
-enum { FOE_IGNORED, FOE_MISS, FOE_HIT };
+enum { FOE_IGNORED, FOE_MISS, FOE_HIT, FOE_NEUTRAL };
 const FoeMind *foe_ai_memory(const Game *g,const Creature *c);
 void foe_ai_observe(Game *g,Creature *c,bool visible);
 float foe_ai_attack_value(const Game *g,const Creature *c,AttackKind attack);

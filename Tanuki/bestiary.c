@@ -16,6 +16,8 @@
 #include "encounters.h"
 #include "room_plan.h"
 #include "dungeons.h"
+#include "landmarks.h"
+#include "projectile_trace.h"
 #include <stdio.h>
 #include <string.h>
 static const BeastSpec specs[] = {
@@ -83,13 +85,13 @@ static const BeastSpec specs[] = {
      true},
     {"The Redactor",
      135,
-     2.9f,
-     1.45f,
+     2.15f,
+     1.55f,
      15,
-     {{ATTACK_SLASH, ATTACK_EDICT},
-      {ATTACK_CURSE, ATTACK_ANNULUS, ATTACK_EDICT},
-      {ATTACK_EDICT, ATTACK_CHARGE, ATTACK_ANNULUS, ATTACK_SUMMON}},
-     {2, 3, 4},
+     {{ATTACK_SLASH, ATTACK_EDICT, ATTACK_SLAM},
+      {ATTACK_ANNULUS, ATTACK_EDICT, ATTACK_FAN},
+      {ATTACK_CHARGE, ATTACK_ANNULUS, ATTACK_EDICT, ATTACK_SLASH}},
+     {3, 3, 4},
      true}};
 static const BeastSpec guardian = {"The Guardian",
                                    95,
@@ -217,6 +219,7 @@ bool beast_begin_gape(Game *g, Creature *head) {
         head->gape = 9;
         if(source_foe_hit_hearts(g,head->species)>0)g->source_foe_life[head-g->creatures].gape_until=g->time+9.f;
         head->attack = head->recover = 0;
+        if(beast_source_encounter(g,head))g->combat.hitstop=fmaxf(g->combat.hitstop,.09f);
         head->shield = false;
         game_burst(g, head->body.pos, RGB(1, .84f, .38f), 24);
         game_notice(g, "A head gapes! Close it with SEAL before it wakes.");
@@ -949,7 +952,208 @@ static bool source_beast_step(Game *g,Creature *c,float dt,Vec3 *desired,float *
     *speed=spec->speed*(1+.12f*stage);*desired=steer(g,c,goal,*speed);c->yaw=atan2f(delta.x,delta.z);
     return true;
 }
+
+/* Source encounter replay: clocked phases rather than frame-decremented
+   recovery, registry attack order, and per-entity persistent decisions. */
+bool beast_source_encounter(const Game *g,const Creature *c){
+    return source_physics_active(g)&&c&&(c->species==ARCHIVE_WARDEN||c->species==RED_SENTINEL||c->species==ASTRONOMER||c->species==REDACTOR||
+        c->species==OPEN_PARENTHESIS||c->species==GREAT_ASTERISK||c->species==AMPERSAND);
+}
+static SourceBossRuntime *boss_state(Game *g,Creature *c){
+    int i=(int)(c-g->creatures);SourceBossRuntime *b=g->source_boss+i;
+    if(b->seed!=c->seed||!b->id){*b=(SourceBossRuntime){.seed=c->seed,.id=++g->source_boss_serial,.at=g->time,.called_at=-10};}
+    if(!b->phase){
+        if(c->attack>0){b->phase=BOSS_WINDUP;b->at=g->trial_phase_at[i];}
+        else if(c->attack<0){b->phase=BOSS_STRIKE;b->at=g->trial_phase_at[i];}
+        else if(c->gape>0){b->phase=BOSS_GAPING;b->at=g->time;}
+        else if(c->recover>0){b->phase=BOSS_RECOVER;b->duration=c->recover;}
+        else b->phase=c->species==OPEN_PARENTHESIS?BOSS_IDLE:BOSS_CHASE;
+    }
+    return b;
+}
+static void boss_phase(Game *g,Creature *c,SourceBossRuntime *b,int phase,float duration){
+    b->phase=(uint8_t)phase;b->at=g->time;b->duration=duration;
+    c->attack=phase==BOSS_WINDUP?duration:phase==BOSS_STRIKE?-fmaxf(.00001f,duration):0;
+    c->recover=(phase==BOSS_RECOVER||phase==BOSS_STUNNED||phase==BOSS_IDLE)?duration:0;
+    c->shield=c->species==ARCHIVE_WARDEN&&c->combat_stage<2&&(phase==BOSS_CHASE||phase==BOSS_IDLE||phase==BOSS_WINDUP);
+    c->body.velocity=V3(0,0,0);
+}
+void beast_source_emerged(Game *g,Creature *c){
+    SourceBossRuntime *b=boss_state(g,c);
+    boss_phase(g,c,b,c->species==OPEN_PARENTHESIS?BOSS_IDLE:BOSS_CHASE,c->species==OPEN_PARENTHESIS?2.6f+.4f*(c->role%4):0);
+    if(c->species==GREAT_ASTERISK||c->species==AMPERSAND)b->called_at=g->time;
+}
+int beast_source_phase(const Game *g,const Creature *c){
+    if(!c->alive)return BOSS_DYING;
+    if(c->gape>0)return BOSS_GAPING;
+    int i=(int)(c-g->creatures);const SourceBossRuntime *b=g->source_boss+i;
+    if(b->seed==c->seed&&b->phase)return b->phase;
+    return source_foe_emerge_age(g,c)<=source_foe_emerge_duration(c)?BOSS_EMERGE:BOSS_CHASE;
+}
+void beast_source_stun(Game *g,Creature *c,float duration){
+    if(!beast_source_encounter(g,c)||!c->alive||c->gape>0)return;
+    int phase=beast_source_phase(g,c);
+    if(c->species==REDACTOR&&(phase==BOSS_WINDUP||phase==BOSS_STRIKE||phase==BOSS_EMERGE))return;
+    SourceBossRuntime *b=boss_state(g,c);
+    boss_phase(g,c,b,BOSS_STUNNED,duration);g->rival_strikes[c-g->creatures].active=false;
+    c->rooting=1;c->status_time=fmaxf(c->status_time,duration);
+}
+static bool boss_lane(const Game *g,Vec3 p,Vec3 q,float r){
+    float u=source_world_entry(g,p,q,r);return u<0||u<=.04f||u>=.97f;
+}
+static Vec3 boss_resolve(const Game *g,const Creature *c,Vec3 q,bool clamp){
+    q=source_world_sweep(g,q,V3(0,0,0),c->body.radius).pos;
+    if(clamp&&c->shrine>=32&&c->shrine<32+INK_RING_COUNT){const InkRingDef *r=ink_rings+c->shrine-32;
+        Vec3 local=leaf_clamp_world_circle(vsub(q,V3(r->x,0,r->z)),fmaxf(.5f,r->radius-c->body.radius));q.x=r->x+local.x;q.z=r->z+local.z;}
+    q.y=terrain_height(g->terrain,q.x,q.z);return q;
+}
+static bool boss_outside(const Creature *c,Vec3 q){
+    if(c->shrine>=32&&c->shrine<32+INK_RING_COUNT){const InkRingDef*r=ink_rings+c->shrine-32;
+        return xzdist(q,V3(r->x,0,r->z))>fmaxf(.5f,r->radius-c->body.radius);}
+    return false;
+}
+static void boss_walk(Game *g,Creature *c,Vec3 direction,float speed,float dt){
+    Vec3 p=c->body.pos,q=boss_resolve(g,c,vadd(p,vmul(vmul(direction,speed),dt)),true);
+    if(q.y>=-1.2f||q.y>terrain_height(g->terrain,p.x,p.z)){
+        c->body.pos=q;c->body.velocity=dt>0?vmul(vsub(q,p),1/dt):V3(0,0,0);c->body.grounded=true;c->phase+=xzdist(p,q)*4;
+    }
+}
+static float boss_score(Game *g,Creature *c,SourceBossRuntime*b,const SourceBeastAttack*a,unsigned pos,float dist){
+    AttackKind k=a->attack;const Hero*h=&g->hero;
+    if(dist>a->range||((k==ATTACK_FAN||k==ATTACK_CHARGE)&&!boss_lane(g,c->body.pos,h->body.pos,.20f))||(k==ATTACK_SUMMON&&brood_size(g,c)>=3))return -1000;
+    int near=0;for(int j=0;j<g->creature_count;j++){Creature*q=g->creatures+j;if(q!=c&&q->alive&&q->hostile&&!q->soldier&&q->gape<=0&&xzdist(q->body.pos,c->body.pos)<3)near++;}
+    bool moving=hypotf(h->body.velocity.x,h->body.velocity.z)>2.7f,rolling=g->combat.rolling||h->dodge>0;
+    float score=0;
+    switch(k){case ATTACK_SLASH:score=dist<3.8f?4.4f:2.8f;break;case ATTACK_SLAM:score=dist<2.9f?4.8f:2.6f;break;
+    case ATTACK_CHARGE:score=dist>5?4.9f:1.1f;break;case ATTACK_FAN:score=dist>4.5f?4.5f:2.2f;break;
+    case ATTACK_CURSE:score=moving?4.5f:3.3f;break;case ATTACK_EDICT:score=moving?5.3f:3.6f;break;
+    case ATTACK_ANNULUS:score=dist>2.8f&&dist<6.45f?6.2f:1.f;break;case ATTACK_SUMMON:score=near<2?5.2f:1.4f;break;default:score=1;}
+    if(rolling)score+=k==ATTACK_EDICT||k==ATTACK_CURSE||k==ATTACK_ANNULUS?.9f:-.35f;
+    if(h->ward_until>g->time)score+=k==ATTACK_SUMMON?.8f:-.7f;
+    if(b->attack_count&&k==c->attack_kind){score-=2.3f;if(b->last_contact==1)score-=.7f;}
+    return score+foe_ai_bias(g,c,k)+.12f*sinf(b->id+2.4f*b->attack_count+pos);
+}
+static void boss_blob(Game*g,Creature*c,Vec3 direction,float speed,float hearts,float age,uint32_t token){
+    for(int i=0;i<MAX_PROJECTILES;i++)if(!g->shots[i].active){
+        foe_ai_shot_done(g,i,FOE_IGNORED);g->source_ground_shot[i]=0;
+        g->shots[i]=(Projectile){.pos=vadd(c->body.pos,vadd(V3(0,1,0),vmul(direction,.9f))),.vel=vmul(direction,speed),.life=3.5f-age,.power=hearts*10,.element=NONE,.active=true,.enemy=true};
+        foe_ai_tag_shot(g,i,c,token);return;
+    }
+}
+static void boss_summon(Game*g,Creature*c,SourceBossRuntime*b,bool beast){
+    unsigned cap=beast?3:c->species==GREAT_ASTERISK?4:3,count=brood_size(g,c);
+    for(unsigned j=0;j<2&&count+j<cap;j++){
+        float a=beast?c->yaw+(j+1)*2.4f:3.1416f*j+1.7f*leaf_unit(leaf_hash2((int)b->id,5+j));
+        Vec3 q=beast?vadd(c->body.pos,V3(2.4f*sinf(a),0,2.4f*cosf(a))):vadd(c->body.pos,V3(2.2f*cosf(a),0,2.2f*sinf(a)));
+        Creature*m=game_spawn(g,beast||c->species==GREAT_ASTERISK?COMMA:IMP,q,true,false,-1);
+        if(m){m->minion=true;m->owner_seed=c->seed;m->shrine=c->shrine;m->town=c->town;}
+    }
+}
+static int boss_feedback_outcome(const Game*g,bool hit,bool contact){
+    if(hit)return FOE_HIT;
+    if(contact&&(g->combat.rolling||g->hero.dodge>0||g->hero.ward_until>g->time))return FOE_NEUTRAL;
+    return FOE_MISS;
+}
+static void boss_impact(Game*g,Creature*c,SourceBossRuntime*b,RivalStrike*r,const SourceBeastAttack*a){
+    float hearts=source_foe_hit_hearts(g,c->species)+(a->stage==2);AttackKind k=a->attack;Vec3 p=c->body.pos;
+    if(k==ATTACK_FAN){
+        uint32_t token=foe_ai_volley_begin(g,c,k);int n=a->stage?5:3;
+        for(int j=0;j<n;j++)boss_blob(g,c,rotate_y(c->aim,a->stage?(j-2)*.25f:(j-1)*.34f),10.5f,hearts,g->time-b->at,token);
+        foe_ai_volley_end(g,c,token);b->last_contact=0;b->resolved=true;
+    }else if(k==ATTACK_SUMMON){boss_summon(g,c,b,true);b->last_contact=0;b->resolved=true;}
+    else{
+        bool contact=beast_source_impact_hits(a,p,c->tele_origin,c->aim,g->hero.body.pos);
+        bool event=contact||k==ATTACK_SLAM||k==ATTACK_CURSE;
+        b->last_contact=(k==ATTACK_SLAM||k==ATTACK_CURSE?xzdist(c->tele_origin,g->hero.body.pos)<=a->radius:contact)?2:1;
+        r->hit=contact&&combat_receive(g,c,k==ATTACK_SLAM||k==ATTACK_CURSE?c->tele_origin:g->hero.body.pos,10*hearts);
+        if(event){foe_ai_feedback(g,c,k,boss_feedback_outcome(g,r->hit,contact));b->resolved=true;}
+        if(k==ATTACK_EDICT)for(int j=-1;j<=1;j++)combat_ground_impact(g,vadd(c->tele_origin,vmul(V3(c->aim.z,0,-c->aim.x),j*3.25f)),a->radius);
+        else combat_ground_impact(g,c->tele_origin,a->radius);
+        game_burst(g,c->tele_origin,RGB(.88f,.58f,.28f),20);
+    }
+    r->attempted=true;c->last_attack_hit=b->last_contact==2;
+}
+static bool source_boss_replay(Game*g,Creature*c,float dt,Vec3*desired,float*speed){
+    *desired=V3(0,0,0);*speed=0;int i=(int)(c-g->creatures);SourceBossRuntime*b=boss_state(g,c);RivalStrike*r=g->rival_strikes+i;
+    bool head=c->species==OPEN_PARENTHESIS,summoner=c->species==GREAT_ASTERISK||c->species==AMPERSAND;
+    const BeastSpec*spec=beast_spec(c->species);Vec3 delta=vsub(g->hero.body.pos,c->body.pos);delta.y=0;float dist=vlen(delta);Vec3 dir=vmul(delta,1/fmaxf(.01f,dist));
+    float yaw=atan2f(delta.x,delta.z),idle=2.6f+.4f*(c->role%4);
+    if(c->gape>0){b->phase=BOSS_GAPING;c->yaw=yaw;SourceFoeLife*l=g->source_foe_life+i;
+        if(g->time>l->gape_until){c->gape=0;c->hp=3*source_foe_scale(g,c);l->gape_until=0;boss_phase(g,c,b,BOSS_IDLE,idle);}
+        else c->gape=fmaxf(.00001f,l->gape_until-g->time);return true;}
+    if(c->rooting>0&&b->phase!=BOSS_STUNNED){
+        if(c->species==REDACTOR&&(b->phase==BOSS_WINDUP||b->phase==BOSS_STRIKE))c->rooting=0;
+        else{boss_phase(g,c,b,BOSS_STUNNED,fmaxf(c->recover,c->status_time));r->active=false;}
+    }
+    /* Other native status paths may directly cancel an attack. */
+    if((b->phase==BOSS_WINDUP||b->phase==BOSS_STRIKE)&&c->attack==0){boss_phase(g,c,b,BOSS_STUNNED,c->recover);r->active=false;}
+    float age=g->time-b->at;
+    const SourceBeastAttack*a=beast_source_profile(c->species,c->combat_stage,(AttackKind)c->attack_kind);
+    float wind=head?1:summoner?(c->species==GREAT_ASTERISK?1.2f:1.3f):a?a->windup:0;
+    float strike=head?.3f:summoner?0:a?a->strike:0;
+    float recovery=head?1:summoner?(c->species==GREAT_ASTERISK?1.8f:2.2f):a?a->recover+(c->species!=REDACTOR?.65f:0):0;
+    if(!summoner)foe_ai_observe(g,c,boss_lane(g,c->body.pos,g->hero.body.pos,.1f));
+    if(b->phase==BOSS_WINDUP){
+        if(head&&age<.7f){c->aim=dir;c->yaw=yaw;}
+        if(head||summoner?age>wind:age>=wind){boss_phase(g,c,b,BOSS_STRIKE,strike);*r=(RivalStrike){.seed=c->seed,.from=c->body.pos,.active=true};g->trial_phase_at[i]=g->time;b->resolved=false;}
+        else c->attack=fmaxf(.00001f,wind-age);return true;
+    }
+    if(b->phase==BOSS_STRIKE){
+        if(summoner){boss_summon(g,c,b,false);b->called_at=g->time;boss_phase(g,c,b,BOSS_RECOVER,recovery);r->active=false;return true;}
+        if(age>strike){
+            if(!head&&a&&!b->resolved&&a->attack!=ATTACK_FAN&&a->attack!=ATTACK_SUMMON)foe_ai_feedback(g,c,a->attack,FOE_MISS);
+            if(head)c->last_attack_hit=r->hit;boss_phase(g,c,b,BOSS_RECOVER,recovery);r->active=false;return true;
+        }
+        if(head){
+            if(!r->attempted&&age>=.4f*strike){r->attempted=true;
+                if(c->attack_kind==ATTACK_BITE){r->hit=dist<=5.7f&&combat_receive(g,c,c->body.pos,20);combat_ground_impact(g,c->body.pos,5.2f);}
+                else {uint32_t token=foe_ai_volley_begin(g,c,ATTACK_FAN);boss_blob(g,c,c->aim,9.5f,2,0,token);foe_ai_volley_end(g,c,token);}
+            }
+        }else if(a&&a->attack==ATTACK_CHARGE){
+            Vec3 p=c->body.pos,wanted=vadd(p,vmul(c->aim,(14+2*(a->stage+1))*dt)),q=boss_resolve(g,c,wanted,false);
+            if(boss_outside(c,q)||fabsf(q.x-wanted.x)>.02f||fabsf(q.z-wanted.z)>.02f||q.y< -1.2f){
+                if(!b->resolved)foe_ai_feedback(g,c,a->attack,FOE_MISS);
+                b->last_contact=r->attempted?2:1;boss_phase(g,c,b,BOSS_STUNNED,1.85f);r->active=false;c->rooting=1;c->status_time=1.85f;
+                game_burst(g,c->body.pos,RGB(.90f,.75f,.42f),18);return true;}
+            c->body.pos=q;c->body.grounded=true;c->phase+=xzdist(p,q)*4;Vec3 at=nearest_on_path(p,q,g->hero.body.pos);
+            if(!r->attempted&&xzdist(at,g->hero.body.pos)<=a->radius+.5f){r->attempted=true;r->hit=combat_receive(g,c,at,10*(source_foe_hit_hearts(g,c->species)+(a->stage==2)));
+                b->last_contact=2;b->resolved=true;foe_ai_feedback(g,c,a->attack,boss_feedback_outcome(g,r->hit,true));}
+            if(!r->attempted)b->last_contact=1;
+        }else if(a&&!r->attempted&&age>=.46f*strike)boss_impact(g,c,b,r,a);
+        c->attack=-fmaxf(.00001f,strike-age);r->elapsed=age;return true;
+    }
+    if(b->phase==BOSS_STUNNED){if(age>b->duration){c->rooting=0;boss_phase(g,c,b,head?BOSS_IDLE:BOSS_CHASE,head?idle:0);}else c->recover=fmaxf(.00001f,b->duration-age);return true;}
+    int stage=c->combat_stage;
+    if(!head&&!summoner){float frac=c->hp/fmaxf(1,c->max_hp);int next=frac<=.25f?2:frac<=.6f?1:0;
+        if(next>stage&&(b->phase==BOSS_CHASE||b->phase==BOSS_IDLE||(b->phase==BOSS_RECOVER&&(age>b->duration||c->recover<=0)))){
+            c->combat_stage=next;c->attack_index=0;b->attack_count=0;
+            boss_phase(g,c,b,BOSS_RECOVER,c->species==REDACTOR?1.8f:.7f);game_burst(g,c->body.pos,RGB(.94f,.71f,.36f),18);return true;}
+    }
+    if(b->phase==BOSS_RECOVER){if(age>b->duration||c->recover<=0)boss_phase(g,c,b,head?BOSS_IDLE:BOSS_CHASE,head?idle:0);
+        else c->recover=fmaxf(.00001f,b->duration-age);return true;}
+    if(head){c->yaw=yaw;if(age>idle){c->aim=dir;c->tele_origin=c->body.pos;c->attack_kind=dist<8.5f?ATTACK_BITE:ATTACK_FAN;c->attack_duration=1;boss_phase(g,c,b,BOSS_WINDUP,1);}else c->recover=fmaxf(0,idle-age);return true;}
+    if(summoner){float keep=c->species==GREAT_ASTERISK?11:10,aggro=c->species==GREAT_ASTERISK?30:22;
+        if(dist>aggro)return true;c->yaw=yaw;
+        if(g->time-b->called_at>5.5f&&brood_size(g,c)<(c->species==GREAT_ASTERISK?4u:3u)){c->attack_kind=ATTACK_SUMMON;c->attack_duration=wind;boss_phase(g,c,b,BOSS_WINDUP,wind);}
+        else if(dist<keep-2)boss_walk(g,c,vmul(dir,-1),2.4f*1.1f,dt);
+        else if(dist>keep+3)boss_walk(g,c,dir,2.4f,dt);return true;}
+    if(dist>26)return true;
+    const SourceBeastAttack *best=NULL;float value=-900;unsigned ordinal=0;
+    for(unsigned j=0;j<sizeof source_beast_attacks/sizeof*source_beast_attacks;j++){const SourceBeastAttack*q=source_beast_attacks+j;
+        if(q->species!=c->species||q->stage!=stage)continue;
+        unsigned pos=ordinal++; /* Position of the first occurrence is the source's tie breaker. */
+        for(unsigned k=0;k<j;k++)if(source_beast_attacks[k].species==c->species&&source_beast_attacks[k].stage==stage&&source_beast_attacks[k].attack==q->attack){pos-=j-k;break;}
+        float score=boss_score(g,c,b,q,pos,dist);if(score>value){value=score;best=q;}
+    }
+    if(best){c->attack_kind=best->attack;b->attack_count++;c->attack_index=(uint8_t)b->attack_count;
+        Vec3 target=best->attack==ATTACK_FAN?tactical_prediction(&g->hero,.25f):g->hero.body.pos;
+        Vec3 d=vsub(target,c->body.pos);d.y=0;c->aim=vmul(d,1/fmaxf(.01f,vlen(d)));c->yaw=atan2f(d.x,d.z);
+        c->tele_origin=best->attack==ATTACK_CURSE||best->attack==ATTACK_EDICT?tactical_prediction(&g->hero,best->attack==ATTACK_EDICT?.38f:.25f):c->body.pos;
+        c->attack_duration=best->windup;boss_phase(g,c,b,BOSS_WINDUP,best->windup);g->trial_phase_at[i]=g->time;b->resolved=false;return true;}
+    c->yaw=yaw;boss_walk(g,c,dir,spec->speed*(1+.12f*stage),dt);return true;
+}
 bool beast_kinematic(const Game *g,const Creature *c){
+    if(beast_source_encounter(g,c))return true;
     if(source_bestiary(g,c)&&c->attack<0&&c->attack_kind==ATTACK_CHARGE){
         const RivalStrike *r=g->rival_strikes+(c-g->creatures);return r->active&&r->seed==c->seed;
     }
@@ -1049,6 +1253,8 @@ static bool summoner_step(Game *g, Creature *c, float dt, Vec3 *desired, float *
 bool beast_step(Game *g, Creature *c, float dt, Vec3 *desired, float *speed) {
     const BeastSpec *s = beast_spec(c->species);
     if (c->species == KAKKO_BODY) {
+        if(source_physics_active(g)){const SourceBossRuntime*b=g->source_boss+(c-g->creatures);
+            if(b->seed==c->seed&&b->phase==BOSS_DYING&&g->time-b->at>2.5f)c->alive=false;}
         *desired = V3(0, 0, 0);
         *speed = 0;
         c->body.velocity = V3(0, 0, 0);
@@ -1056,6 +1262,7 @@ bool beast_step(Game *g, Creature *c, float dt, Vec3 *desired, float *speed) {
     }
     if (!s || !c->hostile)
         return false;
+    if(beast_source_encounter(g,c))return source_boss_replay(g,c,dt,desired,speed);
     if (c->species == OPEN_PARENTHESIS)
         return head_step(g, c, dt, desired, speed);
     if (c->species == GREAT_ASTERISK || c->species == AMPERSAND)
