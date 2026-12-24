@@ -279,6 +279,7 @@ bool drum_tick(Game *g) {
     }
     game_burst(g, vadd(p, V3(0, .25f, 0)), RGB(.94f, .71f, .4f), 25);
     deeds_note(g, DEED_EVENT_DRUM, 0);
+    landmarks_bunbuku_drum(g);
     hit|=kinetic_player_blow(g,V3(0,0,1),true,4.6f,8);
     combat_drum_impact(g,hit);
     return true;

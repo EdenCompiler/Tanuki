@@ -2009,12 +2009,12 @@ static bool stone_destination(Game *g, const WorldObject *stone, Vec3 direction,
     return true;
 }
 static const WorldObject *stone_plinth(const Game *g, const WorldObject *stone, Vec3 pos) {
-    if (!stone->shrine)
+    if (!stone->shrine&&!g->terrain->reference_grid)
         return NULL;
     for (int i = 0; i < g->object_count; ++i) {
         const WorldObject *o = &g->objects[i];
-        if (o->active && o->kind == OBJECT_STONE && o->shrine == stone->shrine &&
-            o->role == 1 && !o->movable && xzdist(o->body.pos, pos) <= .65f)
+        if (o->active && o->kind == OBJECT_STONE && (g->terrain->reference_grid||o->shrine == stone->shrine) &&
+            o->role == 1 && !o->movable && (g->terrain->reference_grid?xzdist(o->body.pos,pos)<.3f:xzdist(o->body.pos,pos)<=.65f))
             return o;
     }
     return NULL;

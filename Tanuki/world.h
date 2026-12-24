@@ -515,6 +515,9 @@ typedef struct {
     _Alignas(8) uint32_t civic_plot_mask[TOWN_COUNT]; /* built source streetscape blueprints */
     _Alignas(8) uint32_t source_lore_extra;
     uint8_t source_lore_order[41],source_lore_length,source_village_mask;
+    _Alignas(8) float source_ring_lull[16];
+    uint16_t source_ring_lull_mask;
+    uint8_t source_story_flags; /* met Bunbuku, closing parenthesis freed */
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

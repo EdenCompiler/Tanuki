@@ -1331,6 +1331,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             }
             int folk = named_folk_near(g);
             if (folk >= 0) {
+                if(folk==0)landmarks_bunbuku_interact(g);
                 a->folk_dialogue = folk;
                 a->folk_line = 0;
                 a->dialogue_reveal = 0;

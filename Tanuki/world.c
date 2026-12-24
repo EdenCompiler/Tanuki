@@ -1340,6 +1340,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         dungeon_resolve_move(g, &h->body, before);
     bool on_rail=!flying&&railway_resolve(g,&h->body,before);
     if (!flying && !on_rail && !magic_travel_land(g, before))water_magic_body(g,&h->body,dt);
+    landmarks_ring_clamp(g);
     body_drive_finish(&h->body,&g->hero_drive);
     g->combat.stride+=xzdist(before,h->body.pos);
     if(!g->combat.slashing&&!g->combat.rolling&&!drum_busy(g)&&g->time>=g->combat.hurt_until&&
@@ -1389,6 +1390,7 @@ void game_step(Game *g, MoveInput in, float dt) {
     magic_progression_step(g);
     if (h->hp <= 0 && !trial_active(g)) {
         deeds_note(g, DEED_EVENT_FALL, 0);
+        landmarks_ring_reset(g);
         combat_reset(g);
         h->hp = 100;
         h->ink = h->max_ink;
@@ -1435,7 +1437,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 48 };
+enum { C_SAVE_VERSION = 49 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1460,6 +1462,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 48 && h.size == offsetof(Game,source_ring_lull)) ||
                (h.version == 47 && h.size == offsetof(Game,source_lore_extra)) ||
                (h.version == 46 && h.size == offsetof(Game,civic_plot_mask)) ||
                (h.version == 45 && h.size == offsetof(Game,resident_routes)) ||
@@ -1523,6 +1526,8 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     if(h.version<39)for(int i=0;i<tmp.creature_count;i++)tmp.creatures[i].name_key=0;
     for(int i=0;i<TRADE_ROUTE_COUNT;i++)if(tmp.civic_pending[i]>trade_routes[i].quota+3)return false;
     for(int i=0;i<TOWN_COUNT;i++)if(tmp.civic_stalls[i]>1)return false;
+    for(int k=0;k<16;k++)if((tmp.source_ring_lull_mask&(1u<<k))&&(!isfinite(tmp.source_ring_lull[k])||tmp.source_ring_lull[k]<0||tmp.source_ring_lull[k]>tmp.time))return false;
+    if(tmp.source_story_flags>3)return false;
     if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
     for(int i=0;i<tmp.cold_count;i++){const ColdCitizen *p=&tmp.cold_people[i];if(!p->life.live)continue;
@@ -1613,6 +1618,10 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(h.version<49){
+        if(g->ring_started&1u)g->source_story_flags|=1u;
+        if(g->ring_started&(1u<<6))g->source_story_flags|=2u;
+    }
     if(h.version<48){
         for(int j=0;j<LORE_COUNT;j++)if(g->lore_found&(1u<<j))g->source_lore_order[g->source_lore_length++]=j;
         for(int j=0;j<TOWN_COUNT;j++)if(deeds_chart_seen(g,town_defs[j].pos.x,town_defs[j].pos.z))g->source_village_mask|=1u<<j;

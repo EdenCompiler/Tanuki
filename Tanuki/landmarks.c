@@ -5,6 +5,11 @@
 #include "bestiary.h"
 #include "story.h"
 #include "r39_discovery.h"
+typedef struct {uint16_t shrines;uint8_t flags;} SourceRingGate;
+typedef struct {uint8_t ring,wave;Species species;float x,z;} SourceRingSpawn;
+typedef struct {uint16_t requires,fuel;float reach;} SourceShrineMeta;
+#include "r39_shrines.h"
+#include "hud_state.h"
 #include "../Leaf/fxgeo.h"
 #include "../Leaf/surface.h"
 #include <stdio.h>
@@ -201,6 +206,137 @@ bool landmarks_waystone_travel(Game *g,int index){
     char message[96];snprintf(message,sizeof message,"You glide to %s.",stops[index].name);game_notice_for(g,message,3);
     return true;
 }
+static bool source_shrine_goal(const Game *g,int idx){
+    /* Lamp=1, sprout=2, stone=4, wisp=8. Each original all-have
+       predicate requires a nonempty group, not vacuous truth. */
+    static const unsigned need[]={1,4,3,11,4,11,15,3};
+    unsigned present=0;
+    for(int i=0;i<g->object_count;i++){
+        const WorldObject *o=g->objects+i;
+        if(o->shrine!=idx+1||o->role==SHRINE_PLINTH||o->kind==OBJECT_WATER)continue;
+        if(!o->active)return false;
+        if(o->kind==OBJECT_LANTERN){present|=1;if(o->radiance<1.f)return false;}
+        if(o->kind==OBJECT_SPROUT){present|=2;if(o->growth<1.f)return false;}
+        if(o->kind==OBJECT_STONE){present|=4;
+            bool home=false;for(int j=0;j<g->object_count;j++){
+                const WorldObject *p=g->objects+j;
+                if(p->active&&p->role==SHRINE_PLINTH&&xzdist(p->body.pos,o->body.pos)<.3f){home=true;break;}
+            }if(!home)return false;
+        }
+    }
+    for(int i=0;i<g->creature_count;i++){
+        const Creature *c=g->creatures+i;
+        if(c->shrine==idx+1&&c->species==WISP){
+            present|=8;if(!c->alive||c->harmony<1.f)return false;
+        }
+    }
+    return (present&need[idx])==need[idx];
+}
+void landmarks_source_shrine_step(Game *g){
+    if(g->mode!=STORY)return;
+    /* Original CHECK-SHRINES computes every eligible goal from the same
+       snapshot, so a prerequisite completed now unlocks the next tick. */
+    uint32_t previous=g->shrine_solved,done=0;
+    for(int k=0;k<SHRINE_COUNT;k++)if(!(previous&(1u<<k))&&
+        (previous&source_shrine_meta[k].requires)==source_shrine_meta[k].requires&&source_shrine_goal(g,k))done|=1u<<k;
+    for(int k=0;k<SHRINE_COUNT;k++)if(done&(1u<<k)){
+        g->shrine_solved|=1u<<k;g->deeds.praise+=2;g->colours++;
+        const ShrineDef *s=shrine_defs+k;
+        Vec3 p=V3(s->x,terrain_height(g->terrain,s->x,s->z),s->z);
+        game_burst(g,p,RGB(1,.76f,.35f),24);
+        char event[96];snprintf(event,sizeof event,"%s is restored!",s->title);
+        chronicle_player(g,-1,200+k,event);game_history(g,event);game_notice_for(g,event,7);
+    }
+    if(done){unsigned n=0;for(uint32_t m=g->shrine_solved;m;m&=m-1)n++;
+        magic_promote(g,n>=4?5:1+n);}
+}
+bool landmarks_bunbuku_interact(Game *g){
+    if(!g->terrain->reference_grid||g->mode!=STORY||xzdist(g->hero.body.pos,V3(5,0,3))>=3.4f)return false;
+    g->source_story_flags|=1;
+    return true;
+}
+bool landmarks_bunbuku_drum(Game *g){
+    if(!g->terrain->reference_grid||g->mode!=STORY||!(g->shrine_solved&4u)||
+        (g->source_story_flags&2)||xzdist(g->hero.body.pos,V3(5,0,3))>=6.5f)return false;
+    g->source_story_flags|=2;g->deeds.praise+=3;
+    game_history(g,"The closing parenthesis is free.");game_notice_for(g,"BONG! The closing parenthesis is free.",7);return true;
+}
+bool landmarks_source_ring_open(const Game *g,int k){
+    if(k<0||k>=INK_RING_COUNT||(g->ring_cleared&(1u<<k)))return false;
+    const SourceRingGate *r=source_ring_gates+k;
+    unsigned flags=g->source_story_flags|(g->deeds.won?4:0);
+    return (g->shrine_solved&r->shrines)==r->shrines&&(flags&r->flags)==r->flags;
+}
+static int source_active_ring(const Game *g){
+    uint32_t active=g->ring_started&~g->ring_cleared;
+    for(int k=0;k<INK_RING_COUNT;k++)if(active&(1u<<k))return k;
+    return -1;
+}
+void landmarks_ring_clamp(Game *g){
+    if(!g->terrain->reference_grid||g->mode!=STORY)return;
+    int k=source_active_ring(g);if(k<0)return;
+    const InkRingDef *r=ink_rings+k;Body *b=&g->hero.body;
+    float dx=b->pos.x-r->x,dz=b->pos.z-r->z,dist=sqrtf(dx*dx+dz*dz),rad=r->radius-.8f;
+    if(dist>rad){float ux=dx/dist,uz=dz/dist;
+        b->pos.x=r->x+ux*rad;b->pos.z=r->z+uz*rad;
+        float out=b->velocity.x*ux+b->velocity.z*uz;
+        if(out>0){b->velocity.x-=out*ux;b->velocity.z-=out*uz;}
+    }
+}
+void landmarks_ring_reset(Game *g){
+    if(!g->terrain->reference_grid)return;
+    uint32_t active=g->ring_started&~g->ring_cleared;
+    if(!active)return;
+    for(int i=0;i<g->creature_count;i++){Creature *c=g->creatures+i;
+        if(c->shrine>=32&&c->shrine<32+INK_RING_COUNT&&(active&(1u<<(c->shrine-32))))c->alive=false;
+    }
+    for(int k=0;k<INK_RING_COUNT;k++)if(active&(1u<<k)){g->ring_wave[k]=0;g->source_ring_lull[k]=0;}
+    g->ring_started&=~active;g->source_ring_lull_mask&=~active;
+    for(int i=0;i<MAX_PROJECTILES;i++)g->shots[i].active=false;
+}
+static bool source_spawn_wave(Game *g,int k,int wave){
+    int need=(k==6&&wave==1),free=MAX_CREATURES-g->creature_count;
+    const size_t n=sizeof source_ring_spawns/sizeof *source_ring_spawns;
+    for(size_t j=0;j<n;j++)need+=source_ring_spawns[j].ring==k&&source_ring_spawns[j].wave==wave;
+    for(int j=0;j<g->creature_count;j++)free+=!g->creatures[j].alive&&!g->life_journey[j];
+    if(free<need)return false;
+    Vec3 p=V3(ink_rings[k].x,0,ink_rings[k].z);
+    if(k==6&&wave==1){Creature *body=game_spawn(g,KAKKO_BODY,p,false,false,-1);if(body)body->shrine=32+k;}
+    for(size_t j=0;j<n;j++){
+        const SourceRingSpawn *s=source_ring_spawns+j;if(s->ring!=k||s->wave!=wave)continue;
+        Creature *c=game_spawn(g,s->species,V3(s->x,0,s->z),true,false,-1);
+        if(c){c->shrine=32+k;if(s->species==OPEN_PARENTHESIS)beast_anchor_head(c,p);}
+    }
+    g->ring_started|=1u<<k;g->ring_wave[k]=wave;g->source_ring_lull_mask&=~(1u<<k);
+    char text[96];snprintf(text,sizeof text,"%s: wave %d of %d",ink_rings[k].title,wave,ink_rings[k].wave_count);game_notice(g,text);
+    return true;
+}
+static void source_ring_step(Game *g){
+    int k=source_active_ring(g);
+    if(k<0){
+        for(k=0;k<INK_RING_COUNT;k++){
+            const InkRingDef *r=ink_rings+k;
+            if(landmarks_source_ring_open(g,k)&&xzdist(g->hero.body.pos,V3(r->x,0,r->z))<.78f*r->radius){
+                source_spawn_wave(g,k,1);return;
+            }
+        }
+        return;
+    }
+    const InkRingDef *r=ink_rings+k;
+    for(int j=0;j<g->creature_count;j++){
+        const Creature *c=g->creatures+j;
+        if(c->shrine==32+k&&c->alive&&c->hostile){g->source_ring_lull_mask&=~(1u<<k);return;}
+    }
+    if(!(g->source_ring_lull_mask&(1u<<k))){g->source_ring_lull_mask|=1u<<k;g->source_ring_lull[k]=g->time;return;}
+    if(g->time-g->source_ring_lull[k]<1.4f)return;
+    if(g->ring_wave[k]<r->wave_count){source_spawn_wave(g,k,g->ring_wave[k]+1);return;}
+    g->ring_cleared|=1u<<k;g->source_ring_lull_mask&=~(1u<<k);
+    g->hero.coins+=r->coins;g->deeds.praise+=r->praise;
+    int cap;hud_health(g,NULL,&cap);g->hero.hp=fminf(100,g->hero.hp+100.f*r->heal/cap);
+    if(k==6){for(int i=0;i<g->creature_count;i++)if(g->creatures[i].species==KAKKO_BODY&&g->creatures[i].shrine==32+k)g->creatures[i].alive=false;deeds_note(g,DEED_EVENT_WIN,1);}
+    char text[96];snprintf(text,sizeof text,"%s cleared! +%d mon, +%d praise.",r->title,r->coins,r->praise);game_history(g,text);game_notice(g,text);
+    deeds_refresh(g);
+}
 static bool shrine_done(Game const *g,int idx){
     int n=0;
     for(int i=0;i<g->object_count;i++){
@@ -218,6 +354,10 @@ static bool shrine_done(Game const *g,int idx){
 }
 void landmarks_tick(Game *g){
     if(g->mode!=STORY&&g->mode!=SANDBOX)return;
+    if(g->terrain->reference_grid){
+        if(g->mode==STORY){landmarks_source_shrine_step(g);magic_progression_step(g);source_ring_step(g);}
+        return;
+    }
     for(int k=0;k<SHRINE_COUNT;k++)if(!(g->shrine_solved&(1u<<k))&&(g->shrine_solved&shrine_defs[k].prerequisite)==shrine_defs[k].prerequisite&&shrine_done(g,k)){
         g->shrine_solved|=1u<<k;g->hero.xp+=8;g->hero.coins+=8;g->colours+=1;
         char event[96];snprintf(event,sizeof event,"%s restored.",shrine_defs[k].title);chronicle_player(g,-1,200+k,event);game_history(g,event);game_notice(g,event);
