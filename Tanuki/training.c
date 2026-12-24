@@ -1,5 +1,6 @@
 #include "combat.h"
 #include "training.h"
+#include "mod_lessons.h"
 #include "mandala.h"
 #include "landmarks.h"
 #include <ctype.h>
@@ -226,12 +227,57 @@ static void enter_lesson(Training *t, Game *g, int lesson) {
 
 void training_start(Training *t, Game *g, int lesson, bool sequential) {
     uint16_t completed = t->lesson_done;
-    *t = (Training){.lesson_done = completed, .sequential = sequential};
+    ModLessonProgress mod_completed=t->custom_done;
+    *t = (Training){.lesson_done = completed, .sequential = sequential,.custom_done=mod_completed};
     if (lesson < 0 || lesson >= TRAINING_LESSON_COUNT)
         lesson = 0;
     enter_lesson(t, g, lesson);
 }
+static void custom_prop(Training*t,Game*g,ModLessonProp spec){
+    switch(spec.kind){
+    case LESSON_LANTERN:prop(g,OBJECT_LANTERN,spec.x,spec.z,false,NEAR_LANTERN_ROLE);break;
+    case LESSON_SPROUT:prop(g,OBJECT_SPROUT,spec.x,spec.z,false,0);break;
+    case LESSON_STONE:prop(g,OBJECT_STONE,spec.x,spec.z,true,0);break;
+    case LESSON_PLINTH:prop(g,OBJECT_STONE,spec.x,spec.z,false,1);break;
+    case LESSON_POOL:prop(g,OBJECT_WATER,spec.x,spec.z,false,0);break;
+    case LESSON_DUMMY:case LESSON_GUIDE:{
+        bool dummy=spec.kind==LESSON_DUMMY;
+        Creature*c=game_spawn(g,dummy?RIVAL_DARUMA:OTTER,on_ground(g,spec.x,spec.z),dummy,!dummy,-1);
+        if(c){c->role=TRAINING_DUMMY_ROLE;c->boss_anchored=true;c->boss_anchor=c->body.pos;
+            if(dummy){c->hp=c->max_hp=60;t->dummy=(int)(c-g->creatures);}
+            else t->npc=(int)(c-g->creatures);}
+        break;}
+    }
+}
+static void custom_refresh(Training*t){
+    if(!t->custom||t->index<0||(unsigned)t->index>=t->custom->step_count)return;
+    const ModLessonStep*s=t->custom->steps+t->index;
+    t->custom_step=(TrainingStep){.text=s->text,.keys=s->keys[0]?s->keys:NULL,.recipe=s->recipe[0]?s->recipe:NULL,.cheer=s->cheer};
+}
+static void custom_enter(Training*,Game*,float yaw);
+void training_start_custom(Training*t,Game*g,const ModLesson*lesson){
+    if(!t||!g||!lesson||!lesson->step_count||g->mode!=TRAINING)return;
+    uint16_t completed=t->lesson_done;ModLessonProgress done=t->custom_done;
+    *t=(Training){.lesson_done=completed,.custom_done=done};
+    enter_lesson(t,g,0);
+    g->object_count=g->creature_count=0;t->npc=t->dummy=-1;
+    t->lesson=-1;t->custom=lesson;
+    t->custom_lesson=(TrainingLesson){.title=lesson->title,.blurb=lesson->blurb,.count=lesson->step_count};
+    for(unsigned k=0;k<lesson->prop_count;k++)custom_prop(t,g,lesson->props[k]);
+    custom_refresh(t);custom_enter(t,g,g->hero.yaw);t->custom_clear_page=t->custom_step.recipe!=NULL;
+    game_notice(g,lesson->title);
+}
+const TrainingLesson *training_lesson_view(const Training*t){
+    if(!t)return NULL;
+    if(t->custom)return &t->custom_lesson;
+    return t->lesson>=0&&t->lesson<TRAINING_LESSON_COUNT?training_lessons+t->lesson:NULL;
+}
+School training_recipe_school(const Training*t){
+    if(t&&t->custom&&t->index>=0&&(unsigned)t->index<t->custom->step_count)return t->custom->steps[t->index].school;
+    return MANDALA;
+}
 const TrainingStep *training_step(const Training *t) {
+    if(t&&t->custom)return !t->finished&&(unsigned)t->index<t->custom->step_count?&t->custom_step:NULL;
     if (!t || t->finished || t->lesson < 0 || t->lesson >= TRAINING_LESSON_COUNT)
         return NULL;
     const TrainingLesson *l = &training_lessons[t->lesson];
@@ -244,6 +290,14 @@ bool training_marker(const Training *t, const Game *g, Vec3 *out) {
     const TrainingStep *s = training_step(t);
     if (!s || !out)
         return false;
+    if(t->custom){
+        const ModLessonStep*step=t->custom->steps+t->index;
+        if(step->has_marker){*out=on_ground(g,step->marker.x,step->marker.z);out->y+=.08f;return true;}
+        for(unsigned k=0;k<step->condition_count;k++)if(step->conditions[k].kind==LESSON_NEAR){
+            *out=on_ground(g,step->conditions[k].x,step->conditions[k].z);out->y+=.08f;return true;
+        }
+        return false;
+    }
     int index;
     switch (s->marker) {
     case WALK_MARKER: *out = on_ground(g, walk_spot.x, walk_spot.z); break;
@@ -393,7 +447,87 @@ static bool completed(Training *t, Game *g, const TrainingStep *s, const Trainin
     }
     return false;
 }
+/* Native equivalents of source BEGIN and DONE callbacks. They are evaluated
+   only inside the isolated training world, never against a campaign save. */
+static void custom_enter(Training*t,Game*g,float yaw){
+    const ModLessonStep*s=t->custom->steps+t->index;
+    for(unsigned k=0;k<s->action_count;k++){
+        ModLessonAction a=s->actions[k];Creature*d=dummy(t,g);
+        switch(a.kind){
+        case LESSON_REFILL:g->hero.ink=g->hero.max_ink;break;
+        case LESSON_DARKEN:for(int j=0;j<g->object_count;j++)if(g->objects[j].kind==OBJECT_LANTERN)g->objects[j].radiance=0;break;
+        case LESSON_SHIELD:if(d){d->shield=true;d->hostile=true;d->recover=0;}break;
+        case LESSON_HURT:g->hero.hp=45;if(!g->hero.rice)g->hero.rice=1;break;
+        case LESSON_DRAIN:g->hero.ink=.5f;if(!g->hero.pots)g->hero.pots=1;break;
+        case LESSON_SPAWN:custom_prop(t,g,a.prop);break;
+        }
+    }
+    Creature*d=dummy(t,g);if(d&&!d->alive){d->alive=true;d->hp=d->max_hp;}
+    t->entered=true;t->elapsed=0;t->yaw=yaw;t->dummy_hp=d?d->hp:0;
+    t->rice=g->hero.rice;t->pots=g->hero.pots;t->events=0;t->cast_matched=false;t->observed=false;t->last_position=g->hero.body.pos;
+}
+static bool custom_text_matches(School school,const char*a,const char*b){
+    if(school==MANDALA)return source_matches(a,b);
+    if(!a||!b)return false;
+    for(;;){while(isspace((unsigned char)*a))a++;while(isspace((unsigned char)*b))b++;
+        if(tolower((unsigned char)*a)!=tolower((unsigned char)*b))return false;
+        if(!*a)return true;
+        a++;b++;
+    }
+}
+static bool custom_complete(const Training*t,const Game*g,const TrainingFrame*f,float speed){
+    const ModLessonStep*s=t->custom->steps+t->index;const Hero*h=&g->hero;
+    const Creature*d=t->dummy>=0&&t->dummy<g->creature_count?g->creatures+t->dummy:NULL;
+    for(unsigned k=0;k<s->condition_count;k++){
+        ModLessonCondition c=s->conditions[k];bool ok=false;
+        switch(c.kind){
+        case LESSON_EVENT:ok=(t->events&c.events)!=0;break;
+        case LESSON_NEAR:ok=xzdist(h->body.pos,V3(c.x,0,c.z))<c.value;break;
+        case LESSON_SPEED:ok=speed>=c.value;break;
+        case LESSON_ELAPSED:ok=t->elapsed>=c.value;break;
+        case LESSON_LOOK:ok=fabsf(remainderf(f->view_yaw-t->yaw,LEAF_TAU))>=c.value;break;
+        case LESSON_JUMP:ok=!h->body.grounded&&h->body.velocity.y>.1f;break;
+        case LESSON_ROLL:ok=h->dodge>0;break;
+        case LESSON_COMBO:ok=h->combo==3&&h->attack_cd>0;break;
+        case LESSON_HIT:ok=d&&d->hp<t->dummy_hp-.05f;break;
+        case LESSON_GUARD:ok=d&&!d->shield&&d->recover>0;break;
+        case LESSON_LIT:ok=lantern_state(g,0,false);break;
+        case LESSON_ALL_LIT:ok=lantern_state(g,0,true);break;
+        case LESSON_DRAFT:ok=f->view==TRAIN_DRAW&&custom_text_matches(s->school,f->source,s->recipe);break;
+        case LESSON_CAST:ok=(t->events&TRAIN_CAST)&&t->cast_matched;break;
+        case LESSON_RICE:ok=h->rice<t->rice&&h->hp>45;break;
+        case LESSON_INK:ok=h->pots<t->pots&&h->ink>.5f;break;
+        case LESSON_FIELD_COUNT:{unsigned count=0;for(int j=0;j<MAX_FIELDS;j++)count+=g->fields[j].active;ok=count>=(unsigned)c.value;break;}
+        }
+        if(!ok)return false;
+    }
+    return true;
+}
+static bool custom_update(Training*t,Game*g,const TrainingFrame*f,float dt){
+    if(g->mode!=TRAINING||!t->custom||t->finished||(unsigned)t->index>=t->custom->step_count)return false;
+    const ModLessonStep*s=t->custom->steps+t->index;
+    if(!t->entered)custom_enter(t,g,f->view_yaw);
+    t->events|=f->events;
+    if(f->events&(TRAIN_CAST|TRAIN_CAST_FAILED))t->cast_matched=custom_text_matches(s->school,f->cast_source,s->recipe);
+    if(dt>0)t->elapsed+=dt;
+    float speed=dt>0?xzdist(g->hero.body.pos,t->last_position)/dt:0;t->last_position=g->hero.body.pos;
+    bool skip_lesson=(t->events&TRAIN_SKIP_LESSON)!=0,skip=(t->events&TRAIN_SKIP)!=0;
+    bool eligible=f->view<=TRAIN_OTHER&&(s->modes&(1u<<f->view));
+    /* R39 coach tests live conditions only after minimum dwell, in an
+       allowed view. Action/event predicates themselves compare step marks. */
+    bool done=eligible&&t->elapsed>=.6f&&custom_complete(t,g,f,speed);
+    if(!skip&&!skip_lesson&&!done)return false;
+    if(!skip&&!skip_lesson)game_notice(g,s->cheer);
+    t->entered=false;
+    if(!skip_lesson&&++t->index<(int)t->custom->step_count){
+        custom_refresh(t);custom_enter(t,g,f->view_yaw);
+        t->custom_clear_page=t->custom_step.recipe!=NULL;return true;
+    }
+    if(!skip_lesson)mod_lesson_progress_mark(&t->custom_done,t->custom->id);
+    t->finished=true;game_notice(g,"Lesson complete.");return true;
+}
 bool training_update(Training *t, Game *g, const TrainingFrame *f, float dt) {
+    if(t&&t->custom)return custom_update(t,g,f,dt);
     const TrainingStep *s = training_step(t);
     if (g->mode != TRAINING || !s)
         return false;

@@ -1,3 +1,4 @@
+#include "mod_material_render.h"
 #include "../Leaf/mesh_pack.h"
 #include "sculpts.h"
 #include "../Leaf/shapes.h"
@@ -73,6 +74,7 @@ struct SideSession {
     size_t caret;
     RewindSnapshot rewind;
 };
+static bool app_mod_material(void*ctx,const Mesh*m,const char*id){App*a=ctx;return mod_material_submit(&a->mods->materials,mod_active_mask(a->mods),&a->renderer,m,id);}
 static const char *mod_text(const App*a,const char*source){
     return a->mods?mod_ext_translate(&a->mods->extension,mod_active_mask(a->mods),a->ptbr?"pt-br":"en",source):source;
 }
@@ -153,7 +155,7 @@ bool app_init_pipeline(App *a,GlProc proc,const char *save,bool mobile,LeafShade
     return true;
 }
 void app_destroy(App *a) {
-    spell_mod_library_context(NULL,0);mod_ext_cache_clear();
+    spell_mod_library_context(NULL,0);mod_combat_activate(NULL,0);mod_ext_cache_clear();
     reset_cache(a);
     mesh_free(&a->scratch);
     mesh_free(&a->dynamic);
@@ -175,11 +177,13 @@ void app_destroy(App *a) {
     renderer_destroy(&a->renderer);
 }
 void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
-    if(a->mods)spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));
+    if(a->mods){spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));mod_combat_activate(&a->mods->combat_ext,mod_active_mask(a->mods));}
     unsigned difficulty=a->screen==CHARACTER_SELECT?a->launch_difficulty:a->settings.difficulty;
     reset_cache(a);
     a->classic_visual_reference=false;a->legacy_test_controls=false;
+    ModLessonProgress lessons=a->game.mod_lessons;
     game_init(&a->game, &a->terrain, seed, species, mode);
+    if(mode==TRAINING)a->game.mod_lessons=lessons;
     if(mode==STORY||mode==SANDBOX)conquest_enable(&a->game);
     if(mode==STORY)game_set_adventure_difficulty(&a->game,difficulty);
     railway_generate(&a->railway, &a->terrain);
@@ -197,8 +201,11 @@ void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
     memset(a->actor_motion,0,sizeof a->actor_motion);memset(a->actor_lod,0,sizeof a->actor_lod);a->actor_motion_ready=false;
     editor_history_reset(&a->spell_history);
     a->book_cast_selected = false;
-    if (mode == TRAINING)
-        training_start(&a->training, &a->game, a->training_lesson, a->training_sequence);
+    if(mode==TRAINING){
+        const ModLesson*custom=a->selected_mod_lesson[0]?mod_lesson_find(&a->mods->lessons,mod_active_mask(a->mods),a->selected_mod_lesson):NULL;
+        if(custom){a->training.custom_done=a->game.mod_lessons;training_start_custom(&a->training,&a->game,custom);}
+        else training_start(&a->training,&a->game,a->training_lesson,a->training_sequence);
+    }
     if(mode==STORY||mode==SANDBOX)camera_opening(&a->camera,&a->game.hero);
     else camera_reset_game(&a->camera,&a->game);
     a->screen = PLAY;
@@ -235,9 +242,12 @@ static bool restore_side_session(App *a) {
     SideSession *saved = a->side;
     if (!saved)
         return false;
+    ModLessonProgress finished=a->game.mod_lessons;
     a->game = saved->game;
+    mod_lesson_progress_merge(&a->game.mod_lessons,&finished);
     a->terrain = saved->terrain;
     a->game.terrain = &a->terrain;
+    if(a->game.mode==STORY&&finished.count)game_save(&a->game,a->save_path);
     a->mode = a->game.mode;
     a->species = a->game.hero.species;
     a->editor_school = saved->school;
@@ -1010,7 +1020,19 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         }
         return;
     }
+    if (a->screen == MOD_LESSON_SELECT) {
+        unsigned total=mod_lesson_count(&a->mods->lessons,mod_active_mask(a->mods)),offset=(unsigned)a->mod_lesson_page*8;
+        unsigned rows=total>offset?total-offset:0;if(rows>8)rows=8;
+        if(i->pressed[KEY_ESC]||click_at(a,i,822,610,150,42)){screen(a,LESSON_SELECT);return;}
+        if((i->pressed[KEY_LEFT]||click_at(a,i,305,610,150,42))&&a->mod_lesson_page>0){a->mod_lesson_page--;a->selection=0;return;}
+        if((i->pressed[KEY_RIGHT]||click_at(a,i,465,610,150,42))&&offset+8<total){a->mod_lesson_page++;a->selection=0;return;}
+        if(rows&&choose_row(a,i,(int)rows,305,140,670,54,&row)){
+            const ModLesson*lesson=mod_lesson_at(&a->mods->lessons,mod_active_mask(a->mods),offset+(unsigned)row);
+            if(lesson){snprintf(a->selected_mod_lesson,sizeof a->selected_mod_lesson,"%s",lesson->id);a->training_sequence=false;a->training_lesson=0;screen(a,CHARACTER_SELECT);}
+        }return;
+    }
     if (a->screen == LESSON_SELECT) {
+        if(mod_lesson_count(&a->mods->lessons,mod_active_mask(a->mods))&&(i->pressed[KEY_TAB]||click_at(a,i,789,53,235,44))){a->mod_lesson_page=0;screen(a,MOD_LESSON_SELECT);return;}
         if (i->pressed[KEY_ESC]) {
             screen(a, TRAINING_MENU);
             return;
@@ -1019,6 +1041,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             if (row == TRAINING_LESSON_COUNT + 1)
                 screen(a, TRAINING_MENU);
             else {
+                a->selected_mod_lesson[0]=0;
                 a->training_sequence = row == 0;
                 a->training_lesson = row == 0 ? 0 : row - 1;
                 screen(a, CHARACTER_SELECT);
@@ -1203,12 +1226,14 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         }return;
     }
     if (a->screen == PLAY) {
+        if((g->mode==STORY||g->mode==SANDBOX)&&(g->mod_story.active||mod_story_poll(&a->mods->stories,mod_active_mask(a->mods),g,&g->mod_story))){a->dialogue_reveal=a->dialogue_pause=0;screen(a,MOD_STORY);return;}
         if(pilgrimage_dialogue(&g->pilgrimage)){a->dialogue_reveal=a->dialogue_pause=0;screen(a,PILGRIMAGE_DIALOGUE);return;}
         if (witness_choice_pending(&g->pilgrimage)) {
             screen(a, WITNESS_CHOICE);
             return;
         }
         if (g->mode == TRAINING && a->training.finished && (accept||(a->mobile&&i->interact))) {
+            if(a->training.custom){if(!restore_side_session(a))screen(a,MOD_LESSON_SELECT);return;}
             if (a->training.lesson + 1 < TRAINING_LESSON_COUNT)
                 training_start(&a->training, g, a->training.lesson + 1, false);
             else if (!restore_side_session(a))
@@ -1435,6 +1460,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                     return;
                 }
             }
+            if(mod_story_begin_near(&a->mods->stories,mod_active_mask(a->mods),g,&g->mod_story,3.5f)){a->dialogue_reveal=a->dialogue_pause=0;screen(a,MOD_STORY);return;}
             const ModDialogue *md = mod_find_dialogue(a->mods, g, 3.5f);
             if (md) {
                 a->mod_dialogue = md;
@@ -1780,6 +1806,22 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             }
         }
         return;
+    }
+    if(a->screen==MOD_STORY){
+        ModStoryView v;if(!mod_story_view(&a->mods->stories,mod_active_mask(a->mods),g,&g->mod_story,&v)){mod_story_cancel(&g->mod_story);screen(a,PLAY);return;}
+        if(i->pressed[KEY_ESC]||click_at(a,i,490,610,185,44)){
+            ModStoryResult result=mod_story_dismiss(&a->mods->stories,mod_active_mask(a->mods),g,&g->mod_story);
+            if(result==MOD_STORY_REJECTED)return;if(g->mode==STORY)game_save(g,a->save_path);
+            if(result==MOD_STORY_SHOP&&mod_find_offer(a->mods,g,3.5f,0))mod_shop_open(a);else screen(a,PLAY);return;}
+        const char*line=mod_text(a,v.text);if(!v.conversation&&!v.nchoices)a->dialogue_reveal=(float)dialogue_length(a,line);else dialogue_progress(a,line,dt);
+        if(a->dialogue_reveal<dialogue_length(a,line)){if(accept||i->click)a->dialogue_reveal=(float)dialogue_length(a,line);return;}
+        int choice=-1;bool advanced=false;
+        if(v.nchoices){if(choose_row(a,i,(int)v.nchoices,265,430,750,43,&row)){choice=row;advanced=true;}}
+        else if(accept||(!v.conversation&&i->click)||click_at(a,i,815,610,200,44)){advanced=true;choice=-1;}
+        if(advanced){ModStoryResult result=mod_story_advance(&a->mods->stories,mod_active_mask(a->mods),g,&g->mod_story,choice);
+            if(result==MOD_STORY_NEXT){a->selection=0;a->dialogue_reveal=a->dialogue_pause=0;}
+            else if(result==MOD_STORY_CLOSED||result==MOD_STORY_SHOP){if(g->mode==STORY)game_save(g,a->save_path);if(result==MOD_STORY_SHOP&&mod_find_offer(a->mods,g,3.5f,0))mod_shop_open(a);else screen(a,PLAY);}
+        }return;
     }
     if (a->screen == MOD_DIALOGUE) {
         if ((i->pressed[KEY_TAB] || click_at(a, i, 835, 645, 160, 36)) &&
@@ -2184,6 +2226,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         if (i->pressed[KEY_F1] && !i->down[KEY_SHIFT] && g->mode == TRAINING) {
             const TrainingStep *step = training_step(&a->training);
             if (step && step->recipe) {
+                if(a->training.custom)a->editor_school=training_recipe_school(&a->training);
                 snprintf(a->source, sizeof a->source, "%s", step->recipe);
                 a->caret = strlen(a->source);
             }
@@ -2733,7 +2776,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         screen(a, a->screen == MODS ? TITLE : PLAY);
 }
 void app_update(App *a, const Input *input, float dt) {
-    if(a->mods)spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));
+    if(a->mods){spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));mod_combat_activate(&a->mods->combat_ext,mod_active_mask(a->mods));}
     Input mobile_adjusted;
     if(a->mobile){
         a->mobile_input=*input;
@@ -2815,6 +2858,9 @@ void app_update(App *a, const Input *input, float dt) {
                                .view_yaw = a->game.hero.yaw,
                                .events = a->training_events};
         training_update(&a->training, &a->game, &frame, dt);
+        if(a->training.custom){mod_lesson_progress_merge(&a->game.mod_lessons,&a->training.custom_done);
+            if(a->training.custom_clear_page){a->source[0]=0;a->caret=0;a->editor_school=training_recipe_school(&a->training);a->training.custom_clear_page=false;}}
+
     }
     snprintf(a->game.hero.drafts[a->editor_school], GAME_SPELL_SOURCE, "%s", a->source);
 }
@@ -3446,7 +3492,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         root.scale *= (.86f+c->appearance*.042f)*life_stature(g,c);
         if(g->terrain->reference_grid&&c->habitat&&!c->sapient)root.scale=1.f;
         if((c->species>=IMP&&c->species<=OPEN_PARENTHESIS)||(c->species>=GREAT_ASTERISK&&c->species<=AMPERSAND))root.scale=1;
-        if(c->mod_actor&&mod_ext_render_actor_key(&a->mods->extension,mod_active_mask(a->mods),c->mod_actor,m,(ModelRoot){root.origin,root.yaw,1},g->time)){
+        if(c->mod_actor&&mod_ext_render_actor_key_materials(&a->mods->extension,mod_active_mask(a->mods),c->mod_actor,m,(ModelRoot){root.origin,root.yaw,1},g->time,app_mod_material,a)){
             /* A registered, active native ModC rig owns the actor's appearance. */
         }else if(c->citizen&&c->soldier&&c->town>=0&&c->town<TOWN_COUNT){
             bool striking=military_guard_striking(g,c);
@@ -3545,7 +3591,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             if(c->attack<0){rival_strike_visual(legacy,g,c);continue;}
         }
         if(c->attack<=0)continue;
-        if(beast_spec(c->species))beast_warning(m,g,c,a->low_end);
+        if(!mod_combat_warning(g,c,m)&&beast_spec(c->species))beast_warning(m,g,c,a->low_end);
         else mesh_ring(legacy,vadd(c->body.pos,V3(0,.10f,0)),c->species==GUARDIAN?3.5f:1.7f,.095f,48,RGBA(.89f,.32f,.13f,.7f));
     }
     renderer_shell(r,m);renderer_magic_glow(r,legacy);mesh_clear(m);mesh_clear(legacy);
@@ -3813,7 +3859,11 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     MARK("resources",m->count);
     if (!trial_active(g)){
         mod_render(a->mods,m,focus);
-        mod_ext_render_placements(&a->mods->extension,mod_active_mask(a->mods),m,focus,g->time,terrain_height,g->terrain);
+        mod_ext_render_placements_materials(&a->mods->extension,mod_active_mask(a->mods),m,focus,g->time,terrain_height,g->terrain,app_mod_material,a);
+        for(int mi=0;mi<a->mods->count;mi++)if(mod_is_active(a->mods,mi)){
+            const ModMetadata*d=&a->mods->mods[mi];for(int j=0;j<d->model_count;j++){const ModModel*model=&a->mods->models[d->model_first+j];if(!model->material[0])continue;
+                Mesh part={0};mod_render_model(model,&part,focus);if(part.count&&!app_mod_material(a,&part,model->material))mesh_append_vertices(m,part.v,part.count);mesh_free(&part);}
+        }
     }
     MARK("mods",m->count);
     bool casting=a->cast_pending||a->cast_motion>0;
@@ -5296,14 +5346,15 @@ static bool coach_tokens_equal(CoachToken a,CoachToken b) {
 static void hud_coach_panel(App *a,bool writing) {
     const Training *t=&a->training;
     const TrainingStep *step=training_step(t);
-    const TrainingLesson *lesson=&training_lessons[t->lesson];
-    float x=376,y=14,w=516;
+    const TrainingLesson *lesson=training_lesson_view(t);
+    if(!lesson)return;
+    float x=376,y=a->mobile&&!writing?120:14,w=516;
     unsigned position=t->finished?lesson->count:(unsigned)t->index+1;
     char line[128];
-    snprintf(line,sizeof line,"%s %d  %s",tanuki_localize("LESSON",a->ptbr),t->lesson+1,
-             tanuki_localize(lesson->title,a->ptbr));
+    if(t->custom)snprintf(line,sizeof line,"MOD LESSON  %s",mod_text(a,lesson->title));
+    else snprintf(line,sizeof line,"%s %d  %s",tanuki_localize("LESSON",a->ptbr),t->lesson+1,tanuki_localize(lesson->title,a->ptbr));
     char body[3][160];
-    const char *message=step?step->text:"Lesson complete! Enter next / Esc pause.";
+    const char *message=step?mod_text(a,step->text):"Lesson complete! Enter next / Esc pause.";
     int body_count=hud_lines(a,message,19,w-28,body,3);
     CoachToken example[112];int starts[112],rows[112],count=0,matches=0,last_row=0,offset=0;
     bool different=false;
@@ -5817,6 +5868,7 @@ static void mobile_hud(App *a){
         rounded(a,308,86,652,28,8,RGBA(.08f,.06f,.14f,.77f));
         story_center(a,312,91,644,14,b,cream,false);
     }
+    if(g->mode==TRAINING)hud_coach_panel(a,false);
     hud_toast(a,false);
 }
 static void hud(App *a) {
@@ -6428,7 +6480,7 @@ static double render_clock_ms(void){
     return 1000.0*t.tv_sec+1e-6*t.tv_nsec;
 }
 void app_render(App *a, int width, int height) {
-    if(a->mods)spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));
+    if(a->mods){spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));mod_combat_activate(&a->mods->combat_ext,mod_active_mask(a->mods));}
     double build_begin=render_clock_ms();
     a->frame++;
     bool economy=a->mobile&&a->low_end&&a->screen!=PHOTO&&a->screen!=WARDROBE&&a->screen!=MODEL_WORKSHOP&&a->screen!=CHARACTER_SELECT&&!getenv("LEAF_FULL_UNITS");
@@ -6964,9 +7016,19 @@ void app_render(App *a, int width, int height) {
             }
             button(a, 230, 527, 820, 83, "Back", a->selection == 4);
         }
+    } else if(a->screen==MOD_LESSON_SELECT){
+        panel(a,220,35,840,650);txt(a,300,54,34,"ModC Lessons",teal);
+        unsigned total=mod_lesson_count(&a->mods->lessons,mod_active_mask(a->mods)),offset=(unsigned)a->mod_lesson_page*8;
+        unsigned rows=total>offset?total-offset:0;if(rows>8)rows=8;
+        for(unsigned k=0;k<rows;k++){const ModLesson*l=mod_lesson_at(&a->mods->lessons,mod_active_mask(a->mods),offset+k);if(!l)continue;
+            snprintf(buf,sizeof buf,"%s %s",mod_text(a,l->title),mod_lesson_completed(&g->mod_lessons,l->id)?"[Done]":"");
+            button(a,305,140+k*54,670,49,buf,a->selection==(int)k);}
+        if(!rows)txt(a,310,160,24,"No active mod lessons.",ink);
+        button(a,305,610,150,42,"Previous",false);button(a,465,610,150,42,"Next",false);button(a,822,610,150,42,"Back",false);
     } else if (a->screen == LESSON_SELECT) {
         panel(a, 220, 35, 840, 650);
         txt(a, 300, 54, 38, "Training Grove", teal);
+        if(mod_lesson_count(&a->mods->lessons,mod_active_mask(a->mods)))button(a,789,53,235,44,"Tab / Mod lessons",false);
         button(a, 305, 115, 670, 41, "Play all lessons", a->selection == 0);
         for (int k = 0; k < TRAINING_LESSON_COUNT; k++) {
             snprintf(buf, sizeof buf, "%s  %s", training_lessons[k].title,
@@ -7546,6 +7608,20 @@ void app_render(App *a, int width, int height) {
         button(a, 184, 584, 140, 42, "Previous", false);
         button(a, 335, 584, 140, 42, "Next", false);
         button(a, 930, 587, 165, 40, "ESC Leave", false);
+        }
+    } else if(a->screen==MOD_STORY){
+        ModStoryView v;if(mod_story_view(&a->mods->stories,mod_active_mask(a->mods),g,&g->mod_story,&v)){
+            if(!v.conversation&&!v.nchoices)source_story_panel(a,mod_text(a,v.title),mod_text(a,v.text),v.page,v.count,NULL);
+            else{rect(a,0,0,1280,720,RGBA(.02f,.06f,.08f,.74f));folio(a,170,75,940,610,cream,17);
+            story_fit(a,235,101,810,35,mod_text(a,v.title),brush_ink,true);
+            story_fit(a,235,148,810,23,mod_text(a,v.speaker),teal,false);book_rule(a,235,184,810);
+            dialogue_wrap(a,255,207,22,67,mod_text(a,v.text),brush_ink,8);
+            if(a->dialogue_reveal>=dialogue_length(a,mod_text(a,v.text))){
+                for(unsigned k=0;k<v.nchoices;k++)button(a,265,430+k*43,750,40,mod_text(a,v.choice[k]),a->selection==(int)k);
+                if(!v.nchoices)button(a,815,610,200,44,"Enter / Continue",true);
+            }else button(a,815,610,200,44,"Enter / Reveal",true);
+            snprintf(buf,sizeof buf,"Page %u / %u",v.page,v.count);txt(a,245,625,17,buf,ink);
+            button(a,490,610,185,44,"Esc / Cancel",false);}
         }
     } else if (a->screen == PILGRIMAGE_DIALOGUE || a->screen == MOD_DIALOGUE ||
                a->screen == FOLK_DIALOGUE) {

@@ -151,6 +151,7 @@ struct LeafDraw {
     unsigned instance_first,instance_count;
     uint64_t static_revision;Vec3 minimum,maximum;
     GpuMaterial material;
+    unsigned custom_pipeline;
 };
 struct LeafRigidInstance {Mat4 transform;Color tint;};
 struct LeafRigidCache {
@@ -1560,7 +1561,70 @@ bool renderer_init_pipeline_profile(Renderer *r,GlProc proc,LeafShaderSources so
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     return true;
 }
+unsigned renderer_custom_pipeline(Renderer *r,uint64_t key,LeafShaderSources sources,LeafShader *diagnostic){
+    if(!r||!key)return 0;
+    for(unsigned i=0;i<LEAF_CUSTOM_PIPELINES;i++)if(r->custom_pipelines[i].key==key)
+        return r->custom_pipelines[i].program?i+1:0;
+    unsigned slot=0;while(slot<LEAF_CUSTOM_PIPELINES&&r->custom_pipelines[slot].key)slot++;
+    if(slot==LEAF_CUSTOM_PIPELINES)return 0;
+    LeafCustomPipeline *p=&r->custom_pipelines[slot];p->key=key;
+    LeafShader effect,surface,vertex;
+    if(!leaf_shader_compile(sources.effect?sources.effect:leaf_default_effect_source(),&effect)||effect.stage!=LEAF_SHADER_EFFECT){
+        if(diagnostic)*diagnostic=effect;return 0;
+    }
+    if(!leaf_shader_compile(sources.surface?sources.surface:"surface { rgb=vec3(red,green,blue); }",&surface)||surface.stage!=LEAF_SHADER_SURFACE){
+        if(diagnostic)*diagnostic=surface;return 0;
+    }
+    if(!leaf_shader_compile(sources.vertex?sources.vertex:"vertex { offset=vec3(0,0,0); }",&vertex)||vertex.stage!=LEAF_SHADER_VERTEX){
+        if(diagnostic)*diagnostic=vertex;return 0;
+    }
+    char *fragment=shader_insert(scene_fs,"float fog_height",effect.glsl,surface.glsl);
+    char *vert=shader_insert(scene_vs,"void main",vertex.glsl,"");
+    if(!fragment||!vert){free(fragment);free(vert);return 0;}
+    /* Match the active mobile display path, otherwise output uses the same
+       linear post-processing contract as other normal scene geometry. */
+    if(r->display_ready){
+        char *fused=fused_shader(fragment);
+        if(!fused){free(fragment);free(vert);return 0;}
+        free(fragment);fragment=fused;
+    }
+    p->program=program(vert,fragment,false);free(vert);free(fragment);
+    if(!p->program)return 0;
+    scene_locations_read(p->program,p->locs);display_locs(p->program,p->display);
+    if(sources.vertex){
+        char *shadow=shader_insert(shadow_vs,"void main",vertex.glsl,"");
+        if(shadow){p->shadow=program(shadow,shadow_fs,false);free(shadow);}
+        if(!p->shadow){glDeleteProgram(p->program);p->program=0;return 0;}
+        p->shadow_vp=glGetUniformLocation(p->shadow,"u_vp");p->shadow_time=glGetUniformLocation(p->shadow,"u_time");
+    }
+    if(diagnostic)*diagnostic=surface;
+    return slot+1;
+}
+const GpuMaterial *renderer_custom_texture_find(const Renderer *r,uint64_t key){
+    if(!r||!key)return NULL;
+    for(unsigned i=0;i<LEAF_CUSTOM_TEXTURES;i++)if(r->custom_textures[i].key==key)return &r->custom_textures[i].material;
+    return NULL;
+}
+const GpuMaterial *renderer_custom_texture_upload(Renderer *r,uint64_t key,const uint8_t *a,const uint8_t *n,const uint8_t *o,unsigned width,unsigned height,float repeat,float strength){
+    if(!r||!key||!width||!height||width>256||height>256)return NULL;
+    const GpuMaterial *existing=renderer_custom_texture_find(r,key);if(existing)return existing;
+    for(unsigned i=0;i<LEAF_CUSTOM_TEXTURES;i++)if(!r->custom_textures[i].key){
+        LeafCustomTexture *t=&r->custom_textures[i];
+        if(!gpu_material_upload(&t->material,a,n,o,width,height,repeat,strength))return NULL;
+        t->key=key;t->material.triplanar=true;return &t->material;
+    }
+    return NULL;
+}
+static const LeafCustomPipeline *custom_program(const Renderer *r,GLuint id){
+    for(unsigned i=0;i<LEAF_CUSTOM_PIPELINES;i++)if(id&&r->custom_pipelines[i].program==id)return &r->custom_pipelines[i];
+    return NULL;
+}
 void renderer_destroy(Renderer *r) {
+    for(unsigned i=0;i<LEAF_CUSTOM_PIPELINES;i++){
+        if(r->custom_pipelines[i].program)glDeleteProgram(r->custom_pipelines[i].program);
+        if(r->custom_pipelines[i].shadow)glDeleteProgram(r->custom_pipelines[i].shadow);
+    }
+    for(unsigned i=0;i<LEAF_CUSTOM_TEXTURES;i++)if(r->custom_textures[i].key)gpu_material_free(&r->custom_textures[i].material);
     if(r->gpu_timing&&glDeleteQueriesEXT)glDeleteQueriesEXT(16,&r->timer_queries[0][0]);
     glDeleteBuffers(1, &r->scene_vbo);
     glDeleteBuffers(3,r->stream_vbos);
@@ -1719,9 +1783,10 @@ static void scene_bind_common(Renderer *r,GLuint program_id,bool shadows){
     Vec3 eye=r->eye,sun=vlen(r->sun_direction)>.001f?r->sun_direction:V3(-.53f,.75f,.39f);
     Color fog=r->fog;float time=r->time,light=r->light;LeafAtmosphere a=r->atmosphere;
     glUseProgram(program_id);
-    scene_locations_select(r,program_id==r->mobile_terrain_program?r->mobile_terrain_locs:program_id==r->mobile_forward_program?r->mobile_forward_locs:program_id==r->terrain_program?r->scene_terrain_locations:program_id==r->opaque_program?r->opaque_locs:program_id==r->outline_program?r->outline_locs:r->scene_general_locations);
+    const LeafCustomPipeline *custom=custom_program(r,program_id);
+    scene_locations_select(r,custom?custom->locs:program_id==r->mobile_terrain_program?r->mobile_terrain_locs:program_id==r->mobile_forward_program?r->mobile_forward_locs:program_id==r->terrain_program?r->scene_terrain_locations:program_id==r->opaque_program?r->opaque_locs:program_id==r->outline_program?r->outline_locs:r->scene_general_locations);
     r->scene_active_program=program_id;
-    display_uniforms(r,program_id==r->mobile_terrain_program?r->mobile_terrain_display:program_id==r->mobile_forward_program?r->mobile_display_locs:program_id==r->terrain_program?r->fused_terrain_locs:program_id==r->opaque_program?r->opaque_display:program_id==r->outline_program?r->outline_display:r->fused_scene_locs);
+    display_uniforms(r,custom?custom->display:program_id==r->mobile_terrain_program?r->mobile_terrain_display:program_id==r->mobile_forward_program?r->mobile_display_locs:program_id==r->terrain_program?r->fused_terrain_locs:program_id==r->opaque_program?r->opaque_display:program_id==r->outline_program?r->outline_display:r->fused_scene_locs);
     if(program_id==r->mobile_forward_program||program_id==r->mobile_terrain_program){glUniform1i(program_id==r->mobile_terrain_program?r->mobile_terrain_paint:r->mobile_paint_location,5);glActiveTexture(GL_TEXTURE0+5);glBindTexture(GL_TEXTURE_2D,r->mobile_paint_texture);glActiveTexture(GL_TEXTURE0);}
     if(program_id==r->terrain_program&&r->terrain_lattice&&r->terrain_lattice_location>=0){
         glUniform1i(r->terrain_lattice_location,5);glActiveTexture(GL_TEXTURE0+5);glBindTexture(GL_TEXTURE_2D,r->terrain_lattice);glActiveTexture(GL_TEXTURE0);
@@ -2020,16 +2085,18 @@ static void scene_draw_mode(Renderer *r, LeafDraw cmd,int mode) {
     const bool blend = water || (cmd.flags & DRAW_EFFECT);
     if (!n||(cmd.flags&DRAW_SHADOW_ONLY))
         return;
-    bool mapped=cmd.ibo&&!cmd.packed_indices&&cmd.material.maps[0];
+    bool mapped=cmd.material.maps[0]&&(cmd.material.triplanar||(cmd.ibo&&!cmd.packed_indices));
     bool ink=!terrain&&!water&&!blend&&(!r->low_end||(cmd.flags&DRAW_ILLUSTRATED));
     if(mode==2&&!ink)return;
-    GLuint selected=mode==2&&!mapped&&r->outline_program?r->outline_program:
+    const LeafCustomPipeline *custom=cmd.custom_pipeline&&cmd.custom_pipeline<=LEAF_CUSTOM_PIPELINES?&r->custom_pipelines[cmd.custom_pipeline-1]:NULL;
+    if(custom&&!custom->program)custom=NULL;
+    GLuint selected=custom?custom->program:mode==2&&!mapped&&r->outline_program?r->outline_program:
         r->mobile_fast_active&&mode==1&&!blend&&!mapped?(terrain?r->mobile_terrain_program:r->mobile_forward_program):
         mode==1&&!mapped&&!terrain&&r->opaque_program?r->opaque_program:
         terrain&&r->terrain_program?r->terrain_program:r->scene_program;
     if(r->scene_active_program!=selected)scene_bind_common(r,selected,r->scene_shadow_active);
     bool screen_glow=r->display_fused&&(cmd.flags&DRAW_ADDITIVE);
-    if(r->display_ready)glUniform1f(selected==r->mobile_terrain_program?r->mobile_terrain_display[6]:selected==r->mobile_forward_program?r->mobile_display_locs[6]:selected==r->terrain_program?r->fused_terrain_locs[6]:selected==r->opaque_program?r->opaque_display[6]:selected==r->outline_program?r->outline_display[6]:r->fused_scene_locs[6],screen_glow?1:0);
+    if(r->display_ready)glUniform1f(custom?custom->display[6]:selected==r->mobile_terrain_program?r->mobile_terrain_display[6]:selected==r->mobile_forward_program?r->mobile_display_locs[6]:selected==r->terrain_program?r->fused_terrain_locs[6]:selected==r->opaque_program?r->opaque_display[6]:selected==r->outline_program?r->outline_display[6]:r->fused_scene_locs[6],screen_glow?1:0);
     glUniform1f(r->scene_water, water ? 1 : 0);
     glUniform1f(r->scene_terrain, terrain ? 1 : 0);
     glUniform4fv(r->scene_season,1,r->season_weights);
@@ -2132,9 +2199,6 @@ static void queue_command(Renderer *r, LeafDraw cmd) {
     r->commands = commands;
     commands[r->command_count++] = cmd;
 }
-static void queue_draw(Renderer *r,GLuint vbo,int first,int count,unsigned flags){
-    queue_command(r,(LeafDraw){.vbo=vbo,.first=first,.count=count,.flags=flags});
-}
 static bool rigid_submit(Renderer *r,const Mesh *source,Transform transform,Color tint,const char *surface,float emission,float retention,unsigned flags){
     if(!r||!r->mobile_direct||!r->instancing_supported||!r->instance_vbos[0]||r->immediate||
        !source||!source->count||(surface&&strlen(surface)>=24))return false;
@@ -2219,7 +2283,7 @@ void renderer_indexed(Renderer *r,const GpuIndexedMesh *m,const GpuMaterial *mat
         queue_command(r,cmd);
     }
 }
-static void queue_stream(Renderer *r, const Mesh *m, unsigned flags) {
+static void queue_material_stream(Renderer *r, const Mesh *m, unsigned flags,unsigned custom_pipeline,const GpuMaterial *material) {
     if (!r->frame_active || m->failed || !m->count || m->count > 2147483647u)
         return;
     if(getenv("LEAF_TRACE_RENDER"))fprintf(stderr,"stream %u %zu\n",flags,m->count);
@@ -2238,7 +2302,8 @@ static void queue_stream(Renderer *r, const Mesh *m, unsigned flags) {
             if (commands) {
                 r->commands = commands;
                 memcpy(v + r->stream_count, m->v, m->count * sizeof *v);
-                queue_draw(r,r->mobile_direct&&r->stream_vbos[0]?r->stream_vbos[r->stream_lane]:r->scene_vbo,(int)r->stream_count,(int)m->count,flags);
+                LeafDraw cmd={.vbo=r->mobile_direct&&r->stream_vbos[0]?r->stream_vbos[r->stream_lane]:r->scene_vbo,.first=(int)r->stream_count,.count=(int)m->count,.flags=flags,.custom_pipeline=custom_pipeline};
+                if(material)cmd.material=*material;queue_command(r,cmd);
                 r->stream_count += m->count;
                 return;
             }
@@ -2248,7 +2313,14 @@ static void queue_stream(Renderer *r, const Mesh *m, unsigned flags) {
     glBindBuffer(GL_ARRAY_BUFFER, r->scene_vbo);
     glBufferData(GL_ARRAY_BUFFER,m->count*sizeof(Vertex),m->v,GL_STREAM_DRAW);
     r->scene_upload_bytes+=m->count*sizeof(Vertex);r->scene_uploads++;
-    queue_draw(r, r->scene_vbo, 0, (int)m->count, flags);
+    LeafDraw cmd={.vbo=r->scene_vbo,.count=(int)m->count,.flags=flags,.custom_pipeline=custom_pipeline};
+    if(material)cmd.material=*material;queue_command(r,cmd);
+}
+static void queue_stream(Renderer *r,const Mesh *m,unsigned flags){queue_material_stream(r,m,flags,0,NULL);}
+void renderer_custom_mesh(Renderer *r,const Mesh *m,unsigned pipeline,const GpuMaterial *material,LeafCustomBlend blend){
+    if(!r||!m)return;
+    unsigned flags=blend==LEAF_CUSTOM_GLOW?DRAW_EFFECT|DRAW_ADDITIVE:blend==LEAF_CUSTOM_ALPHA?DRAW_EFFECT:0;
+    queue_material_stream(r,m,flags,pipeline,material);
 }
 static bool gpu_bounds_visible(const Renderer *r,const GpuMesh *m){
     Vec3 center=vmul(vadd(m->minimum,m->maximum),.5f),half=vmul(vsub(m->maximum,m->minimum),.5f);
@@ -2377,6 +2449,7 @@ static void draw_shadow_pass(Renderer *r) {
     glDisableVertexAttribArray(6);
     glDisableVertexAttribArray(7);
     int budget=r->low_end?(r->mobile_direct?(r->mobile_pressure>=1?30000:50000):LOW_SHADOW_TRIANGLE_BUDGET):2147483647;
+    GLuint shadow_active=r->shadow_program;
     int passes=r->low_end?4:1;
     for(int pass=0;pass<passes;pass++)for(size_t i=0;i<r->command_count;i++){
         LeafDraw cmd=r->commands[i];
@@ -2387,10 +2460,17 @@ static void draw_shadow_pass(Renderer *r) {
         int triangles=(cmd.count/3)*(cmd.instance_count?cmd.instance_count:1);
         if(cmd.instance_count&&r->shadow_instanced<0)continue;
         if(triangles>budget)continue;
+        const LeafCustomPipeline *custom=cmd.custom_pipeline&&cmd.custom_pipeline<=LEAF_CUSTOM_PIPELINES?&r->custom_pipelines[cmd.custom_pipeline-1]:NULL;
+        GLuint selected=custom&&custom->shadow?custom->shadow:r->shadow_program;
+        if(shadow_active!=selected){
+            glUseProgram(selected);shadow_active=selected;
+            glUniformMatrix4fv(selected==r->shadow_program?r->shadow_vp_location:custom->shadow_vp,1,0,r->shadow_vp.m);
+            glUniform1f(selected==r->shadow_program?r->shadow_time:custom->shadow_time,r->time);
+        }
         budget-=triangles;
         glBindBuffer(GL_ARRAY_BUFFER,cmd.vbo);
         vertex_attributes(cmd,true);
-        if(r->shadow_instanced>=0)glUniform1f(r->shadow_instanced,cmd.instance_count?1:0);
+        if(selected==r->shadow_program&&r->shadow_instanced>=0)glUniform1f(r->shadow_instanced,cmd.instance_count?1:0);
         if(cmd.instance_count){
             glBindBuffer(GL_ARRAY_BUFFER,r->instance_vbos[r->stream_lane]);
             size_t offset=(size_t)cmd.instance_first*sizeof(LeafRigidInstance);

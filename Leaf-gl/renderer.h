@@ -18,6 +18,10 @@ typedef struct {
 typedef struct {GpuMesh *tiles,*lod_tiles;size_t count;float lod_cell;} GpuCluster;
 typedef struct { uint32_t vertex, index; int count; } GpuIndexedMesh;
 typedef struct { uint32_t maps[3]; float repeat, normal_strength; bool triplanar; } GpuMaterial;
+enum { LEAF_CUSTOM_PIPELINES=16, LEAF_CUSTOM_TEXTURES=16 };
+typedef struct {uint64_t key;uint32_t program,shadow;int locs[48],display[8],shadow_vp,shadow_time;} LeafCustomPipeline;
+typedef struct {uint64_t key;GpuMaterial material;} LeafCustomTexture;
+typedef enum { LEAF_CUSTOM_OPAQUE, LEAF_CUSTOM_ALPHA, LEAF_CUSTOM_GLOW } LeafCustomBlend;
 typedef struct {
     float x, y, u, v;
     Color color;
@@ -36,6 +40,8 @@ typedef struct {
     float position_radius[4], pigment_core[4], distance2;
 } LeafPointLight;
 typedef struct {
+    LeafCustomPipeline custom_pipelines[LEAF_CUSTOM_PIPELINES];
+    LeafCustomTexture custom_textures[LEAF_CUSTOM_TEXTURES];
     uint32_t scene_program,terrain_program,scene_active_program,terrain_lattice,mobile_forward_program,mobile_terrain_program,mobile_paint_texture,opaque_program,outline_program,reference_paint_texture;
     int mobile_forward_locs[48],mobile_display_locs[8],mobile_paint_location,mobile_terrain_locs[48],mobile_terrain_display[8],mobile_terrain_paint,opaque_locs[48],outline_locs[48],opaque_display[8],outline_display[8];bool mobile_fast_active,mobile_sky_deferred;
     int terrain_lattice_location;bool authored_mobile,display_fused,display_ready,display_allowed;char gpu_name[48];
@@ -182,6 +188,12 @@ bool gpu_material_upload(GpuMaterial *out,const uint8_t *albedo,const uint8_t *n
                          const uint8_t *orm,unsigned width,unsigned height,float repeat,float strength);
 void gpu_material_free(GpuMaterial *mat);
 void renderer_indexed(Renderer *r,const GpuIndexedMesh *mesh,const GpuMaterial *material);
+/* Per-draw bounded, validated Leaf shader programs and triplanar maps. Returned
+   handles are renderer-context-local, cached and freed with renderer_destroy. */
+unsigned renderer_custom_pipeline(Renderer *,uint64_t key,LeafShaderSources,LeafShader *diagnostic);
+const GpuMaterial *renderer_custom_texture_find(const Renderer *,uint64_t key);
+const GpuMaterial *renderer_custom_texture_upload(Renderer *,uint64_t key,const uint8_t *albedo,const uint8_t *normal,const uint8_t *orm,unsigned width,unsigned height,float repeat,float strength);
+void renderer_custom_mesh(Renderer *,const Mesh *,unsigned pipeline,const GpuMaterial *,LeafCustomBlend);
 void renderer_draw(Renderer *r, const GpuMesh *mesh, bool water);
 void renderer_terrain(Renderer *r, const GpuMesh *mesh);
 void renderer_inked_mesh(Renderer *r,const GpuMesh *mesh);

@@ -9,7 +9,7 @@
 #define MOD_EXT_MESHES 16
 #define MOD_EXT_PROFILE 16
 /* Plain value records are copied with the transactional ModC registry. */
-typedef struct { char id[48], name[40], mesh[48], surface[40]; int parent; Vec3 at, rot, scale, bob, swing; float frequency, phase, glow, glow_swing; Color tint; } ModExtPart;
+typedef struct { char id[48], name[40], mesh[48], surface[40], material[48]; int parent; Vec3 at, rot, scale, bob, swing; float frequency, phase, glow, glow_swing; Color tint; } ModExtPart;
 typedef struct { char id[48]; int owner, count; ModExtPart parts[MOD_EXT_PARTS]; } ModExtRig;
 typedef struct { char id[48], rig[48], actor[48]; int owner; Vec3 at; float yaw, scale; } ModExtPlacement;
 typedef struct { int owner; char locale[12], source[256], value[256]; } ModExtTranslation;
@@ -28,6 +28,9 @@ const ModExtRig *mod_ext_rig(const ModContentExt *,uint32_t active,const char *i
 bool mod_ext_render_actor(const ModContentExt *,uint32_t active,const char *actor,Mesh *,ModelRoot,float time);
 bool mod_ext_render_actor_key(const ModContentExt *,uint32_t active,uint32_t actor,Mesh *,ModelRoot,float time);
 void mod_ext_render_placements(const ModContentExt *,uint32_t active,Mesh *,Vec3 viewer,float time,float (*height)(const void *,float,float),const void *context);
+typedef bool (*ModExtMaterialSubmit)(void *context,const Mesh *mesh,const char *qualified_material);
+bool mod_ext_render_actor_key_materials(const ModContentExt *,uint32_t active,uint32_t actor,Mesh *,ModelRoot,float time,ModExtMaterialSubmit,void *);
+void mod_ext_render_placements_materials(const ModContentExt *,uint32_t active,Mesh *,Vec3 viewer,float time,float (*height)(const void *,float,float),const void *height_context,ModExtMaterialSubmit,void *);
 void mod_ext_pose(const ModExtRig *,ModelRoot,float time,Mat4 out[MOD_EXT_PARTS]);
 void mod_ext_cache_clear(void);
 #endif

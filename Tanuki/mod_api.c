@@ -29,7 +29,7 @@ typedef struct {
     char tok[SPELL_MAX_SOURCE];
     char *error;
     int line;
-    bool bad, string, api6, api7;
+    bool bad, string, api6, api7, api8;
 } Parser;
 static bool error(Parser *p, const char *s) {
     if (!p->bad)
@@ -147,6 +147,7 @@ static Vec3 vec(Parser *p, float lo, float hi) {
     want(p, ")");
     return V3(x, y, z);
 }
+static bool qualified(Parser *p, char out[48], const char *mod);
 static bool parse_model(Parser *p, ModRegistry *r, const ModMetadata *m) {
     if (r->model_count >= MOD_CONTENT)
         return error(p, "Too many models");
@@ -168,6 +169,7 @@ static bool parse_model(Parser *p, ModRegistry *r, const ModMetadata *m) {
                 return false;
             continue;
         }
+        if(take(p,"material")){p->api8=true;if(model->material[0]||!want(p,"=")||!qualified(p,model->material,m->id)||!want(p,";"))return false;continue;}
         if (model->count >= MOD_PARTS)
             return error(p, "Model part limit");
         ModPart *part = &model->parts[model->count++];
@@ -440,6 +442,8 @@ static bool parse_encounter(Parser *p, ModRegistry *r, const ModMetadata *m) {
         p->api6=true;
         if(!want(p,"=")||!qualified(p,d->require_quest,m->id)||!want(p,";"))return false;
     }
+    if(take(p,"intro")){p->api8=true;if(!want(p,"=")||!qualified(p,d->intro,m->id)||!want(p,";"))return false;}
+    if(take(p,"clear-story")){p->api8=true;if(!want(p,"=")||!qualified(p,d->clear_story,m->id)||!want(p,";"))return false;}
     while (take(p, "wave")) {
         if (d->wave_count >= MOD_WAVES) return error(p, "Too many encounter waves");
         ModWave *w = &d->waves[d->wave_count++];
@@ -507,8 +511,20 @@ static const ContentDecl *find_declaration(const Parser *p) {
 }
 static void ext_lex(void *p){lex(p);}
 static bool ext_error(void *p,const char *msg){return error(p,msg);}
+static bool api8_keyword(const char*s){return mod_combat_keyword(s)||mod_story_keyword(s)||!strcmp(s,"lesson")||!strcmp(s,"material");}
 static bool parse_api7(Parser *p,ModRegistry *r,const ModMetadata *m,const char *group){
     if(p->string)return false;
+    if(api8_keyword(p->tok)){
+        char kind[24];snprintf(kind,sizeof kind,"%s",p->tok);
+        bool combat=mod_combat_keyword(kind),story=mod_story_keyword(kind);
+        bool material=!strcmp(kind,"material");const char*subsystem=combat?"combat":story?"stories":material?"assets":"training";
+        if(group&&strcmp(group,subsystem))return error(p,"API8 declaration in wrong subsystem");
+        lex(p);p->api8=true;ModExtParser bridge={p,p->tok,&p->string,ext_lex,ext_error};
+        if(combat)return mod_combat_parse(&r->combat_ext,m->id,r->count,kind,&bridge);
+        if(story)return mod_story_parse(&r->stories,m->id,r->count,kind,&bridge);
+        if(material)return mod_material_parse(&r->materials,m->id,r->count,&bridge);
+        return mod_lesson_parse(&r->lessons,m->id,r->count,&bridge);
+    }
     if(!strcmp(p->tok,"hook")){
         if(group&&strcmp(group,"events")&&strcmp(group,"stories"))return error(p,"Hook belongs to events subsystem");
         const char *end=NULL;char diagnostic[160]={0};p->api7=true;
@@ -534,7 +550,7 @@ static bool parse_subsystem(Parser *p, ModRegistry *r, const ModMetadata *m) {
     char group[16];
     if (!name(p, group, sizeof group) || !want(p, "{")) return false;
     if (strcmp(group, "world") && strcmp(group, "stories") && strcmp(group, "spells") &&
-        strcmp(group, "assets") && strcmp(group,"events") && strcmp(group,"content")) return error(p, "Unknown ModC subsystem");
+        strcmp(group, "assets") && strcmp(group,"events") && strcmp(group,"content") && strcmp(group,"combat") && strcmp(group,"training")) return error(p, "Unknown ModC subsystem");
     while (p->tok[0] && strcmp(p->tok, "}")) {
         const ContentDecl *decl = find_declaration(p);
         if(!decl){if(!parse_api7(p,r,m,group))return false;continue;}
@@ -585,9 +601,9 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
         else if (take(&p, "api")) {
             ok = want(&p, "=");
             if (ok) {
-                ok = integer(&p, 3, 7, &m->api) && want(&p, ";");
+                ok = integer(&p, 3, 8, &m->api) && want(&p, ";");
             }
-        } else if(!p.string&&(!strcmp(p.tok,"hook")||!strcmp(p.tok,"library")||mod_ext_keyword(p.tok))){
+        } else if(!p.string&&(!strcmp(p.tok,"hook")||!strcmp(p.tok,"library")||mod_ext_keyword(p.tok)||api8_keyword(p.tok))){
             ok=parse_api7(&p,trial,m,NULL);
         } else {
             char *dst = NULL;
@@ -625,6 +641,13 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
     }
     if (ok && m->api < 6 && (p.api6 || trial->offer_count > m->offer_first))
         ok = error(&p, "Offers, referenced goals, mixed waves and region gates require api = 6");
+    if(ok&&p.api8&&m->api<8)ok=error(&p,"Advanced gameplay declarations require api = 8");
+    for(int i=0;ok&&i<trial->extension.rig_count;i++)if(trial->extension.rigs[i].owner==trial->count)for(int k=0;k<trial->extension.rigs[i].count;k++)if(trial->extension.rigs[i].parts[k].material[0]&&m->api<8)ok=error(&p,"Custom materials require api = 8");
+    if(ok&&!mod_material_validate_rigs(&trial->materials,&trial->extension,trial->count,err))ok=false;
+    for(int i=m->model_first;ok&&i<trial->model_count;i++)if(trial->models[i].material[0]&&!mod_material_find(&trial->materials,UINT32_C(1)<<trial->count,trial->models[i].material))ok=error(&p,"Unknown local material binding");
+    if(ok&&p.api8&&(!mod_combat_validate(&trial->combat_ext,trial->count,err)||!mod_story_validate(&trial->stories,trial->count,err)))ok=false;
+    for(int i=0;ok&&i<trial->combat_ext.foe_count;i++){const ModCombatFoe*f=&trial->combat_ext.foes[i];if(f->owner!=trial->count)continue;bool found=false;for(int j=m->spawn_first;j<trial->spawn_count;j++)if(!strcmp(f->actor,trial->spawns[j].id)&&trial->spawns[j].hostile)found=true;if(!found)ok=error(&p,"Custom foe must bind to a hostile actor in this mod");}
+    for(int i=0;ok&&i<trial->stories.count;i++){const ModStoryDef*d=&trial->stories.defs[i];if(d->owner!=trial->count||!d->conversation)continue;bool found=false;for(int j=m->spawn_first;j<trial->spawn_count;j++)if(!strcmp(d->actor,trial->spawns[j].id)&&!trial->spawns[j].hostile)found=true;if(!found)ok=error(&p,"Custom conversation must bind to a friendly actor in this mod");}
     if(ok&&p.api7&&m->api<7)ok=error(&p,"Hooks and advanced content require api = 7");
     if(ok&&p.api7&&!mod_ext_validate(&trial->extension,trial->count,err))ok=false;
     for(int i=0;ok&&i<trial->extension.placement_count;i++){
@@ -655,6 +678,8 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
         }
     }
     for (int i = m->encounter_first; ok && i < trial->encounter_count; ++i) {
+        const ModEncounter*enc=&trial->encounters[i];const char*story_ids[]={enc->intro,enc->clear_story};
+        for(int k=0;ok&&k<2;k++)if(story_ids[k][0]){bool found=false;for(int j=0;j<trial->stories.count;j++)if(trial->stories.defs[j].owner==trial->count&&!trial->stories.defs[j].conversation&&!strcmp(story_ids[k],trial->stories.defs[j].id))found=true;if(!found)ok=error(&p,"Encounter story must exist in the same mod");}
         const char *id = trial->encounters[i].require_region;
         if(id[0]){
             bool found=false;
@@ -928,6 +953,7 @@ bool mod_is_active(const ModRegistry *r, int index) {
 }
 uint32_t mod_active_mask(const ModRegistry*r){uint32_t mask=0;for(int i=0;i<r->count;i++)if(mod_is_active(r,i))mask|=UINT32_C(1)<<i;return mask;}
 void mod_apply(const ModRegistry *r, Game *g) {
+    mod_combat_activate(&r->combat_ext,mod_active_mask(r));
     for (int i = 0; i < r->count; i++) {
         const ModMetadata *m = &r->mods[i];
         if (!mod_is_active(r, i))
@@ -952,22 +978,13 @@ void mod_apply(const ModRegistry *r, Game *g) {
             if (c) {
                 c->mod_actor = content_key(s->id, "actor");
                 if(s->species==MOTH_SPIRIT)c->body.pos=V3(s->position.x,terrain_height(g->terrain,s->position.x,s->position.z),s->position.z);
+                mod_combat_init_actor(g,c);
                 if (s->health > 0) c->hp = c->max_hp = s->health;
             }
         }
     }
 }
-void mod_render(const ModRegistry *r, Mesh *m, Vec3 p) {
-    for (int i = 0; i < r->count; i++) {
-        const ModMetadata *d = &r->mods[i];
-        if (!mod_is_active(r,i))
-            continue;
-        for(int j=0;j<d->lore_count;j++){
-            Vec3 q=r->lore[d->lore_first+j].at;
-            if(xzdist(p,q)<40){mesh_box(m,vadd(q,V3(0,.12f,0)),V3(.25f,.05f,.18f),.2f,RGBA(.96f,.79f,.47f,1));}
-        }
-        for (int j = 0; j < d->model_count; j++) {
-            const ModModel *s = &r->models[d->model_first + j];
+void mod_render_model(const ModModel*s,Mesh*m,Vec3 p){
             for (int k = 0; k < s->count; k++) {
                 ModPart a = s->parts[k];
                 a.at = vadd(a.at, s->origin);
@@ -997,7 +1014,12 @@ void mod_render(const ModRegistry *r, Mesh *m, Vec3 p) {
                     break;
                 }
             }
-        }
+}
+void mod_render(const ModRegistry *r,Mesh*m,Vec3 p){
+    for(int i=0;i<r->count;i++){
+        const ModMetadata*d=&r->mods[i];if(!mod_is_active(r,i))continue;
+        for(int j=0;j<d->lore_count;j++){Vec3 q=r->lore[d->lore_first+j].at;if(xzdist(p,q)<40)mesh_box(m,vadd(q,V3(0,.12f,0)),V3(.25f,.05f,.18f),.2f,RGBA(.96f,.79f,.47f,1));}
+        for(int j=0;j<d->model_count;j++){const ModModel*s=&r->models[d->model_first+j];if(!s->material[0])mod_render_model(s,m,p);}
     }
 }
 
@@ -1166,6 +1188,10 @@ static bool cleared_encounter(const ModRegistry *r, const Game *g, const char *i
     }
     return false;
 }
+static void encounter_story(Game*g,const ModEncounter*d,const char*id){
+    const char*split=strchr(d->id,'.');if(!split||split-d->id>=48)return;char owner[48];memcpy(owner,d->id,(size_t)(split-d->id));owner[split-d->id]=0;
+    if(id&&id[0]){const char*local=strchr(id,'.');if(local)mod_world_action(g,owner,"story",local+1,"",0,d->at);}
+}
 static void step_encounter(const ModEncounter *d, Game *g) {
     if (xzdist(d->at, g->hero.body.pos) >= d->radius ||
         (d->require_region[0] && !has_record(g, content_key(d->require_region, "region"))) ||
@@ -1191,6 +1217,8 @@ static void step_encounter(const ModEncounter *d, Game *g) {
         g->hero.xp += d->xp;
         game_notice(g, d->name);
         game_history(g, d->name);
+        const char*dot=strchr(d->id,'.');if(dot&&dot-d->id<48){char owner[48],flag[64];memcpy(owner,d->id,(size_t)(dot-d->id));owner[dot-d->id]=0;snprintf(flag,sizeof flag,"cleared-%s",dot+1);mod_world_action(g,owner,"flag",flag,"",1,d->at);}
+        encounter_story(g,d,d->clear_story);
         return;
     }
     const ModWave *w = &d->waves[wave];
@@ -1208,7 +1236,7 @@ static void step_encounter(const ModEncounter *d, Game *g) {
     }
     g->mod_encounters[state].id = key;
     g->mod_encounters[state].wave++;
-    if (wave == 0) game_notice(g, d->name);
+    if (wave == 0){game_notice(g,d->name);encounter_story(g,d,d->intro);}
 }
 /* Sanctuary goals count the mod's declared subjects, not arbitrary
    nearby objects, so other mods or creative spawns cannot complete them. */
@@ -1392,10 +1420,10 @@ static void print_mod(const ModMetadata *m) {
 int mod_cli(int argc, char **argv) {
     if (argc < 2) return -1;
     if (!strcmp(argv[1], "--list-api")) {
-        puts("ModC SDK APIs 3–7\n"
+        puts("ModC SDK APIs 3–8\n"
              "Manifest: id, api, version, author, license, description, requires, contributors, url\n"
              "Assets: model | World: creature, object, region, offer | Magic: spell\n"
-             "Stories: quest, event, lore, dialogue, encounter\nAPI 7: hook, rig, mesh, placement, translation, data; native world queries and effects\n"
+             "Stories: quest, event, lore, dialogue, encounter\nAPI 7: hook, rig, mesh, placement, translation, data; native world queries and effects\nAPI 8: attack, foe, lesson, story, conversation, material\n"
              "Includes are local .mc files. API 6 adds offers, referenced goals and mixed waves.\n"
              "Usage: --check-mod path/mod.mc [dependency/mod.mc ...]");
         return 0;

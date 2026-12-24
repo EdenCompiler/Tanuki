@@ -1,5 +1,5 @@
 mod lantern-moth {
- api = 6;
+ api = 8;
  author = "Dev"; license = "MIT"; version = "2.0";
  description = "A luminous visitor to the opening valley.";
  creature moth { species = moth-spirit; name = "Lantern Moth"; at = (-61, 0, -6); hostile = false; }
@@ -38,6 +38,29 @@ mod lantern-moth {
      actor = wick; name = "Old Wick";
      text = "Oil, lantern oil! Refills a brush. Does not refill a wisp.";
    }
+   story wisp-ring {
+     title = "The Wisp Ring";
+     page first {
+       text = "The moths gather in a circle and fall silent. Something small and blue is burning in the grass.";
+     }
+     page second {
+       text = "\"Lanterns,\" Cho whispers. \"Lost ones. They want somewhere to be.\"";
+     }
+   }
+   conversation wick-conditional {
+     title = "Old Wick"; actor = wick;
+     page after {
+       entry = true; when ("flag.cleared-wisp-ring", eq, 1);
+       speaker = "Old Wick";
+       text = "The wisps are home. Have some oil, on the house. (It is not on the house.)";
+       next = end; shop = true;
+     }
+     page before {
+       entry = true; speaker = "Old Wick";
+       text = "Oil, lantern oil! Refills a brush. Does not refill a wisp.";
+       next = end; shop = true;
+     }
+   }
    lore moth-diary {
      name = "A Moth's Diary";
      text = "Day 1: ate light. Day 2: ate more light. Day 3: the tanuki arrived and I wrote everything down. Day 4: I am a footnote now.";
@@ -61,7 +84,7 @@ mod lantern-moth {
      name = "The Wisp Ring";
      at = (-56, 0, -24); radius = 9;
      requires-region = moth-meadow;
-     requires-quest = moth-meadow-restored;
+     requires-quest = moth-meadow-restored; intro = wisp-ring;
      wave = wisp, 3;
      wave = wisp, 4 + imp, 1;
      coins = 30; xp = 2;

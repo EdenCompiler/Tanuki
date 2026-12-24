@@ -3,6 +3,10 @@
 #include "magic.h"
 #include "mod_content_ext.h"
 #include "mod_spell_ext.h"
+#include "mod_combat_ext.h"
+#include "mod_story_ext.h"
+#include "mod_lessons.h"
+#include "mod_material_ext.h"
 #include <stddef.h>
 #define MOD_MAX 32
 #define MOD_PARTS 24
@@ -17,6 +21,7 @@ typedef struct {
     char id[48];
     int count;
     Vec3 origin;
+    char material[48];
     ModPart parts[MOD_PARTS];
 } ModModel;
 typedef struct {
@@ -53,7 +58,7 @@ typedef struct { char id[48], name[64], description[160]; Vec3 center; float rad
 typedef struct { Species species; int count; } ModWaveGroup;
 typedef struct { ModWaveGroup groups[MOD_WAVE_GROUPS]; int group_count, total; } ModWave;
 typedef struct {
-    char id[48], name[64], require_region[48], require_quest[48];
+    char id[48], name[64], require_region[48], require_quest[48],intro[48],clear_story[48];
     Vec3 at;
     float radius;
     int wave_count, coins, xp;
@@ -95,6 +100,10 @@ typedef struct {
     ModEventRegistry events;
     ModContentExt extension;
     ModSpellExtRegistry spell_extensions;
+    ModCombatRegistry combat_ext;
+    ModStoryExt stories;
+    ModLessonRegistry lessons;
+    ModMaterialRegistry materials;
 } ModRegistry;
 uint32_t mod_active_mask(const ModRegistry *);
 bool mod_import_portable(ModRegistry *,const char *directory,const void *bytes,size_t size,char error[160]);
@@ -103,6 +112,7 @@ bool mod_compile(ModRegistry *r, const char *text, char error[160]);
 bool mod_load_file(ModRegistry *r, const char *path, char error[160]);
 void mod_apply(const ModRegistry *r, Game *g);
 void mod_render(const ModRegistry *r, Mesh *m, Vec3 viewer);
+void mod_render_model(const ModModel *,Mesh *,Vec3 viewer);
 void mod_step(const ModRegistry *r, Game *g);
 bool mod_quest_complete(const Game *g, const ModQuest *q);
 const ModLore *mod_find_lore(const ModRegistry *r,Game *g,float reach);

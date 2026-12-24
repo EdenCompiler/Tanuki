@@ -277,3 +277,91 @@ callbacks, complete custom combat AI/lesson callback registration, and fully
 custom renderer/material/shader definitions remain beyond the bounded ModC
 interface. The story action persists a journal ID rather than implementing
 a full arbitrary story callback. Third-party Lisp source is not executed.
+
+## API 8: custom opponents, coaches, narrative and materials
+
+The [Arcane School](../examples/mods/arcane-school/mod.mc) example is an
+installable native mod containing all four new authoring subsystems.
+
+### Programmable combat
+
+Under `subsystem combat`, declare any number of reusable `attack` profiles
+(up to 32 registry entries). Each attack defines independent near/far ranges,
+windup, strike/recovery times, tracking, warning shape, target and geometry.
+Release, active and landing callback action blocks execute in the actual
+combat update. Custom foes and duelists bind to a qualified hostile actor;
+they are not limited to the stock move enum. Profiles include health, speed,
+range preferences, radius, damage, aggro and cooldown, name, epithet, taunt
+and defeat text.
+
+The decision VM evaluates authored conditions and scores using distances,
+health fraction, time, phase age/progress, attack count, delta time, damage,
+and eight persistent registers. Composable arithmetic, comparison, Boolean
+and trigonometric expressions compile to verified bounded RPN. Attack
+actions encompass hits, walking, leaping, teleporting, magical projectiles,
+bursts, register operations, healing and pushes. The actor keeps its phase
+and registers through saves; custom magic projectiles use game collision,
+identity and damage handling.
+
+```c
+attack gale {
+    near = 2; far = 14; windup = .9; strike = .5; recover = 1;
+    track = .5; aim = player; radius = 3;
+    release { burst(self,1.6,.4); }
+    land { hit(mark,3,damage); state_add(0,1); }
+}
+duelist opponent {
+    actor = rival; hp = 17; speed = 4; radius = .7; keep = 5;
+    damage = 1; move = gale;
+    decision { when = lt(reg(0),1); score = 10; move = gale; }
+}
+```
+
+### Lessons
+
+`subsystem training` registers custom courses, each containing its own
+practice props, ordered steps, setup actions, game-mode restrictions, marker,
+instructions, keys, Mandala or Loom recipe and completion predicates. Players
+can launch them from **Training Grove → Mod lessons**. The in-game coach
+shows instructions and recipe matching on PC and mobile. Predicates compose
+across events, movement/distance, elapsed time, viewing direction, jump,
+roll, combo, hits, guard breaking, lit props, field counts, draft and cast
+matching, and resource use. Setup callbacks populate props and set up
+relevant player or object state. Completion IDs persist with the adventure.
+
+### Stories and conversations
+
+`story` declares a page sequence triggered by a native story action or
+encounter intro/clear callback. `conversation` binds to a live friendly
+mod actor. Pages and choices support conditional predicates, explicit
+destinations, world effects and shop transitions. Effects stage until
+a branch resolves, then commit transactionally; a failed affordability
+check cannot commit partial payments. Page and staged effects survive saves.
+Original Lantern Moth Wisp Ring story and Old Wick branches demonstrate the
+source-style narrative.
+
+### Custom materials and shaders
+
+Declare `material` in `subsystem assets`, and bind it to any static
+`model` or individual hierarchical `rig` part with `material = id;`.
+Material graphs compose procedural texture fields, color ramps, normal
+height maps, roughness, metallic and occlusion fields, repeat scales,
+opacity and the usual Leaf optical properties. Separate validated Leaf
+shader source supports surface, vertex and effect stages. Only the bound
+draw uses its cached custom shader/material pipeline, preserving neighboring
+stock rendering and the mobile economical path. Failed GPU compilation
+falls back to CPU-sampled pigment and optical parameters.
+
+### Limits and verification
+
+Native mods are programmable inside the game, but they cannot execute host
+machine code or access the operating system. Combat and lesson callbacks
+use a bounded expression/action and predicate VM rather than arbitrary
+Lisp closure execution; advances and graphics are still resource-limited.
+This preserves sandbox safety, particularly on low-memory mobile devices.
+
+R39 fixtures compare six Gale Fold phases, eight original coach ticks,
+both Wisp Ring cards and both conditional Old Wick callbacks. Native GL
+validation measured custom vertex displacement without moving neighboring
+stock geometry, and verified both desktop and mobile-profile shader paths.
+World saves now use version 69 with prior v68 compatibility.

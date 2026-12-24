@@ -5,8 +5,6 @@
 typedef enum { MOD_ENTITY_NONE,MOD_ENTITY_HERO,MOD_ENTITY_ACTOR,MOD_ENTITY_COLD,MOD_ENTITY_OBJECT,
     MOD_ENTITY_BUILDING,MOD_ENTITY_PROJECTILE,MOD_ENTITY_LOOT,MOD_ENTITY_REWARD,MOD_ENTITY_MONUMENT } ModEntityKind;
 typedef struct {uint32_t id;ModEntityKind kind;Vec3 position;int subtype;float distance;} ModWorldEntity;
-typedef struct {char op[24],target[64],arg[160];float value;Vec3 position;bool has_position;} ModWorldAction;
-enum { MOD_WORLD_BATCH_LIMIT=24 };
 bool mod_world_state_valid(const ModWorldState *state);
 bool mod_world_entity(const Game*g,const char*target,ModWorldEntity*out);
 unsigned mod_world_entities(const Game*g,ModEntityKind kind,Vec3 position,float range,ModWorldEntity*out,unsigned capacity);

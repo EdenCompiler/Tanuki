@@ -1,6 +1,8 @@
 #ifndef TANUKI_TRAINING_H
 #define TANUKI_TRAINING_H
 #include "world.h"
+#include "mod_lesson_state.h"
+typedef struct ModLesson ModLesson;
 
 enum { TRAINING_LESSON_COUNT = 10, TRAINING_DUMMY_ROLE = 254 };
 typedef enum { TRAIN_PLAY, TRAIN_DRAW, TRAIN_JOURNAL, TRAIN_MAP, TRAIN_PAUSE, TRAIN_OTHER } TrainingView;
@@ -36,9 +38,17 @@ typedef struct {
     int rice, pots;
     unsigned events;
     Vec3 last_position;
+    const ModLesson *custom;
+    TrainingLesson custom_lesson;
+    TrainingStep custom_step;
+    ModLessonProgress custom_done;
+    bool custom_clear_page;
 } Training;
 extern const TrainingLesson training_lessons[TRAINING_LESSON_COUNT];
 void training_start(Training *state, Game *g, int lesson, bool sequential);
+void training_start_custom(Training *state,Game *g,const ModLesson *lesson);
+const TrainingLesson *training_lesson_view(const Training *state);
+School training_recipe_school(const Training *state);
 const TrainingStep *training_step(const Training *state);
 bool training_update(Training *state, Game *g, const TrainingFrame *frame, float dt);
 bool training_marker(const Training *state, const Game *g, Vec3 *marker);

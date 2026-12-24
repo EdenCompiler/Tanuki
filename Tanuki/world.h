@@ -15,6 +15,9 @@
 #include "source_vfx_state.h"
 #include "mod_events.h"
 #include "mod_world_state.h"
+#include "mod_story_state.h"
+#include "mod_combat_state.h"
+#include "mod_lesson_state.h"
 #define TERRAIN_CELLS 360
 #define TERRAIN_STRIDE 361
 #define TERRAIN_SIZE 3600.0f
@@ -598,6 +601,9 @@ typedef struct {
     uint16_t mod_seen_shrines;
     bool mod_tracking;
     char mod_seen_region[48];
+    _Alignas(8) ModCombatState mod_combat_state;
+    ModStoryState mod_story;
+    ModLessonProgress mod_lessons;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

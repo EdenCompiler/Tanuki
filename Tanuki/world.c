@@ -1,4 +1,8 @@
+#include "mod_story_ext.h"
+#include "mod_combat_state.h"
+#include "mod_lesson_state.h"
 #include "mod_world.h"
+#include "mod_combat_ext.h"
 #include "soundscape.h"
 #include "chronicle.h"
 #include "economy.h"
@@ -888,7 +892,8 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
         source_civic_damage(g,SHOT_SOLDIER,(int)(c-g->creatures),fminf(amount,max_dealt)*.25f);
         return before-c->hp;
     }
-    const SourceCombatFoe *source=source_foe(g,c->species);
+    bool custom=mod_combat_bound(c);
+    const SourceCombatFoe *source=custom?NULL:source_foe(g,c->species);
     float scale=source?source_foe_scale(g,c)*.25f:1.f;
     bool dot=(flags&(DAMAGE_DOT|DAMAGE_FIELD))!=0,marked=!dot&&!(flags&DAMAGE_WEAVE)&&elemental_marked(g,c);
     if(c->shield&&!(flags&(DAMAGE_PIERCE|DAMAGE_BREAK))){
@@ -924,6 +929,7 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
         c->hp=fminf(before_hp,fmaxf(c->hp,floor));
     }
     float dealt=before_hp-c->hp;
+    if(custom)mod_combat_on_hurt(g,c,dealt,dot);
     if(source&&dealt>0&&c->species==REDACTOR)g->source_foe_life[c-g->creatures].gape_until=g->time+1.f;
     if(source&&(flags&DAMAGE_BREAK))c->shield=false;
     if(source&&dealt>0&&!dot&&!source->poise&&c->attack>=0&&xzdist(c->body.pos,g->hero.body.pos)<16){
@@ -935,16 +941,17 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
         community_alarm(g, c->town);
     }
     if(!dot)game_burst(g, vadd(c->body.pos, V3(0, .7f, 0)), RGB(.94f, .6f, .29f), 5);
-    if (c->hp <= 0 && beast_begin_gape(g, c))
+    if (c->hp <= 0 && !custom && beast_begin_gape(g, c))
         return dealt;
     if (c->hp <= 0) {
-        if(!source_physics_active(g))beast_release_brood(g, c);
+        if(!custom&&!source_physics_active(g))beast_release_brood(g, c);
         life_depart(g,c,true);
+        if(custom)mod_combat_on_death(g,c);
         c->alive = false;
         if(source)source_foe_die(g,c);
         g->defeated++;
         community_raid_defeat(g, c);
-        if (c->hostile&&(!g->terrain->reference_grid||g->mode!=STORY||source))
+        if (c->hostile&&(!g->terrain->reference_grid||g->mode!=STORY||source||custom))
             deeds_note(g, DEED_EVENT_FOE, c->species);
         if (c->citizen && c->town >= 0) {
             Town *v = &g->towns[c->town];
@@ -959,7 +966,7 @@ float game_damage_status_limit(Game *g,Creature *c,float amount,unsigned flags,f
             v->trust -= 12;
         }
         if (c->hostile && (g->mode == STORY || g->mode == SANDBOX)) {
-            if(source){
+            if(custom){g->hero.xp+=12;g->hero.coins+=2;}else if(source){
                 gear_source_rewards(g,c);
                 gear_loot(g,c);
                 g->combat.hitstop=fmaxf(g->combat.hitstop,.07f);
@@ -1176,7 +1183,7 @@ static void step_shots(Game *g,float dt){
                     source_bolt=c->seed==v->seed&&source_foe_hit_hearts(g,c->species)>0;
                 }
             }
-            outcome=foe_ai_outcome(g,source_bolt?combat_receive_source_projectile(g,contact,s->power*.1f):combat_receive(g,NULL,contact,s->power));break;
+            outcome=foe_ai_outcome(g,(source_bolt||mod_combat_projectile(g,i))?combat_receive_source_projectile(g,contact,s->power*.1f):combat_receive(g,NULL,contact,s->power));break;
         }
         case SHOT_CREATURE:{
             Creature *c=&g->creatures[hit.index];
@@ -1276,6 +1283,20 @@ static void step_creatures(Game *g, float dt) {
         if(c->species==MOTH_SPIRIT||((!g->seed||g->terrain->reference_grid)&&c->species==WISP&&c->shrine>0&&c->shrine<=8))continue;
         if (g->mode == TRAINING && c->role == 254)
             continue;
+        if(mod_combat_bound(c)) {
+            Vec3 before=c->body.pos;
+            world_element_step(g,c,dt);
+            if(!c->alive)continue;
+            c->element_time=fmaxf(0,c->element_time-dt);
+            if(mod_combat_step(g,c,dt)) {
+                game_room_resolve(g,&c->body,before);
+                dungeon_resolve_move(g,&c->body,before);
+                water_magic_body(g,&c->body,dt);
+                water_wet_creature(g,c);
+                c->phase+=xzdist(before,c->body.pos)*4;
+                continue;
+            }
+        }
         if (ecology_move(g, c, dt))
             continue;
         float dist = xzdist(c->body.pos, h->body.pos);
@@ -1776,7 +1797,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 68 };
+enum { C_SAVE_VERSION = 69 };
 typedef struct {size_t begin,bytes;} SaveGap;
 #define OLD_BUILDINGS 144u
 #define OLD_ROADS 96u
@@ -1836,6 +1857,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 68 && h.size == offsetof(Game,mod_combat_state)) ||
                (h.version == 67 && h.size == offsetof(Game,mod_world)) ||
                (h.version == 66 && h.size == offsetof(Game,source_vfx)) ||
                (h.version == 65 && h.size == offsetof(Game,source_suspicion_at)) ||
@@ -1939,7 +1961,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
         if(m->initialized&&(!isfinite(m->pos.x)||!isfinite(m->pos.y)||!isfinite(m->pos.z)||!isfinite(m->yaw)||
             !isfinite(m->ready)||!isfinite(m->strike_at)||(m->striking&&!m->target_player&&!m->target_id)))return false;
     }
-    if(!conquest_valid(&tmp)||!mod_world_state_valid(&tmp.mod_world)||!mod_event_state_valid(&tmp.mod_event_state)||!memchr(tmp.mod_seen_region,0,sizeof tmp.mod_seen_region))return false;
+    if(!conquest_valid(&tmp)||!mod_world_state_valid(&tmp.mod_world)||!mod_combat_state_valid(&tmp.mod_combat_state)||!mod_story_state_valid(&tmp.mod_story)||!mod_lesson_progress_valid(&tmp.mod_lessons)||!mod_event_state_valid(&tmp.mod_event_state)||!memchr(tmp.mod_seen_region,0,sizeof tmp.mod_seen_region))return false;
     for(int i=0;i<SOURCE_VFX_CAPACITY;i++){const SourceVfxEvent *e=&tmp.source_vfx[i];if(e->active&&(e->kind>=SV_COUNT||e->hue>=SV_HUE_COUNT||!isfinite(e->born)||!isfinite(e->size)||!isfinite(e->life)||e->life<=0||e->size<=0||!isfinite(vlen(e->origin))||!isfinite(vlen(e->target))))return false;}
     if(tmp.pilgrimage.source_mode>3||tmp.pilgrimage.stage>pilgrimage_route_length(&tmp.pilgrimage))return false;
     unsigned tag=tmp.pilgrimage.dialogue_tag;

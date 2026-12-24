@@ -1,3 +1,4 @@
+#include "mod_combat_ext.h"
 #include "mod_world.h"
 #include "mod_api.h"
 #include "community.h"
@@ -188,7 +189,7 @@ static bool spawn_entity(Game*g,const char*ns,const char*kind,const char*arg,flo
         hostile=hostile||(i>=LANTERN_MOTH&&i<=OPEN_PARENTHESIS)||(i>=GREAT_ASTERISK&&i<=AMPERSAND);
         Creature*c=game_spawn(g,(Species)i,p,hostile,sapient&&!hostile,-1);if(!c)return false;
         int k=c-g->creatures;if(!g->source_actor_ids[k].id)g->source_actor_ids[k].id=entity_allocate(g);
-        if(*arg&&!eq(arg,"hostile")){char *sep=strchr(q,'/');if(sep)*sep='.';c->mod_actor=actor_hash(q);}if(value>0)c->hp=c->max_hp=value;return true;
+        if(*arg&&!eq(arg,"hostile")){char *sep=strchr(q,'/');if(sep)*sep='.';c->mod_actor=actor_hash(q);}mod_combat_init_actor(g,c);if(value>0)c->hp=c->max_hp=value;return true;
     }
     return false;
 }
