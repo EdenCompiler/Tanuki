@@ -625,6 +625,10 @@ bool model_wildlife_detail(Mesh *m,const Creature *c,ModelRoot root,float t,floa
     /* Juveniles use the original r2 .62 size on the same body plan, not a
        separate creature rig. Wild hawks are larger than woodland birds. */
     if(!ecology_adult(c)) root.scale*=.62f;
+    if(terrain&&terrain->reference_grid){
+        root.scale*=c->species==DEER?1.15f:c->species==WOLF?1.02f:c->species==HAWK?1.55f:1.f;
+        return model_source_wildlife(m,c->species,root,t,gait>.001f?1.f:0.f,c->phase*.25f,detail);
+    }
     switch(c->species) {
     case FOX: case WOLF: case DEER: {
         Color fur=c->species==FOX?RGB(.85f,.37f,.13f):

@@ -122,7 +122,7 @@ typedef struct {
     bool resident_shop_open;
     bool debug, low_end, cheap_shadows, ptbr, show_keyboard, mobile, scene_ready, quit, editing;
     Input mobile_input; /* Last sampled touch state, used only for visual feedback. */
-    float cast_motion, apparatus_clock, hero_idle, hero_hurt, hero_landing, hero_air, hero_glide, hero_talk_age;
+    float cast_motion, apparatus_clock, hero_idle, hero_hurt, source_hurt_at, hero_landing, hero_air, hero_glide, hero_talk_age;
     PokoContacts poko_contacts;
     ActorMotion actor_motion[MAX_CREATURES];
     LeafFrameLod actor_lod[MAX_CREATURES];

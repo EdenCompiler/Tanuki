@@ -373,44 +373,32 @@ LeafAtmosphere valley_atmosphere(Vec3 pos,float clock,Weather weather,bool livin
     return a;
 }
 
-static void particle_quad(Mesh *m, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Color color) {
-    Vec3 normal = vunit(vcross(vsub(b,a),vsub(d,a)));
-    Vertex v[] = {{a,normal,color},{b,normal,color},{c,normal,color},{d,normal,color}};
-    mesh_triangle(m,v[0],v[1],v[2]);
-    mesh_triangle(m,v[0],v[2],v[3]);
-}
-void climate_particles(Mesh *m, Vec3 focus, Vec3 view_right, Weather weather, float clock, bool low_end) {
-    if (weather.kind == WEATHER_CLEAR || weather.strength <= .02f || !isfinite(clock))
-        return;
-    const int large_counts[] = {0,480,460,30,40,100};
-    const float rates[] = {0,1.3f,.21f,.08f,.13f,.20f};
-    const float radii[] = {0,13,14,14,15,12};
-    const float sizes[] = {0,.035f,.075f,2.4f,1.7f,.09f};
-    const float heights[] = {0,13,10,2.5f,3.8f,7};
-    const Color colors[] = {{0,0,0,0},{.72f,.82f,1,.50f},{.95f,.97f,1,.9f},
-                      {.82f,.86f,.92f,.085f},{.88f,.72f,.50f,.105f},{1,.65f,.81f,.75f}};
-    WeatherKind k = weather.kind;
-    if ((unsigned)k >= sizeof large_counts / sizeof *large_counts)
-        return;
-    int count = (int)(large_counts[k] * clampf(weather.strength,0,1) * (low_end ? .34f : 1));
-    for (int i = 0; i < count; ++i) {
-        float phase = leaf_unit(leaf_hash2(i,57)) + clock * rates[k];
-        float cell = floorf(phase);
-        float local = phase - cell;
-        int32_t cycle = (int32_t)fmodf(cell, 100000);
-        float x = (2 * leaf_unit(leaf_hash2(i,cycle + 13)) - 1) * radii[k];
-        float z = (2 * leaf_unit(leaf_hash2(i,cycle + 293)) - 1) * radii[k];
-        /* Camera-relative emitter with deterministic per-particle drift. */
-        Vec3 center = vadd(focus,V3(x + local * .9f, (1-local)*heights[k]-.5f,z));
-        float width = sizes[k] * (.7f + .6f*leaf_unit(leaf_hash2(i,107)));
-        float height = k == WEATHER_RAIN ? .43f : width;
-        Vec3 side = vmul(view_right,width);
-        Vec3 up = V3(k == WEATHER_RAIN ? .09f : 0, height, 0);
-        Color color = colors[k];
-        color.a *= smoothstep(0,.08f,local) * (1-smoothstep(.9f,1,local));
-        particle_quad(m,vsub(vsub(center,side),up),vsub(vadd(center,side),up),
-                      vadd(vadd(center,side),up),vadd(vsub(center,side),up),color);
+bool climate_weather_emitter(Weather weather,Vec3 p,LeafEmitter*out){
+    float n=fmaxf(0,weather.strength);if(!out||n<.02f)return false;
+    switch(weather.kind){
+    case WEATHER_RAIN:*out=(LeafEmitter){.kind=LEAF_RAIN,.origin=p,.count=(unsigned)nearbyintf(80+420*n),.radius=13,.size=.04f,.speed=15,.gravity=.55f,.from=RGBA(.72f,.82f,1,.7f),.to=RGBA(.72f,.82f,1,.7f),.seed=31};return true;
+    case WEATHER_SNOW:*out=(LeafEmitter){.kind=LEAF_SNOW,.origin=p,.count=(unsigned)nearbyintf(60+440*n),.radius=14,.size=.11f,.speed=13,.gravity=7,.from=RGBA(.95f,.97f,1,1),.to=RGBA(.95f,.97f,1,1),.seed=37};return true;
+    case WEATHER_MIST:*out=(LeafEmitter){.kind=LEAF_SMOKE,.origin=vadd(p,V3(0,.4f,0)),.count=(unsigned)nearbyintf(8+22*n),.radius=14,.size=3.6f,.speed=.4f,.gravity=9,.from=RGBA(.82f,.86f,.92f,.22f*n),.to=RGBA(.82f,.86f,.92f,0),.seed=41};return true;
+    case WEATHER_DUST:*out=(LeafEmitter){.kind=LEAF_SMOKE,.origin=vadd(p,V3(0,.3f,0)),.count=(unsigned)nearbyintf(10+30*n),.radius=15,.size=2.4f,.speed=.8f,.gravity=5,.from=RGBA(.88f,.72f,.5f,.3f*n),.to=RGBA(.8f,.6f,.4f,0),.seed=43};return true;
+    case WEATHER_BLOSSOM:*out=(LeafEmitter){.kind=LEAF_PETAL,.origin=p,.count=(unsigned)nearbyintf(20+80*n),.radius=12,.size=.12f,.speed=9,.gravity=8,.from=RGBA(1,.58f,.76f,1),.to=RGBA(1,.85f,.9f,1),.seed=47};return true;
+    default:return false;
     }
+}
+void climate_particles(Mesh *m,Vec3 focus,Vec3 view_right,Weather weather,float clock,bool low_end){
+    LeafEmitter e;if(!isfinite(clock)||!climate_weather_emitter(weather,focus,&e))return;
+    LeafParticlePass pass={view_right,V3(0,1,0),low_end?160:512,low_end};
+    /* Preserve the shader's pure source simulation; a bounded CPU sample
+       produces six vertices for each drop/flake and avoids expensive opaque meshes. */
+    if(e.kind==LEAF_RAIN||e.kind==LEAF_SNOW){
+        unsigned stride=(e.count+pass.remaining-1)/pass.remaining;if(stride<1)stride=1;
+        for(unsigned i=0;i<e.count;i+=stride){LeafParticleSample q;if(!leaf_particle_sample(&e,clock,i,&q))continue;
+            float dist=xzdist(focus,q.position);q.color.a*=smoothstep(1.5f,6,dist);if(q.color.a<.006f)continue;
+            Vec3 side=vmul(view_right,q.size*(e.kind==LEAF_RAIN?.35f:1)),up=e.kind==LEAF_RAIN?vmul(q.axis,q.stretch):V3(0,q.size,0);
+            Vec3 normal=vunit(vcross(side,up));Color edge=q.color;edge.a*=.12f;
+            Vertex a={vsub(vsub(q.position,side),up),normal,edge},b={vadd(vsub(q.position,up),side),normal,edge},c={vadd(vadd(q.position,side),up),normal,q.color},d={vadd(vsub(q.position,side),up),normal,q.color};
+            mesh_triangle(m,a,b,c);mesh_triangle(m,a,c,d);
+        }
+    }else leaf_emitter_paint(m,&pass,&e,clock);
 }
 /* Soft, stable, camera-facing storybook particles: original player,
    region and shrine layers, with a bounded budget on the low profile. */

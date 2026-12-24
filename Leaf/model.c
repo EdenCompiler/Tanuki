@@ -18,8 +18,8 @@ void mesh_plant_pigment(Mesh *m,size_t first,float bark,float foliage) {
     }
 }
 void mesh_architecture_pigment(Mesh *m,size_t first,LeafPaintPattern pattern){
-    if(!m||pattern<LEAF_PAINT_PLASTER||pattern>LEAF_PAINT_EARTH)return;
-    for(size_t i=first;i<m->count;i++){m->v[i].art[2]=(uint8_t)(24*pattern);m->v[i].art[3]=0;}
+    if(!m||pattern<LEAF_PAINT_PLASTER||pattern>LEAF_PAINT_COBBLE)return;
+    for(size_t i=first;i<m->count;i++){m->v[i].art[2]=(uint8_t)(pattern<=LEAF_PAINT_EARTH?24*pattern:pattern);m->v[i].art[3]=0;}
 }
 void mesh_storybook_pigment(Mesh *m,size_t first,float retention) {
     mesh_retain_color(m,first,retention);

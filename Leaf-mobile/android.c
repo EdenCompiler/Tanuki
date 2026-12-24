@@ -204,6 +204,13 @@ static void assets(Mobile *m) {
         }
     }
 }
+static bool android_reference_paint_read(void *context,const char *path,uint8_t *out,size_t n){
+    AAsset *a=AAssetManager_open((AAssetManager*)context,path,AASSET_MODE_BUFFER);
+    if(!a)return false;
+    const void *buf=AAsset_getBuffer(a);bool ok=buf&&(size_t)AAsset_getLength(a)==n;
+    if(ok)memcpy(out,buf,n);AAsset_close(a);return ok;
+}
+
 static bool open_window(Mobile *m) {
     if (!m->os->window)
         return false;
@@ -265,6 +272,7 @@ static bool open_window(Mobile *m) {
         LOG("App initialization failed");
         return false;
     }
+    renderer_reference_paint_load(&m->app->renderer,android_reference_paint_read,m->os->activity->assetManager);
     assets(m);
     app_start(m->app, STORY, TANUKI, 0);
     m->app->screen = TITLE;

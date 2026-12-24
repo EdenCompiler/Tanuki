@@ -1,3 +1,4 @@
+#include "source_vfx.h"
 #include "kinetics.h"
 #include "magic.h"
 #include "chronicle.h"
@@ -347,6 +348,7 @@ void landmarks_source_shrine_step(Game *g){
         g->shrine_solved|=1u<<k;g->deeds.praise+=2;g->colours++;
         const ShrineDef *s=shrine_defs+k;
         Vec3 p=V3(s->x,terrain_height(g->terrain,s->x,s->z),s->z);
+        Vec3 pillar=vadd(p,V3(0,1,0)),shock=vadd(p,V3(0,.3f,0));source_vfx_emit(g,SV_PILLAR,SV_GOLD,pillar,pillar,3,1.6f,0);source_vfx_emit(g,SV_SHOCK,SV_GOLD,shock,shock,18,1.4f,0);source_vfx_emit(g,SV_FLASH,SV_GOLD,pillar,pillar,.5f,.9f,0);
         game_burst(g,p,RGB(1,.76f,.35f),24);
         char event[96];snprintf(event,sizeof event,"%s is restored!",s->title);
         chronicle_player(g,-1,200+k,event);game_history(g,event);game_notice_for(g,event,7);

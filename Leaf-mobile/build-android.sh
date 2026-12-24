@@ -22,6 +22,7 @@ for source in Leaf/*.c; do
 done
 if [ -n "${LEAF_NATIVE_OBJECT:-}" ]; then set -- "$@" "$LEAF_NATIVE_OBJECT"; fi
 cp -R mods "$OUT/assets/"
+if [ -d assets/reference-paint ]; then cp -R assets/reference-paint "$OUT/assets/"; fi
 if [ -f assets/reference-sculpts.lmf6 ]; then cp assets/reference-sculpts.lmf6 "$OUT/assets/"; fi
 if [ -f assets/reference-terrain.ltg ]; then cp assets/reference-terrain.ltg "$OUT/assets/"; fi
 if [ -f assets/reference-scenery-mobile.lsc ]; then cp assets/reference-scenery-mobile.lsc "$OUT/assets/"; fi

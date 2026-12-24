@@ -1,3 +1,4 @@
+#include "source_vfx.h"
 #include "projectile_trace.h"
 #include "soundscape.h"
 #include "foe_ai.h"
@@ -45,6 +46,7 @@ void combat_status_event(Game *g,const Creature *foe,float amount,unsigned kind)
 }
 void combat_block_event(Game *g,const Creature *foe){
     combat_status_event(g,foe,0,COMBAT_LABEL_BLOCK);
+    Vec3 source=vadd(foe->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_BURST,SV_GOLD,source,source,.7f,.35f,0);
     game_burst(g,vadd(foe->body.pos,V3(0,.72f,0)),RGB(1,.73f,.28f),6);
     sound_emit(g,LEAF_CUE_IMPACT,foe->body.pos,.44f,true);
 }
@@ -53,6 +55,8 @@ void combat_defence_event(Game *g,bool mirror){
     sound_emit(g,LEAF_CUE_WARD,g->hero.body.pos,.68f,false);
 }
 void combat_damage_event(Game *g,const Creature *foe,float amount){
+    if(g->terrain&&g->terrain->reference_grid&&foe->hostile&&amount>0){float scale=source_foe_scale(g,foe),dealt=scale>0?amount/scale:amount*.25f;Vec3 p=vadd(foe->body.pos,V3(0,.72f,0));
+        source_vfx_emit(g,SV_BURST,SV_SPARK,p,p,fminf(1.7f,.55f+.15f*dealt),.45f,0);source_vfx_emit(g,SV_SLASH,SV_SPARK,p,p,fminf(1.6f,.7f+.1f*dealt),.28f,0);}
     if(!g->combat.in_claw_contact&&foe->hostile&&amount>=.9f)
         impact(g,vadd(foe->body.pos,V3(0,.72f,0)),0,amount,.65f,4);
 }
@@ -208,6 +212,7 @@ static void strike(Game *g){
     hit|=kinetic_player_blow(g,forward,spin,reach,spin?7:4);
     c->shake=hit?.45f:.04f;
     if(hit)c->hitstop=fmaxf(c->hitstop,spin?.075f:.045f);
+    Vec3 p=vadd(h->body.pos,V3(0,.75f,0));source_vfx_emit(g,SV_CLAW,SV_MOON,p,vadd(p,forward),spin?2.2f:1.7f,.24f,spin?2:c->slash_index==2?1:0);
     game_burst(g,vadd(h->body.pos,vadd(vmul(forward,spin?.4f:1),V3(0,.76f,0))),RGB(.92f,.76f,.45f),spin?8:4);
 }
 void combat_tick(Game *g){
@@ -235,6 +240,8 @@ static Color spell_impact_color(Element e){
 void combat_spell_impact(Game *g,Vec3 point,Vec3 velocity,Element element,float power,bool surface){
     float size=clampf(.35f+.09f*power,.45f,1.35f);
     impact(g,point,atan2f(velocity.x,velocity.z),power,size,(uint8_t)(5+element));
+    SourceVfxHue hue=element==FIRE?SV_FIRE_HUE:element==WATER?SV_TIDE:element==ICE||element==COLD?SV_FROST:element==STEAM?SV_STEAM_HUE:element==CHARGE||element==CONDUCTIVE?SV_STORM:SV_MOON;
+    source_vfx_emit(g,SV_BURST,surface?SV_DUST:hue,point,point,surface?.8f:.85f,surface?.4f:.45f,0);
     game_burst(g,point,spell_impact_color(element),surface?8:12);
     sound_emit(g,sound_element(element),point,.68f,true);
     if(!surface)g->combat.shake=fmaxf(g->combat.shake,.20f*size);
@@ -243,18 +250,19 @@ void combat_spell_impact(Game *g,Vec3 point,Vec3 velocity,Element element,float 
  * ignores their zero damage and the existing runtime/save layout stays. */
 enum {IMPACT_SHOCK=32,IMPACT_INK=33};
 void combat_ground_impact(Game *g,Vec3 point,float radius){
-    impact(g,point,0,0,radius,IMPACT_SHOCK);
+    impact(g,point,0,0,radius,IMPACT_SHOCK);source_vfx_emit(g,SV_SHOCK,SV_EARTH,point,point,radius,.42f,0);
     g->combat.shake=fmaxf(g->combat.shake,.45f);
 }
 void combat_ink_impact(Game *g,Vec3 point,Vec3 velocity){
     impact(g,point,atan2f(velocity.x,velocity.z),0,.95f,IMPACT_INK);
-    game_burst(g,point,RGB(.72f,.42f,1),10);
+    source_vfx_emit(g,SV_BURST,SV_MOON,point,point,.45f,.25f,0);game_burst(g,point,RGB(.72f,.42f,1),10);
     sound_emit(g,LEAF_CUE_STRIKE,point,.38f,true);
 }
 void combat_shell_effects(const Game *g,Mesh *m,bool low,bool reduced){
     float brightness=reduced?.45f:1;
     for(int i=0;i<COMBAT_IMPACT_LIMIT;i++){
         const CombatImpact *e=&g->combat.impacts[i];
+        if(g->terrain->reference_grid&&e->kind==IMPACT_SHOCK)continue; /* typed source shell above */
         if(e->kind!=IMPACT_SHOCK&&e->kind!=IMPACT_INK&&e->kind!=COMBAT_LABEL_WARD&&e->kind!=COMBAT_LABEL_MIRROR)continue;
         float p=(g->time-e->born)/.42f;if(p<0||p>=1)continue;
         float reach=e->size*fmaxf(.02f,1-(1-p)*(1-p)),fade=1-p;

@@ -1,3 +1,4 @@
+#include "source_vfx.h"
 #include "landmarks.h"
 #include "community.h"
 #include "gear.h"
@@ -2145,6 +2146,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         return true;
     }
     if (p == PROP_PULSE) {
+        if(source_magic(g)){Vec3 point=vadd(h->body.pos,V3(0,.12f,0));source_vfx_emit(g,SV_SHOCK,SV_MOON,point,point,3.2f,.65f,0);}
         for (int k = 0; k < g->creature_count; k++) {
             Creature *q = &g->creatures[k];
             if(source_magic(g)){
@@ -2158,11 +2160,13 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
         return true;
     }
     if (p == PROP_MENDING) {
+        if(source_magic(g)){Vec3 point=vadd(h->body.pos,V3(0,1,0));source_vfx_emit(g,SV_HEAL,SV_LEAF,point,point,1,.6f,0);}
         sound_emit(g,LEAF_CUE_HEAL,h->body.pos,.68f,false);
         h->hp = fminf(trial_active(g)?g->trial.health_limit:100, h->hp + (source_magic(g)?100.f*glyph_rank(g)->heal_cap/source_hero_hearts(g):new));
         return true;
     }
     if (p == PROP_PROTECTION || p == PROP_REFLECTION) {
+        if(source_magic(g)){Vec3 point=vadd(h->body.pos,V3(0,1,0));source_vfx_emit(g,SV_DOME,p==PROP_REFLECTION?SV_MIRROR:SV_GOLD,point,point,1,.6f,0);}
         sound_emit(g,LEAF_CUE_WARD,h->body.pos,.68f,false);
         float bonus = practice->branch == 2 ? practice->mastery * .2f : 0;
         if (p == PROP_REFLECTION)
@@ -2204,6 +2208,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
                     Vec3 dir=vsub(c->body.pos,h->body.pos);dir.y=0;
                     if(vlen(dir)>.01f)c->body.velocity=vadd(c->body.velocity,vmul(vunit(dir),2.f));
                 }
+                Vec3 point=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_PILLAR,SV_MOON,point,point,1.2f,.7f,0);
                 game_burst(g,c->body.pos,RGB(.95f,.73f,.55f),14);return true;
             }
             bool shield=c->shield;c->shield=false;
@@ -2220,6 +2225,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
             return true;
         case PROP_ROOTING:
             if(source_magic(g)){
+                Vec3 point=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_SIGIL,SV_MOON,point,point,1.2f,.7f,0);
                 float stun=(float[]){.45f,.70f,1,1.35f,1.7f}[rank-1];
                 if(source_foe_poise(g,c))stun=.45f;
                 if(!(c->species==REDACTOR&&c->attack!=0)){
@@ -2231,7 +2237,7 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
             /* fall through */
         case PROP_SIGNATURE:
             if(p==PROP_SIGNATURE){
-                elemental_mark(g,c);game_burst(g,c->body.pos,RGB(.95f,.73f,.30f),12);return true;
+                elemental_mark(g,c);if(source_magic(g)){Vec3 point=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_SIGIL,SV_GOLD,point,point,1.2f,.7f,0);}game_burst(g,c->body.pos,RGB(.95f,.73f,.30f),12);return true;
             }
             c->status_time = 3;
             break;

@@ -30,7 +30,9 @@ void mesh_plant_pigment(Mesh *m,size_t first,float bark,float foliage);
 /* Pixel-scale brush patterns for a baked procedural architecture batch.
    Tag occupies the bark lane on nonplant mesh ranges; no new Vertex bytes. */
 typedef enum {LEAF_PAINT_PLASTER=1,LEAF_PAINT_BRICK,LEAF_PAINT_CUTSTONE,
-              LEAF_PAINT_TIMBER,LEAF_PAINT_SHINGLE,LEAF_PAINT_THATCH,LEAF_PAINT_EARTH} LeafPaintPattern;
+              LEAF_PAINT_TIMBER,LEAF_PAINT_SHINGLE,LEAF_PAINT_THATCH,LEAF_PAINT_EARTH,LEAF_PAINT_STONE,LEAF_PAINT_STRAW,LEAF_PAINT_SLATE,LEAF_PAINT_CLOTH,
+              LEAF_PAINT_ROAD_STONE,LEAF_PAINT_ROAD_STRAW,LEAF_PAINT_BOARDWALK,LEAF_PAINT_TERRACOTTA,
+              LEAF_PAINT_GLYPH_PAVING,LEAF_PAINT_FORGE_PAVING,LEAF_PAINT_FROST_PAVING,LEAF_PAINT_COBBLE} LeafPaintPattern;
 void mesh_architecture_pigment(Mesh *m,size_t first,LeafPaintPattern pattern);
 /* Source-authored matte illustration, separate from procedural bark/stone. */
 void mesh_storybook_pigment(Mesh *m,size_t first,float retention);

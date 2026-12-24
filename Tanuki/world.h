@@ -12,6 +12,7 @@
 #include "polity_state.h"
 #include "story_state.h"
 #include "creative_state.h"
+#include "source_vfx_state.h"
 #define TERRAIN_CELLS 360
 #define TERRAIN_STRIDE 361
 #define TERRAIN_SIZE 3600.0f
@@ -588,6 +589,7 @@ typedef struct {
     int8_t source_last_weaving_loss;
     float source_last_weaving_until;
     float source_claw_alarm[TOWN_COUNT];
+    _Alignas(8) SourceVfxEvent source_vfx[SOURCE_VFX_CAPACITY];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

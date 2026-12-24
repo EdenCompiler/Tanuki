@@ -1,0 +1,22 @@
+;;;; Original R39 authored wildlife DSL matrices, independent of C geometry.
+(require :asdf)
+(pushnew (uiop:ensure-directory-pathname (first (uiop:command-line-arguments))) asdf:*central-registry* :test #'equal)
+(handler-bind ((style-warning #'muffle-warning)) (asdf:load-system :tanuki))
+(in-package :tanuki)
+(with-open-file (out (second (uiop:command-line-arguments)) :direction :output :if-exists :supersede)
+  (format out "/* Executed R39 wildlife authored model-part transforms. */~%static const SourceWildFrame wildframes[]={~%")
+  (loop for species in '(:wild-fox :wild-wolf :wild-deer :frontier-hare :frontier-bird :wild-hawk) for k from 0 do
+    (dotimes (i 12)
+      (let* ((clock (* .17f0 i)) (moving (if (evenp i) 1f0 0f0)) (walk (* i .31f0))
+             (parts (case species
+                      (:frontier-hare (frontier-hare (mat4-identity) clock moving))
+                      (:frontier-bird (frontier-bird (mat4-identity) clock))
+                      (:wild-hawk (wild-hawk-rig (mat4-identity) clock))
+                      (otherwise (wild-quadruped (mat4-identity) clock moving species walk)))))
+        (format out "{~D,~,8Ff,~,8Ff,~,8Ff,~D,{~%" k clock moving walk (length parts))
+        (dolist (part parts)
+          (let* ((inst (model-part-inst part)) (mx (draw-inst-matrix inst)) (color (draw-inst-color inst)))
+            (format out "{{~{~,8Ff,~}},{~{~,8Ff,~}}},~%" (coerce mx 'list) (list (v4-x color) (v4-y color) (v4-z color) (v4-w color)))))
+        (format out "}},~%"))))
+  (format out "};~%"))
+(uiop:quit 0)

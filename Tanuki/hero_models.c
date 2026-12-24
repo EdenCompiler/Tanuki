@@ -7,6 +7,7 @@
 #include "models.h"
 #include "sculpts.h"
 #include "poses.h"
+#include "gear.h"
 #include "../Leaf/geometry.h"
 #include "../Leaf/deform.h"
 #include "../Leaf/fxgeo.h"
@@ -18,8 +19,10 @@ static Mesh economy_face[5],economy_body,economy_ear,economy_paw;
 static bool hero_economy,hero_economy_ready;
 void hero_models_economy(bool enabled){hero_economy=enabled;}
 static const Mesh *eco(const Mesh *base,const Mesh *small){return hero_economy&&small->count?small:base;}
-static Mesh poko_face[5], poko_face_lite[5], poko_body, poko_ear, poko_paw, serpent_skull, serpent_jaw, woven_tunic, rig_egg;
+static Mesh poko_face[5], poko_face_lite[5], poko_body, poko_ear, poko_paw, serpent_skull, serpent_jaw, serpent_hand[2], woven_tunic, rig_egg;
 static Mesh kasa, fox_mask, poko_tails[7], moth_wings[2];
+/* A bounded lazy bank: source shape coordinates, economy/full geometry. */
+static Mesh serpent_tail_bank[2][SERPENT_BANK_COUNT][24];
 static bool ready;
 static const Color fur = {.48f, .30f, .17f, 1}, cream = {.92f, .73f, .48f, 1},
                    ink = {.045f, .027f, .024f, 1}, dark = {.14f, .085f, .065f, 1},
@@ -378,7 +381,9 @@ bool hero_models_init(void) {
         !mesh_isosurface(&serpent_jaw, jaw_sdf, jaw_paint, NULL,
                          (Bounds){V3(-.21f, -.14f, -.09f), V3(.21f, .06f, .58f)}, 28))
         return false;
-    if (!mesh_parametric(&woven_tunic,tunic_surface,tunic_paint,NULL,36,40) ||
+    (void)leaf_reference_mesh("SERPENT-HAND-L",&serpent_hand[0]);
+    (void)leaf_reference_mesh("SERPENT-HAND-R",&serpent_hand[1]);
+    if ((!leaf_reference_mesh("CREATURE-CLOTH-BODY",&woven_tunic)&&!mesh_parametric(&woven_tunic,tunic_surface,tunic_paint,NULL,36,40)) ||
         !mesh_parametric(&rig_egg,egg_surface,NULL,NULL,16,10))
         return false;
     if ((!leaf_reference_mesh("KASA",&kasa)&&!mesh_parametric(&kasa, kasa_shape, kasa_paint, NULL, 72, 32)) ||
@@ -413,8 +418,10 @@ void hero_models_destroy(void) {
     for(int i=0;i<7;i++)mesh_free(&poko_tails[i]);
     mesh_free(&poko_ear);
     mesh_free(&poko_paw);
+    for(int lod=0;lod<2;lod++)for(int bank=0;bank<SERPENT_BANK_COUNT;bank++)for(int frame=0;frame<24;frame++)mesh_free(&serpent_tail_bank[lod][bank][frame]);
     mesh_free(&serpent_skull);
     mesh_free(&serpent_jaw);
+    mesh_free(&serpent_hand[0]);mesh_free(&serpent_hand[1]);
     mesh_free(&woven_tunic);
     mesh_free(&rig_egg);
     mesh_free(&kasa);
@@ -428,6 +435,33 @@ static Quat qmul(Quat a, Quat b) {
                   a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
                   a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
 }
+static Vec3 qapply(Quat q,Vec3 p){
+    Vec3 u=V3(q.x,q.y,q.z),t=vmul(vcross(u,p),2);
+    return vadd(p,vadd(vmul(t,q.w),vcross(u,t)));
+}
+static Quat source_euler(float pitch,float yaw,float roll){
+    return qmul(quat_axis(V3(0,1,0),yaw),qmul(quat_axis(V3(1,0,0),pitch),quat_axis(V3(0,0,1),roll)));
+}
+static Color brush_equipped(uint8_t id,bool snake){
+    switch(id){
+    case REED_BRUSH+1:return snake?RGB(.38f,.69f,.31f):RGB(.43f,.78f,.39f);
+    case EMBER_QUILL+1:return snake?RGB(.90f,.30f,.14f):RGB(.95f,.33f,.16f);
+    case STORM_BRUSH+1:return snake?RGB(.36f,.68f,.94f):RGB(.48f,.82f,1);
+    default:return snake?RGB(.48f,.30f,.17f):RGB(.50f,.32f,.21f);
+    }
+}
+static Color charm_equipped(uint8_t id){
+    switch(id){case JADE_CHARM+1:return RGB(.30f,.85f,.50f);case MOON_BELL+1:return RGB(1,.80f,.30f);case GLASS_TALISMAN+1:return RGB(.48f,.85f,1);default:return RGB(.65f,.60f,.52f);}
+}
+static Color wrap_equipped(uint8_t id,bool snake){
+    switch(id){
+    case WANDERER_SASH+1:return snake?RGB(.53f,.30f,.37f):RGB(.78f,.24f,.30f);
+    case WARDEN_WRAP+1:return snake?RGB(.25f,.37f,.47f):RGB(.26f,.62f,.44f);
+    case INKWEAVER_MANTLE+1:return snake?RGB(.38f,.30f,.58f):RGB(.43f,.34f,.83f);
+    default:return snake?RGB(.25f,.37f,.47f):RGB(.40f,.35f,.30f);
+    }
+}
+
 static Vec3 rot_x(Vec3 p, float a) {
     return V3(p.x, cosf(a) * p.y - sinf(a) * p.z, sinf(a) * p.y + cosf(a) * p.z);
 }
@@ -476,6 +510,12 @@ static void instance(Mesh *m, const Mesh *src, ModelRoot root, Vec3 p, Vec3 scal
     Quat q = qmul(quat_axis(V3(0, 1, 0), root.yaw + yaw),
                   qmul(quat_axis(V3(1, 0, 0), pitch), quat_axis(V3(0, 0, 1), roll)));
     mesh_append_pose(m, src, (Transform){model_point(root, p), vmul(scale, root.scale), q}, tint);
+}
+static void source_equipment_part(Mesh *m,ModelRoot r,Vec3 parent,Quat pq,const char *mesh,Vec3 offset,Vec3 scale,Quat local,Color tint,const char *surface,float emission){
+    const Mesh *src=leaf_unit_mesh_cached(mesh);if(!src)return;
+    size_t first=m->count;
+    mesh_append_pose(m,src,(Transform){model_point(r,vadd(parent,qapply(pq,offset))),vmul(scale,r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),qmul(pq,local))},tint);
+    if(surface){const LeafSurface *preset=leaf_surface_preset(!strcmp(surface,"timber")?"wood":surface);if(preset){LeafSurface material=*preset;material.emission=emission;mesh_surface_range(m,first,&material,false);}}
 }
 static void bone(Mesh *m, ModelRoot r, Vec3 a, Vec3 b, float ra, float rb, Color c) {
     Vec3 p[4] = {model_point(r, a), model_point(r, vlerp(a, b, .25f)),
@@ -679,6 +719,20 @@ void poko_contacts_step(PokoContacts *rig,const Terrain *terrain,ModelRoot root,
     }
     rig->ready=true;rig->terrain=terrain;rig->grounded=grounded;rig->last_root=root.origin;rig->last_yaw=root.yaw;
 }
+void poko_contacts_step_source(PokoContacts *rig,const Terrain *terrain,SourcePokoBody old,SourcePokoBody next,
+                               float time,float dt,bool waterwalk,bool free_walk){
+    if(!rig->ready)rig->source=(SourcePokoContacts){0};
+    poko_source_contact_update(&rig->source,old,next,terrain_height,terrain,time,dt,waterwalk,free_walk);
+    /* Source order FL FR BL BR maps to native storage BR BL FR FL. */
+    for(unsigned k=0;k<4;k++){
+        SourcePokoFoot f=rig->source.feet[k];
+        rig->feet[3-k]=(PawContact){f.point,f.origin,f.stance};
+    }
+    rig->phase=rig->source.phase;rig->turn=rig->source.turn;rig->lean=rig->source.lean;
+    rig->ready=rig->source.ready;rig->grounded=next.grounded;
+    rig->last_root=next.pos;rig->last_yaw=next.yaw;rig->last_speed=hypotf(next.vel.x,next.vel.z)/7.f;
+    rig->terrain=terrain;
+}
 static Vec3 paw_local(ModelRoot root,Vec3 p) {
     return vmul(rotate_y(vsub(p,root.origin),-root.yaw),1/root.scale);
 }
@@ -745,20 +799,20 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
     if(!outfit)outfit=standard;
     if(!ready&&!hero_models_init())return;
     float spin=pose.spin;
-    if(motion.combo)r.yaw+=pose.twist;
+    if(motion.combo&&!motion.source_rig)r.yaw+=pose.twist;
     if(motion.dodging)roll=pose.curl;
     float lift=fmaxf(cast*.85f,strike*.68f);
     float pitch=pose.pitch, sway=pose.roll;
     if(!input.action && strike>.001f)pitch-=.57f*strike; /* legacy model preview */
     float bob=pose.bob;
     /* Root support compensates for the smaller C rig when it curls. */
-    if(motion.dodging)bob-=.24f*pose.curl;
+    if(motion.dodging&&!motion.source_rig)bob-=.24f*pose.curl;
     float planting=contacts&&contacts->ready&&contacts->grounded&&
         xzdist(contacts->last_root,r.origin)<.7f&&!motion.dodging&&motion.combo!=3?
         (1-air)*(1-motion.swim)*(1-.55f*hurt):0;
     /* Lower the body as a connected pose when planted legs would overreach.
        Staggered roots and upslope paws retain the same original bone lengths. */
-    if(planting>.01f) {
+    if(planting>.01f&&!motion.source_rig) {
         float settle=0;
         for(int front=0;front<2;front++) for(int side=-1;side<=1;side+=2) {
             if(front&&(cast>.1f||strike>.1f||drum>.1f||talking)) continue;
@@ -776,30 +830,83 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
     Vec3 torso=attached(V3(0,.07f,.24f),hips,pitch*.35f,sway*.50f);
     Vec3 trunk=attached(V3(0,.020f,.135f+.018f*pose.belly),hips,pitch*.47f,sway*.30f);
     Vec3 head=attached(V3(0,.195f,.337f),torso,pitch,sway);
+    Quat source_hip_q=source_euler(.35f*pitch+spin,pose.twist,.5f*sway);
+    Quat source_torso_q=qmul(source_hip_q,source_euler(.65f*pitch,0,.5f*sway));
+    Quat source_body_q=qmul(source_hip_q,source_euler(.47f*pitch,0,.30f*sway));
+    Quat source_head_q=qmul(source_torso_q,source_euler(pose.head_pitch,pose.head_yaw,pose.head_roll));
+    if(motion.source_rig){
+        hips=V3(0,.52f+pose.bob,pose.lunge);
+        torso=vadd(hips,qapply(source_hip_q,V3(0,.07f,.24f)));
+        trunk=vadd(vadd(hips,qapply(source_hip_q,V3(0,.035f,.10f))),qapply(source_body_q,V3(0,-.015f,.035f+.018f*pose.belly)));
+        head=vadd(torso,qapply(source_torso_q,V3(0,.195f,.337f)));
+    }
     float squash=clampf(pose.squash,.7f,1.3f);
-    poko_instance(m,&parts,eco(&poko_body,&economy_body),r,trunk,V3(.363f/sqrtf(squash),.392f*squash*(.79f+.21f*pose.belly),.525f/sqrtf(squash)),
-             pitch*.47f,0,sway*.30f,RGB(1,1,1));
+    Vec3 body_scale=V3(.363f/sqrtf(squash),.392f*squash*(.79f+.21f*pose.belly),.525f/sqrtf(squash));
+    if(motion.source_rig)poko_raw_part(m,&parts,eco(&poko_body,&economy_body),(Transform){model_point(r,trunk),vmul(body_scale,r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),source_body_q)},RGB(1,1,1));
+    else poko_instance(m,&parts,eco(&poko_body,&economy_body),r,trunk,body_scale,pitch*.47f,0,sway*.30f,RGB(1,1,1));
     float blink=pose.blink;
     bool mouth=(talking && fmodf(time,.24f)<.16f)||pose.mouth>.24f;
     int state=(blink>=.72f)?(mouth?4:2):mouth?3:blink>=.30f?1:0;
     float head_pitch=pose.head_pitch+pitch*.29f, head_roll=pose.head_roll+sway*.42f;
     float head_yaw=pose.head_yaw;
-    poko_instance(m,&parts,motion.high_detail?&poko_face[state]:eco(&poko_face_lite[state],&economy_face[state]),r,head,V3(1,1,1),head_pitch,head_yaw,head_roll,RGB(1,1,1));
+    const Mesh *face=motion.high_detail?&poko_face[state]:eco(&poko_face_lite[state],&economy_face[state]);
+    if(motion.source_rig)poko_raw_part(m,&parts,face,(Transform){model_point(r,head),V3(r.scale,r.scale,r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),source_head_q)},RGB(1,1,1));
+    else poko_instance(m,&parts,face,r,head,V3(1,1,1),head_pitch,head_yaw,head_roll,RGB(1,1,1));
     for(int i=-1;i<=1;i+=2) {
         Vec3 ear=attached(rotate_y(V3(i*.188f,.199f,-.035f),head_yaw),head,head_pitch,head_roll);
         float flick=i>0?pose.ear_l:pose.ear_r;
-        poko_instance(m,&parts,eco(&poko_ear,&economy_ear),r,ear,V3(.089f,.103f,.085f),head_pitch-.26f*pose.ear_back-.24f*lift,head_yaw,
-            head_roll-i*(.35f+flick*.42f),RGB(1,1,1));
+        if(motion.source_rig){
+            Vec3 pos=vadd(head,qapply(source_head_q,V3(i*.188f,.199f,-.035f)));
+            Quat q=qmul(source_head_q,source_euler(-.7f*pose.ear_back,0,-i*(.35f+.5f*flick)));
+            poko_raw_part(m,&parts,eco(&poko_ear,&economy_ear),(Transform){model_point(r,pos),vmul(V3(.089f,.103f,.085f),r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),q)},RGB(1,1,1));
+        }else poko_instance(m,&parts,eco(&poko_ear,&economy_ear),r,ear,V3(.089f,.103f,.085f),head_pitch-.26f*pose.ear_back-.24f*lift,head_yaw,head_roll-i*(.35f+flick*.42f),RGB(1,1,1));
     }
-    headwear(m,r,head,1,time,cast,outfit[0],glide,&pose);
-    if(glide>.01f) {
+    if(motion.source_rig){
+        /* Source always carries the magic leaf, including with a cosmetic
+           hat; its independent pivot follows the head during all actions. */
+        Vec3 hinge=vadd(head,qapply(source_head_q,V3(0,.255f+(outfit[0]==1?.21f:0)+pose.leaf_lift,-.02f)));
+        Quat q=qmul(source_head_q,source_euler(pose.leaf_tilt,.5f+pose.leaf_spin,.18f));
+        Quat identity={0,0,0,1};float size=pose.leaf_size;
+        source_equipment_part(m,r,hinge,q,"leaf",V3(0,0,0),V3(.21f*size,.20f,.27f*size),identity,RGB(.35f,.78f,.38f),"leaf",.20f);
+        source_equipment_part(m,r,hinge,q,"leaf",V3(0,.012f,0),V3(.20f*size,.20f,.25f*size),identity,RGB(.55f,1,.55f),"leaf",.3f+2.2f*pose.glow);
+        source_equipment_part(m,r,hinge,q,"capsule-6.5",V3(-.19f*size,0,0),V3(.011f,.0165f*size,.011f),source_euler(0,0,LEAF_PI*.5f),RGB(.25f,.55f,.28f),"leaf",0);
+        if(outfit[0]==1)poko_raw_part(m,&parts,&kasa,(Transform){model_point(r,vadd(head,qapply(source_head_q,V3(0,.19f,-.02f)))),vmul(V3(.36f,.36f,.36f),r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),qmul(source_head_q,source_euler(-.08f,0,0)))},RGB(1,1,1));
+        else if(outfit[0]==3)poko_raw_part(m,&parts,&fox_mask,(Transform){model_point(r,vadd(head,qapply(source_head_q,V3(-.255f,.16f,.07f)))),vmul(V3(.27f,.27f,.27f),r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),qmul(source_head_q,source_euler(.15f,-1.35f,.25f)))},RGB(1,1,1));
+        else if(outfit[0]==2){
+            source_equipment_part(m,r,head,source_head_q,"torus",V3(0,.105f,.01f),V3(.275f,.15f,.255f),source_euler(-.12f,0,0),RGB(.96f,.95f,.9f),"cloth",0);
+            source_equipment_part(m,r,head,source_head_q,"sphere",V3(0,.125f,.262f),V3(.04f,.04f,.012f),identity,red,"lacquer",0);
+            source_equipment_part(m,r,head,source_head_q,"egg",V3(0,.10f,-.245f),V3(.04f,.04f,.035f),identity,RGB(.96f,.95f,.9f),"cloth",0);
+            for(int i=-1;i<=1;i+=2)source_equipment_part(m,r,head,source_head_q,"capsule-6.5",V3(i*.035f,.07f,-.285f),V3(.012f,.06f,.007f),source_euler(.5f+.2f*sinf(3*time),0,i*.2f),RGB(.96f,.95f,.9f),"cloth",0);
+        }
+    }else headwear(m,r,head,1,time,cast,outfit[0],glide,&pose);
+    if(glide>.01f&&!motion.source_rig) {
         Vec3 pos=attached(V3(0,(outfit[0]==1?.355f:.266f)+.62f*glide,-.02f),head,0,0);
         ModelRoot leaf_root={model_point(r,pos),r.yaw+pose.leaf_spin,r.scale};
         mesh_leaf(m,leaf_root,.34f*pose.leaf_size,.098f*pose.leaf_size,
                   .04f+.04f*glide,shade(leaf,1.12f));
         model_bone(m,r,vadd(pos,V3(0,-.055f-.62f*glide,0)),pos,.016f,.010f,shade(leaf,.64f));
     }
-    for (int front=0;front<2;front++) {
+    if(motion.source_rig){
+        Vec3 local[4]={0};float weights[4]={0};PokoLegSolution legs[4];
+        if(planting>.001f&&contacts){
+            /* source order FL FR BL BR -> native order BR BL FR FL */
+            const int map[4]={3,2,1,0};
+            float ground=(1-air)*(input.action==POSE_ROLL||motion.combo==3?0:input.action==POSE_HURT?.45f:input.action==POSE_CLAW?.75f:1);
+            for(int i=0;i<4;i++){
+                local[i]=paw_local(r,contacts->feet[map[i]].point);
+                weights[i]=ground*(i<2?(1-cast)*(1-pose.hand_contact)*(motion.combo||motion.drumming||talking?0:1):1);
+            }
+        }
+        poko_source_leg_solutions(pose,local,weights,legs);
+        for(int i=0;i<4;i++){
+            PokoLegSolution j=legs[i];bool front=i<2;
+            poko_leg(m,r,j.hip,j.knee,j.ankle,front?.083f:.090f,front?.068f:.072f);
+            Quat q=source_euler(j.pitch,j.yaw,j.roll);
+            Vec3 paw=vadd(j.ankle,qapply(q,V3(0,-.010f,.040f)));
+            poko_raw_part(m,&parts,eco(&poko_paw,&economy_paw),(Transform){model_point(r,paw),vmul(V3(.076f,.086f,.055f),r.scale),qmul(quat_axis(V3(0,1,0),r.yaw),qmul(q,quat_axis(V3(1,0,0),LEAF_PI*.5f)))},RGB(1,1,1));
+            if(motion.strike_contact&&((motion.combo==1&&i==1)||(motion.combo==2&&i==0)))*motion.strike_contact=model_point(r,paw);
+        }
+    }else for (int front=0;front<2;front++) {
         for (int side=-1;side<=1;side+=2) {
             float a = phase+(side*(front?1:-1)>0?0:LEAF_PI);
             float hip_angle=front?(side>0?pose.hip_fl:pose.hip_fr):(side>0?pose.hip_bl:pose.hip_br);
@@ -869,6 +976,7 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
     int tail_index=poko_tail_pose_index(pose.tail_t,pose.tail_wag,tc);
     Vec3 tail_root=attached(V3(0,.10f,-.31f),hips,pitch*.35f,sway*.50f);
     Quat hip_q=qmul(quat_axis(V3(1,0,0),pitch*.35f),quat_axis(V3(0,0,1),sway*.50f));
+    if(motion.source_rig){hip_q=source_hip_q;tail_root=vadd(hips,qapply(hip_q,V3(0,.10f,-.31f)));}
     Quat tail_q=qmul(hip_q,qmul(quat_axis(V3(0,1,0),pose.tail_wag*sinf(pose.tail_t)+tc),
                               quat_axis(V3(1,0,0),.82f*pose.tail_pitch)));
     poko_raw_part(m,&parts,&poko_tails[tail_index],(Transform){model_point(r,tail_root),
@@ -876,6 +984,7 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
                      qmul(quat_axis(V3(0,1,0),r.yaw),tail_q)},RGB(1,1,1));
     /* Scroll, roller ends and the two bindings share the source node. */
     Quat torso_q=qmul(hip_q,qmul(quat_axis(V3(1,0,0),pitch*.65f),quat_axis(V3(0,0,1),sway*.50f)));
+    if(motion.source_rig)torso_q=source_torso_q;
     Vec3 local_scroll=V3(.265f,.29f+.01f*squash,-.08f),tu=V3(torso_q.x,torso_q.y,torso_q.z);
     Vec3 ts=vmul(vcross(tu,local_scroll),2);
     Vec3 scroll_a=vadd(torso,vadd(local_scroll,vadd(vmul(ts,torso_q.w),vcross(tu,ts))));
@@ -901,7 +1010,25 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
     hipwear(m,r,attached(V3(.33f+pose.gourd*.10f,-.03f,-.08f),hips,pitch*.35f,sway),time,gait,outfit[2]);
     if(motion.portable_loom)carried_loom(m,r,attached(V3(-.375f,.17f,-.14f),torso,pitch*.35f,sway));
     neckwear(m, r, vadd(head, V3(0, -.22f, -.08f)), time, outfit[1]);
-    if(motion.dodging && spin>0) {
+    if(motion.equipped[0]){
+        Vec3 joint=vadd(torso,qapply(torso_q,V3(-.29f,.24f,-.04f)));
+        Quat q=qmul(torso_q,source_euler(.12f,-.18f,-1.20f));
+        Color c=brush_equipped(motion.equipped[0],false);Quat identity={0,0,0,1};
+        source_equipment_part(m,r,joint,q,"cylinder",V3(0,0,0),V3(.029f,.46f,.029f),identity,c,"timber",0);
+        source_equipment_part(m,r,joint,q,"cylinder",V3(0,.28f,0),V3(.04f,.08f,.04f),identity,gold,"gold",0);
+        source_equipment_part(m,r,joint,q,"drop",V3(0,.47f,0),V3(.07f,.16f,.055f),identity,c,"gold",.48f);
+    }
+    if(motion.equipped[1]){
+        Quat identity={0,0,0,1};
+        source_equipment_part(m,r,torso,torso_q,"capsule-6.5",V3(-.11f,-.01f,.37f),V3(.012f,.085f,.012f),identity,red,"silk",0);
+        source_equipment_part(m,r,torso,torso_q,"egg",V3(-.11f,-.10f,.39f),V3(.07f,.08f,.036f),identity,charm_equipped(motion.equipped[1]),"gold",.32f);
+    }
+    if(motion.equipped[2]){
+        Quat identity={0,0,0,1};
+        source_equipment_part(m,r,hips,hip_q,"egg",V3(-.30f,.02f,-.14f),V3(.12f,.13f,.17f),identity,wrap_equipped(motion.equipped[2],false),"cloth",0);
+        source_equipment_part(m,r,hips,hip_q,"sphere",V3(-.40f,.05f,-.12f),V3(.04f,.035f,.04f),identity,gold,"gold",0);
+    }
+    if(motion.dodging && spin>0&&!motion.source_rig) {
         /* Rotate the complete assembled mesh around the body center, so
            clothing, paws, tail and normals participate in the somersault. */
         Vec3 center=model_point(r,V3(0,.52f,.05f));
@@ -999,7 +1126,7 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
                                 (1-smoothstep(.78f,1,motion.slash_progress)):pulse;
     if(motion.dodging) {
         roll=smoothstep(0,.20f,motion.dodge_progress)*(1-smoothstep(.75f,1,motion.dodge_progress));
-        r.yaw+=LEAF_PI*smoothstep(0,1,motion.dodge_progress);
+        if(!motion.source_rig)r.yaw+=LEAF_PI*smoothstep(0,1,motion.dodge_progress);
     }
     if(motion.combo) strike=smoothstep(.06f,.38f,motion.slash_progress)*
                                 (1-smoothstep(.68f,.97f,motion.slash_progress));
@@ -1010,12 +1137,15 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
     if (!ready && !hero_models_init())
         return;
     PokoPoseInput expressive={.time=time,.stride=motion.stride,.speed=motion.has_stride?motion.speed:gait,
-        .air=air,.vy=motion.vertical_speed,.landing=motion.landing,.cast=cast};
+        .air=air,.vy=motion.vertical_speed,.landing=motion.landing,.cast=cast,.talking=talking,.talk_age=motion.talk_age};
     if(motion.combo){expressive.action=POSE_CLAW;expressive.combo=motion.combo;expressive.progress=motion.slash_progress;}
     if(motion.drumming){expressive.action=POSE_DRUM;expressive.progress=motion.drum_progress;}
     if(motion.dodging){expressive.action=POSE_ROLL;expressive.progress=motion.dodge_progress;}
     else if(!expressive.action&&motion.hurt>.001f){expressive.action=POSE_HURT;expressive.progress=1-motion.hurt;}
     PokoPose expression=motion.scripted_pose?*motion.scripted_pose:poko_pose(expressive);
+    SerpentFrame source_frame=serpent_pose_frame(expression,expressive,motion.has_stride,grounded);
+    SerpentJoints source_joints=serpent_pose_joints(expression,expressive,motion.has_stride);
+    if(motion.source_rig&&source_frame.bank==SERPENT_ROLL)r.yaw+=.50f*expression.spin;
     float bob=.012f*sinf(time*3)+.24f*expression.bob,hurt=clampf(motion.hurt,0,1);
     float phase=motion.has_stride?LEAF_TAU*motion.stride/1.25f:time*7;
     float tail_phase=motion.has_stride?LEAF_TAU*motion.stride/1.7f:time*(2+3*gait);
@@ -1023,10 +1153,12 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
     Vec3 pelvis = V3(0,waist,reach);
     Vec3 chest = vadd(pelvis,V3(0,.32f,.12f*roll));
     Vec3 head = vadd(pelvis,V3(0,.60f,.055f+.10f*strike));
-    Color skin = RGB(.31f,.54f,.40f), cloth = RGB(.25f,.37f,.47f),
+    if(motion.source_rig){pelvis=source_joints.pelvis;chest=source_joints.chest;head=source_joints.neck;}
+    Color skin = RGB(.31f,.54f,.40f), cloth = wrap_equipped(motion.equipped[2],true),
           trim = RGB(.87f,.67f,.34f), linen = RGB(.83f,.73f,.48f);
     float torso_pitch=.38f*expression.pitch+.17f*roll+.10f*air+.12f*pulse;
     float head_pitch=.04f*sinf(time*2)+.65f*expression.head_pitch;
+    if(motion.source_rig){torso_pitch=clampf(.25f*expression.pitch,-.25f,.25f);head_pitch=clampf(.5f*expression.head_pitch,-.35f,.35f);}
     instance(m,&rig_egg,r,vadd(pelvis,V3(0,.035f,0)),V3(.216f,.15f,.18f),0,0,0,skin);
     instance(m,&woven_tunic,r,pivot(V3(0,-.08f,0),chest,torso_pitch),
              V3(.27f,.37f,.195f),torso_pitch,0,0,cloth);
@@ -1047,7 +1179,7 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
     instance(m,&rig_egg,r,vadd(pelvis,V3(0,.10f,.18f)),V3(.065f,.052f,.024f),0,0,0,trim);
     instance(m,&rig_egg,r,vadd(head,V3(0,-.135f,0)),V3(.119f,.19f,.117f),head_pitch,0,0,skin);
     instance(m,&serpent_skull,r,head,V3(1,1,1),head_pitch,0,0,RGB(1,1,1));
-    float mouth = talking ? fabsf(sinf(time*11)) : fmaxf(strike*.30f,.72f*hurt);
+    float mouth = motion.source_rig?clampf(expression.mouth,0,1):talking ? fabsf(sinf(time*11)) : fmaxf(strike*.30f,.72f*hurt);
     float jaw_pitch = head_pitch + mouth*.53f;
     Vec3 jaw = pivot(V3(0,-.092f,.025f),head,head_pitch);
     instance(m,&serpent_jaw,r,jaw,V3(1,1,1),jaw_pitch,0,0,RGB(1,1,1));
@@ -1087,6 +1219,7 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
         float distance = vlen(delta);
         if (distance > .499f) wrist = vadd(shoulder,vmul(delta,.499f/distance));
         Vec3 elbow = leaf_ik(shoulder,wrist,.25f,.25f,V3(i,-.25f,-.20f));
+        if(motion.source_rig){SerpentArm arm=source_joints.arms[i>0?0:1];shoulder=arm.shoulder;elbow=arm.elbow;wrist=arm.wrist;}
         bone(m,r,shoulder,elbow,.085f,.065f,cloth);
         bone(m,r,elbow,wrist,.063f,.043f,skin);
         Vec3 cuff = vlerp(wrist,elbow,.18f);
@@ -1094,7 +1227,13 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
         if (i<0) brush_hand = wrist;
         if(motion.strike_contact&&motion.combo&&motion.combo<3&&((motion.combo==2&&i>0)||(motion.combo==1&&i<0)))
             *motion.strike_contact=model_point(r,wrist);
-        float hand_angle = -.10f-1.05f*cast-.52f*punch;
+        float hand_angle = motion.source_rig?(cast>.08f?-1.15f:-.10f):-.10f-1.05f*cast-.52f*punch;
+        if(motion.source_rig&&serpent_hand[i>0?0:1].count){
+            instance(m,&serpent_hand[i>0?0:1],r,wrist,V3(.125f,.125f,.125f),hand_angle,0,0,skin);
+            const Mesh *torus=leaf_unit_mesh_cached("torus");
+            if(torus)instance(m,torus,r,vadd(wrist,V3(0,.04f,0)),V3(.054f,.027f,.054f),0,0,0,trim);
+            continue;
+        }
         instance(m,&rig_egg,r,pivot(V3(0,-.025f,0),wrist,hand_angle),
                  V3(.055f,.061f,.041f),hand_angle,0,0,skin);
         for (int k=0;k<4;k++) {
@@ -1117,8 +1256,30 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
     model_ellipsoid(m,r,sb,V3(.056f,.035f,.056f),12,red);
     Vec3 brush = vlerp(vadd(chest,V3(-.16f,.15f,-.18f)),brush_hand,cast);
     Vec3 brush_tip = vadd(brush,V3(-.12f+.18f*cast,.30f,.04f));
-    model_bone(m,r,vadd(brush,V3(.03f,-.11f,0)),brush_tip,.022f,.022f,RGB(.48f,.30f,.17f));
-    instance(m,&rig_egg,r,brush_tip,V3(.038f,.075f,.036f),0,0,-.20f,RGB(.50f+.24f*cast,.31f,.18f));
+    Color brush_color=brush_equipped(motion.equipped[0],true);
+    model_bone(m,r,vadd(brush,V3(.03f,-.11f,0)),brush_tip,.022f,.022f,brush_color);
+    instance(m,&rig_egg,r,brush_tip,V3(.038f,.075f,.036f),0,0,-.20f,brush_color);
+    size_t tail_first=m->count;
+    if(motion.source_rig){
+        unsigned lod=hero_economy?1:0;
+        Mesh *tail=&serpent_tail_bank[lod][source_frame.bank][source_frame.index];
+        if(!tail->count&&!lod){
+            static const char *bank_names[]={"IDLE","SLITHER","CAST","STRIKE","COIL","ROLL","AIR"};
+            char key[48];snprintf(key,sizeof key,"SERPENT-TAIL-%s-%u",bank_names[source_frame.bank],source_frame.index);
+            (void)leaf_reference_mesh(key,tail);
+        }
+        if(!tail->count){
+            Vec3 p[89],radii[89];
+            unsigned n=lod?25:89;
+            for(unsigned k=0;k<n;k++){
+                float u=k/(float)(n-1),rad=serpent_pose_tail_radius(u);
+                p[k]=serpent_pose_tail_point(source_frame.bank,source_frame.phase,u);
+                radii[k]=V3(rad,.88f*rad,0);
+            }
+            mesh_sweep_painted(tail,p,radii,n,lod?16:40,serpent_tail_paint,NULL);
+        }
+        instance(m,tail,r,source_joints.tail,V3(1,1,1),0,0,0,RGB(1,1,1));
+    }else{
     Vec3 p[40], radi[40];
     for (int k = 0; k < 40; k++) {
         float t = k / 39.f, rad = .018f + .196f * powf(1 - t, .65f),
@@ -1131,8 +1292,8 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
         p[k] = model_point(r,point);
         radi[k] = V3(rad * r.scale, .88f * rad * r.scale, 0);
     }
-    size_t tail_first=m->count;
     mesh_sweep_painted(m, p, radi, 40, 28, serpent_tail_paint, NULL);
+    }
     size_t tail_end=m->count;
     if (outfit[0] < 4)
         headwear(m,r,head,1.25f,time,cast,outfit[0],0,&expression);

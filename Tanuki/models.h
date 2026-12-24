@@ -13,6 +13,8 @@ bool model_resident_quality(Mesh *m,const Creature *c,ModelRoot root,float t,flo
 typedef bool (*WildPartSink)(void *,const Mesh *,Transform,Color);
 void model_wildlife_part_sink(WildPartSink sink,void *user);
 void model_wildlife_cache_destroy(void);
+const Mesh*model_source_wild_head_mesh(Species,int detail);
+bool model_source_wildlife(Mesh*,Species,ModelRoot,float clock,float moving,float walk,int detail);
 bool model_wildlife_detail(Mesh *m,const Creature *c,ModelRoot root,float t,float gait,int detail,const Terrain *terrain);
 bool model_wildlife_terrain(Mesh *m,const Creature *c,ModelRoot root,float t,float gait,bool lite,const Terrain *terrain);
 bool model_wildlife_quality(Mesh *m,const Creature *c,ModelRoot root,float t,float gait,bool lite);

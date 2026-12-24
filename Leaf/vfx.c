@@ -3,7 +3,7 @@ static bool valid_color(Color c){return isfinite(c.r)&&isfinite(c.g)&&isfinite(c
 bool leaf_vfx_add(LeafVfxGraph *g,LeafVfxLayer l){
     LeafEmitter *e=&l.emitter;
     if(!g||g->count>=LEAF_VFX_LAYERS||(unsigned)l.blend>LEAF_VFX_ADDITIVE||
-       (unsigned)e->kind>LEAF_RUNE||!e->count||e->count>128||!isfinite(e->start)||e->start<0||
+       (unsigned)e->kind>LEAF_SNOW||!e->count||e->count>1024||!isfinite(e->start)||e->start<0||
        !isfinite(e->duration)||e->duration<0||!isfinite(e->radius)||e->radius<0||
        !isfinite(e->size)||e->size<=0||!isfinite(e->speed)||!isfinite(e->gravity)||!isfinite(e->seed)||
        !isfinite(e->origin.x)||!isfinite(e->origin.y)||!isfinite(e->origin.z)||

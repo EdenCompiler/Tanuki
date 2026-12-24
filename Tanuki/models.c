@@ -1,3 +1,4 @@
+#include "model_architecture.h"
 #include "reference_scenery.h"
 #include "elemental.h"
 #include "../Leaf/fxgeo.h"
@@ -471,8 +472,9 @@ static void quadruped(Mesh *m, ModelRoot r, Species s, float time, float gait, f
 static WildPartSink wild_sink;
 static void *wild_sink_user;
 static Mesh bird_ground[2][2];
+static Mesh source_wild_heads[3][3];
 void model_wildlife_part_sink(WildPartSink sink,void *user){wild_sink=sink;wild_sink_user=user;}
-void model_wildlife_cache_destroy(void){for(int i=0;i<2;i++)for(int j=0;j<2;j++)mesh_free(&bird_ground[i][j]);}
+void model_wildlife_cache_destroy(void){for(int i=0;i<2;i++)for(int j=0;j<2;j++)mesh_free(&bird_ground[i][j]);for(int i=0;i<3;i++)for(int j=0;j<3;j++)mesh_free(&source_wild_heads[i][j]);}
 static bool wildlife_instance(Mesh *m,const Mesh *asset,Transform t,Color tint){
     if(!asset)return false;
     if(wild_sink&&wild_sink(wild_sink_user,asset,t,tint))return true;
@@ -663,6 +665,7 @@ void model_character(Mesh *m, Species s, ModelRoot r, float time, float gait, fl
     limbs(m, r, s, time, gait, casting, c);
     (void)hostile;
 }
+#include "source_wildlife.inc"
 #include "resident_rigs.inc"
 
 static float flora_roll(uint32_t seed, unsigned channel) {
@@ -1298,6 +1301,7 @@ static void room_floor_contents(Mesh *m,const Building *b,ModelRoot root,int flo
 }
 void model_room_door(Mesh *m,const Building *b,float angle){
     if(!room_door_valid(b))return;
+    if(model_source_room_door(m,b,angle))return;
     RoomPlan p=room_plan(b);Vec3 hinge,tip;room_door_segment(p,angle,&hinge,&tip);
     float width=xzdist(hinge,tip),h=p.door_height-.065f;
     ModelRoot r={room_world(b,hinge),b->yaw+angle,1};
@@ -1539,6 +1543,13 @@ void model_building_view(Mesh *m, const Building *b, int floor) {
                 mesh_plant_pigment(m,first,0,1);mesh_vertex_weight(m,first,.26f);
             }
         }
+        return;
+    }
+    /* Source architecture uses the same immutable mesh bank and grammar
+       as the original painted-house-local, including its irregular faces. */
+    if(!inside&&plan.source&&model_source_building_exterior(m,b)){
+        if(!model_source_room_mark(m,b))room_entrance_mark(m,(ModelRoot){model_point(r,V3(0,plan.deck-.245f,0)),r.yaw,1},
+                           b,w,room_front(plan,false));
         return;
     }
     if (floor!=1) {
@@ -3080,6 +3091,7 @@ static void pavilion_roof(Mesh *m,ModelRoot r,Color c) {
     mesh_architecture_pigment(m,first,LEAF_PAINT_SHINGLE);
 }
 static void opening_teahouse(Mesh *m, ModelRoot r) {
+    if(model_source_structure(m,r,SOURCE_PAVILION,0,0))return;
     const Color beams=RGB(.50f,.25f,.17f),stone=RGB(.44f,.39f,.38f),
                 roof=RGB(.32f,.22f,.25f);
     for(int i=-1;i<=1;i+=2) {
@@ -3816,6 +3828,7 @@ void model_cave(Mesh *mesh, ModelRoot root, int theme, bool claimed) {
     }
 }
 void model_harbour(Mesh *mesh, ModelRoot root, int theme) {
+    if(model_source_structure(mesh,root,SOURCE_FERRY,theme,0))return;
     (void)theme;
     PART_BOX(V3(0, .18f, 0), V3(4, .18f, 2.3f), wood);
     for (int i = -1; i <= 1; i += 2)

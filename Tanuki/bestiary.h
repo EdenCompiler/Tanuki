@@ -47,6 +47,9 @@ int beast_source_phase(const Game *g,const Creature *c);
 void beast_source_stun(Game *g,Creature *c,float duration);
 bool beast_step(Game *g, Creature *c, float dt, Vec3 *desired, float *speed);
 void beast_model(Mesh *m, const Creature *c, ModelRoot r, float time, float speed);
+typedef bool (*BeastSourcePartSink)(void*,const char*,Mat4,Color,float);
+void beast_source_part_sink(BeastSourcePartSink,void*);
+bool beast_source_art(Mesh*,Species,ModelRoot,FoePose,unsigned stage,bool lite);
 void beast_model_pose(Mesh *m,const Creature *c,ModelRoot root,FoePose pose,bool lite);
 /* Render-only glow tags must be extracted after whole-model grounding. */
 void beast_model_render_pose(Mesh *m,const Creature *c,ModelRoot root,FoePose pose,bool lite);

@@ -1,3 +1,4 @@
+#include "source_vfx.h"
 #include "soundscape.h"
 #include "../Leaf/fxgeo.h"
 #include "../Leaf/volume_fx.h"
@@ -133,6 +134,7 @@ void elemental_surge(Game *g,Creature *start,bool master,bool glyph,float power)
         Creature *c=path[i];ElementalMemory *r=record(g,c);if(!r)continue;
         Vec3 a=i?vadd(path[i-1]->body.pos,V3(0,.72f,0)):vadd(g->hero.body.pos,V3(0,1.02f,0));
         Vec3 b=vadd(c->body.pos,V3(0,.72f,0));arc(g,a,b,master);
+        if(source_element(g)&&glyph){source_vfx_emit(g,SV_BOLT,SV_STORM,a,b,wet?1.15f:.75f,.65f,0);if(wet)source_vfx_emit(g,SV_SHOCK,SV_STORM,b,b,1.2f,.55f,0);if(master&&i==0)source_vfx_emit(g,SV_TEMPEST,SV_STORM,b,b,3.2f,.95f,0);}
         if(wet)clear_wet(r,c);
         c->element=wet?CONDUCTIVE:CHARGE;c->element_time=wet?2:1.2f;
         float base=master?4:2;
@@ -163,6 +165,7 @@ void elemental_chain(Game *g,Creature *start){
         Creature *c=path[i];
         Vec3 a=i?vadd(path[i-1]->body.pos,V3(0,.72f,0)):vadd(g->hero.body.pos,V3(0,1,0));
         Vec3 b=vadd(c->body.pos,V3(0,.72f,0));arc(g,a,b,false);
+        if(source_element(g))source_vfx_emit(g,SV_BOLT,SV_BOLT_HUE,a,b,1,.65f,0);
         hit_flags(g,c,source_element(g)?source_spell_power(g,damage[i]*.25f,i==0):damage[i],.15f,DAMAGE_STORM);game_burst(g,b,RGB(.72f,.54f,1),10);
     }sound_emit(g,LEAF_CUE_LIGHTNING,start->body.pos,.8f,true);
 }
@@ -180,6 +183,7 @@ void elemental_shatter(Game *g,Creature *c){
     if(source_element(g))hit_flags(g,c,source_spell_power(g,brittle?6:1,true),0,DAMAGE_SHATTER);
     clear_frozen(m,c);
     if(!source_element(g))hit(g,c,ice?9:4,.25f);
+    if(source_element(g)){Vec3 p=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,ice?SV_FRACTURE:SV_BURST,SV_FROST,p,p,ice?1.8f:.9f,.65f,0);}
     game_burst(g,vadd(c->body.pos,V3(0,.5f,0)),RGB(.72f,.89f,1),ice?18:6);
     sound_emit(g,LEAF_CUE_SHATTER,c->body.pos,.68f,true);
     if(ice)discover(g,REACTION_FRACTURE,"Ice fracture");
@@ -191,6 +195,7 @@ static void contact_excluding(Game *g,Creature *c,Element e,float power,Creature
     if((e==WATER&&burn)||(e==FIRE&&wet)){
         clear_wet(m,c);clear_burn(m,c);clear_frozen(m,c);
         c->element=STEAM;c->element_time=1.8f;
+        if(source_element(g)){Vec3 p=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_STEAM,SV_STEAM_HUE,p,p,2.4f,1.15f,0);}
         hit(g,c,source_element(g)?source_spell_power(g,2,false):2,.55f);int splash=0;
         for(int i=0;i<g->creature_count&&splash<4;i++){
             Creature *q=&g->creatures[i];if(q==c||!q->alive||!q->hostile||q->gape>0||xzdist(q->body.pos,c->body.pos)>3.5f)continue;
@@ -202,17 +207,18 @@ static void contact_excluding(Game *g,Creature *c,Element e,float power,Creature
     }
     if(e==COLD&&wet){
         clear_wet(m,c);m->frozen_until=g->time+2.8f;c->frost_state=c->rooting=1;c->element=ICE;c->element_time=2.8f;
+        if(source_element(g)){Vec3 p=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_ICE,SV_FROST,p,p,1.45f,.9f,0);}
         hit(g,c,0,2.8f);sound_emit(g,LEAF_CUE_ICE,c->body.pos,.68f,true);discover(g,REACTION_FREEZE,"Deep freeze");return;
     }
     if(e==CHARGE){elemental_surge(g,c,false,false,power);return;}
-    if(e==WATER&&!ice){if(!wet)sound_emit(g,LEAF_CUE_WATER,c->body.pos,.68f,true);elemental_refresh_wet(g,c);c->element=WATER;c->element_time=7;return;}
+    if(e==WATER&&!ice){if(source_element(g)){Vec3 p=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_WATER,SV_TIDE,p,p,1.3f,.65f,0);}if(!wet)sound_emit(g,LEAF_CUE_WATER,c->body.pos,.68f,true);elemental_refresh_wet(g,c);c->element=WATER;c->element_time=7;return;}
     if(e==FIRE){
         StatusClock *s=status_clock(g,c);
         if(!burn){sound_emit(g,LEAF_CUE_FIRE,c->body.pos,.68f,true);if(s)s->burn_next=g->time+1;}
         float seconds=g->mode==STORY&&g->hero.rank<4?2.8f:4;
         clear_frozen(m,c);m->burn_until=g->time+seconds;c->heat=1;
     }
-    if(e==COLD&&!ice){if(!c->frost_state)sound_emit(g,LEAF_CUE_ICE,c->body.pos,.5f,true);c->frost_state=1;m->frozen_until=0;hit(g,c,0,.65f);}
+    if(e==COLD&&!ice){if(source_element(g)){Vec3 p=vadd(c->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_RING,SV_FROST,p,p,.85f,.5f,0);}if(!c->frost_state)sound_emit(g,LEAF_CUE_ICE,c->body.pos,.5f,true);c->frost_state=1;m->frozen_until=0;hit(g,c,0,.65f);}
     if(e==ICE){m->frozen_until=g->time+2.8f;c->frost_state=c->rooting=1;clear_wet(m,c);hit(g,c,0,2.8f);}
     if(e==STEAM){clear_wet(m,c);clear_burn(m,c);clear_frozen(m,c);}
     c->element=mixed;c->element_time=mixed==FIRE?m->burn_until-g->time:matter_duration(mixed,3.2f);
@@ -242,6 +248,7 @@ void elemental_field_contact(Game *g,Creature *c,Element e,float damage){
 }
 void elemental_monsoon(Game *g,Creature *start){
     if(!start||!start->alive||start->gape>0)return;
+    if(source_element(g)){Vec3 p=vadd(start->body.pos,V3(0,.72f,0));source_vfx_emit(g,SV_WATER,SV_TIDE,p,p,4.5f,1.1f,0);}
     Creature *group[5]={start};int count=1;
     while(count<5){
         Creature *best=NULL;float nearest=4.5001f;

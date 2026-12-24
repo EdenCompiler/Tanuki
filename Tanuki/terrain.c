@@ -8,6 +8,7 @@
 #include "dungeons.h"
 #include "climate.h"
 #include "models.h"
+#include "model_architecture.h"
 #include "woodland.h"
 #include <string.h>
 const TownDef town_defs[TOWN_COUNT] = {
@@ -574,6 +575,9 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
                 for(int k=0;k<5;k++)mesh_box(m,vadd(p,V3(.35f*k-.7f,.16f,.32f*sinf(k*2.4f))),V3(.38f,.14f,.28f),k*.7f,wood);
                 continue;
             }
+            if(q->role==CIVIC_PLOT_STALL&&model_source_structure(m,root,SOURCE_STALL,town,g->time))continue;
+            if(q->role==CIVIC_PLOT_GARDEN&&model_source_structure(m,root,SOURCE_GARDEN,town,g->time))continue;
+            if(q->role==CIVIC_PLOT_GATE&&model_source_structure(m,root,SOURCE_GATE,town,g->time))continue;
             if(q->role==CIVIC_PLOT_STALL){
                 mesh_box(m,model_point(root,V3(0,.72f,0)),V3(1.75f,.65f,.85f),root.yaw,wood);
                 for(int x=-1;x<=1;x+=2)model_bone(m,root,V3(x*1.55f,.03f,.65f),V3(x*1.55f,2.75f,.65f),.10f,.10f,wood);
@@ -632,6 +636,7 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
             if(xzdist(p,focus)>range||(source?!civic_source_prop_at(g,town,CIVIC_PLOT_LANTERN,p.x,p.z):!civic_road_near(g,town,p,8))) continue;
             p.y=terrain_height(g->terrain,p.x,p.z);
             ModelRoot r={p,yaw+(side>0?LEAF_PI:0),1};
+            if(source&&model_source_structure(m,r,SOURCE_LANTERN,town,g->time))continue;
             if(human) {
                 model_bone(m,r,V3(0,0,0),V3(0,.14f,0),.22f,.20f,iron);
                 model_bone(m,r,V3(0,.14f,0),V3(0,2.20f,0),.065f,.065f,iron);
@@ -658,6 +663,7 @@ void village_streetscape(Mesh *m,const Game *g,int town,Vec3 focus,float range) 
     p.y=terrain_height(g->terrain,p.x,p.z);
     ModelRoot r={p,yaw,1};
     if(source&&g->source_well_damage[town]>=10){for(int k=0;k<6;k++)mesh_box(m,vadd(p,V3(cosf(k*1.05f),.14f,sinf(k*1.05f))),V3(.35f,.14f,.28f),k*.5f,RGB(.48f,.42f,.38f));return;}
+    if(source&&model_source_structure(m,r,SOURCE_WELL,town,g->time))return;
     Color stone=RGB(.55f,.46f,.43f);
     Color glow=town==3?RGB(.54f,.92f,.68f):human?RGB(.96f,.65f,.28f):RGB(.63f,.65f,.98f);
     model_bone(m,r,V3(0,0,0),V3(0,.23f,0),1.62f,1.55f,stone);

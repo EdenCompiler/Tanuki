@@ -1,4 +1,5 @@
 #include "dungeons.h"
+#include "model_architecture.h"
 
 #include <stdio.h>
 #include "../Leaf/architecture.h"
@@ -637,6 +638,7 @@ void cavern_static_mesh(Mesh *m, int id, const Terrain *terrain) {
         return;
     Vec3 p = cave_defs[id].pos;
     p.y = terrain_height(terrain, p.x, p.z);
+    if(model_source_structure(m,(ModelRoot){p,0,1},SOURCE_CAVE,id,0))return;
     const Color colors[] = {RGB(.32f, .43f, .33f), RGB(.57f, .34f, .23f), RGB(.48f, .59f, .65f)};
     const Color crystals[] = {RGB(.35f, 1, .65f), RGB(1, .61f, .25f), RGB(.52f, .89f, 1)};
     CaveShell shell = {p, false, colors[id]};

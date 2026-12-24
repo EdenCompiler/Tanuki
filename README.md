@@ -5,7 +5,7 @@
 [![Language: C11](https://img.shields.io/badge/language-C11-555555)](https://en.wikipedia.org/wiki/C11_(C_standard))
 ![Platforms: Linux, Windows, Android](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android-5865a8)
 ![Status: active development](https://img.shields.io/badge/status-active%20development-398a62)
-![Version: 0.157](https://img.shields.io/badge/preview-0.157-98734a)
+![Version: 0.158](https://img.shields.io/badge/preview-0.158-98734a)
 
 Tanuki is a native action-adventure sandbox set in a valley of living ink,
 forgotten shrines, and growing settlements. Explore as a tanuki or serpent,
@@ -159,3 +159,5 @@ The bundled mods carry their individual MIT notices, and third-party font
 notices are retained. No additional license is asserted for the game or
 engine itself. See Git history and the individual content notices for
 attribution.
+
+For the latest visual reference comparisons, see [R39 visual parity](docs/R39-VISUAL-PARITY.md).

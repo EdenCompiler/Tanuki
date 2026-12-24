@@ -1,3 +1,4 @@
+#include "source_vfx.h"
 #include "story.h"
 #include "magic.h"
 #include "landmarks.h"
@@ -516,7 +517,7 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
             spell_slot_put(&g->hero,2,MANDALA,"inscribe Closing\nclose nearest-gaping",&err);
             if(!g->hero.spell_slots[3][0])spell_slot_put(&g->hero,3,MANDALA,"inscribe Monsoon\nmonsoon of nearest-foe becomes 1",&err);
             if(!g->hero.spell_slots[4][0])spell_slot_put(&g->hero,4,MANDALA,"inscribe Surge\nconduction of nearest-foe becomes 1",&err);}
-        if(stage==6){community_source_reputation(g,0,12);community_source_reputation(g,1,28);g->deeds.praise+=3;g->hero.coins+=30;
+        if(stage==6){Vec3 p=town_defs[1].pos;p.y=terrain_height(g->terrain,p.x,p.z);Vec3 a=vadd(p,V3(0,1,0)),b=vadd(p,V3(0,.4f,0));source_vfx_emit(g,SV_PILLAR,SV_GOLD,a,a,3.5f,3,0);source_vfx_emit(g,SV_SHOCK,SV_GOLD,b,b,22,2.5f,0);community_source_reputation(g,0,12);community_source_reputation(g,1,28);g->deeds.praise+=3;g->hero.coins+=30;
             int slot=reserve_object(g);if(slot>=0){Vec3 p=village_world(1,4.5f,1);p=ground_at(g,p.x,p.z);g->source_object_ids[slot]=source_entity_create(g);g->objects[slot]=(WorldObject){.body={.pos=p,.mass=5,.radius=.23f},.kind=OBJECT_LANTERN,.radiance=1,.integrity=30,.active=true};}}
         float x=run->checkpoint_x,z=run->checkpoint_z;bool last=stage+1u>=ACCORD_COUNT;
         *run=(Pilgrimage){.stage=stage+1,.enabled=true,.accord=true,.serpent=run->serpent,.source_mode=PILGRIMAGE_SOURCE,
@@ -525,7 +526,7 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
     }
     if(source_route(g,run)){
         bool witness=run->witness,serpent=run->serpent;float x=run->checkpoint_x,z=run->checkpoint_z;
-        if(!witness){g->hero.coins+=5;g->deeds.praise++;if(serpent&&stage==3)for(int i=0;i<TOWN_COUNT;i++)if(!strcmp(town_defs[i].name,"Lotus Landing"))community_source_reputation(g,i,8);}
+        if(!witness){Vec3 point=V3(s->x,terrain_height(g->terrain,s->x,s->z)+1,s->z);static const SourceVfxHue hue[]={SV_GOLD,SV_LEAF,SV_FROST,SV_FIRE_HUE,SV_TIDE,SV_INK};source_vfx_emit(g,SV_SHOCK,hue[s->pigment%6],point,point,18,1.8f,0);source_vfx_emit(g,SV_PILLAR,hue[s->pigment%6],point,point,3,2.2f,0);g->hero.coins+=5;g->deeds.praise++;if(serpent&&stage==3)for(int i=0;i<TOWN_COUNT;i++)if(!strcmp(town_defs[i].name,"Lotus Landing"))community_source_reputation(g,i,8);}
         bool talk=!witness||s->action==PILGRIM_TALK;
         *run=(Pilgrimage){.stage=stage+1,.enabled=true,.finished=stage+1u>=pilgrimage_route_length(run),
             .serpent=serpent,.witness=witness,.source_mode=run->source_mode|PILGRIMAGE_SOURCE,.dialogue_tag=talk?stage+1:0,.page=talk?1:0,

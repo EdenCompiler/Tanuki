@@ -1504,12 +1504,14 @@ void beast_warning(Mesh *m,const Game *g,const Creature *c,bool low){
     }
 }
 #include "bestiary_rigs.inc"
+#include "source_beast_parts.inc"
 #include "ink_foes.inc"
 #include "punctuation_foes.inc"
 static void beast_model_pose_impl(Mesh *mesh,const Creature *c,ModelRoot root,FoePose pose,bool lite,bool split) {
     if(rival_species(c->species)){rival_model_pose(mesh,c,root,pose,lite);return;}
     size_t start=mesh->count;
     if(!source_ink_foe(mesh,c,root,pose,lite,split)&&
+       !beast_source_art(mesh,c->species,root,pose,c->combat_stage+1,lite)&&
        !authored_beast(mesh,c,root,pose.clock,pose.walk,lite,pose))
         source_punctuation_foe(mesh,c,root,pose,lite);
     if(c->species!=OPEN_PARENTHESIS&&c->species!=KAKKO_BODY)foe_root_deform(mesh,start,root,pose);
@@ -1548,6 +1550,7 @@ void beast_model(Mesh *mesh,const Creature *c,ModelRoot root,float time,float sp
 
 void beast_models_destroy(void){
     leaf_unit_mesh_cache_destroy();
+    for(int i=0;i<2;i++)mesh_free(&source_beast_filigree[i]);
     for(int i=0;i<2;i++)mesh_free(&parenthesis_cache[i]);
     for(int i=0;i<SC_COUNT;i++)for(int q=0;q<2;q++){
         mesh_free(&painted_sculpts[i][q].mesh);painted_sculpts[i][q].material=NULL;

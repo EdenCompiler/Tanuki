@@ -19,13 +19,22 @@ bool leaf_particle_sample(const LeafEmitter *e, float time, unsigned index, Leaf
     float x=particle_rand(i+seed), y=particle_rand(i*1.7f+seed+3.1f);
     float z=particle_rand(i*2.3f+seed+7.7f), w=particle_rand(i*3.1f+seed+11.3f);
     float age=time-e->start, length=e->duration;
-    float cycle=(e->kind==LEAF_SMOKE||e->kind==LEAF_PETAL)?fmaxf(e->gravity,1.6f):1.6f;
+    float cycle=(e->kind==LEAF_SMOKE||e->kind==LEAF_PETAL)?fmaxf(e->gravity,1.6f):(e->kind==LEAF_RAIN||e->kind==LEAF_SNOW)?fmaxf(e->gravity,.5f):1.6f;
     float u=length>0?age/length:fraction(age/cycle+x);
     if (length>0 && (u<0 || u>=1)) return false;
     Vec3 p=e->origin, axis=V3(0,1,0);
     float alpha=1, scale=1, stretch=0, angle=0, a=x*LEAF_TAU;
     Color color=gradient(e->from,e->to,z);
     switch(e->kind) {
+    case LEAF_FIREFLY:
+        p=vadd(p,vmul(V3(sinf(time*(.2f+.3f*x)+6.28f*y),.4f*sinf(time*(.25f+.3f*y)+6.28f*z),cosf(time*(.22f+.3f*z)+6.28f*w)),e->radius*(.3f+.7f*w)));
+        alpha=.15f+.85f*smoothstep(.2f,1,sinf(time*(1.2f+2*x)+6.28f*y));break;
+    case LEAF_BLOOM:{float a=6.28f*x+age*.9f,r=e->radius*(.15f+.85f*y)*smoothstep(0,.3f,u);
+        p=vadd(p,V3(cosf(a)*r,u*e->speed*(.4f+z)+.12f*sinf(age*3+6*w),sinf(a)*r));alpha=sinf(3.14159f*u);break;}
+    case LEAF_CURSE:p=vadd(p,V3((y-.5f)*2*e->radius+.4f*sinf(age*.7f+6*w),u*e->speed,(z-.5f)*2*e->radius));alpha=.85f*sinf(3.14159f*u);scale=.7f+.6f*w;break;
+    case LEAF_LEAF:p=vadd(p,V3((x-.5f)*2*e->radius+.6f*sinf(age*1.3f+9*z),-e->speed*(1-u),(y-.5f)*2*e->radius+.6f*cosf(age*1.1f+9*w)));alpha=sinf(3.14159f*u);break;
+    case LEAF_RAIN:p=vadd(p,V3((x-.5f)*2*e->radius,e->speed*(1-u),(z-.5f)*2*e->radius));axis=vunit(V3(.12f,1,.04f));stretch=e->size*7;alpha=.5f*smoothstep(0,.05f,u)*(1-smoothstep(.95f,1,u));break;
+    case LEAF_SNOW:p=vadd(p,V3((x-.5f)*2*e->radius+.8f*sinf(age*.7f+30*w),e->speed*(1-u),(z-.5f)*2*e->radius+.8f*cosf(age*.6f+20*w)));alpha=.9f*smoothstep(0,.05f,u)*(1-smoothstep(.95f,1,u));scale=.6f+.6f*w;break;
     case LEAF_SPARK: case LEAF_STREAK: {
         Vec3 direction=vunit(V3(2*x-1,2*(.25f+.9f*y),2*z-1));
         float t=u*fmaxf(length,1.6f);
@@ -171,6 +180,7 @@ void leaf_particle_paint(Mesh *m,LeafParticlePass *pass,LeafParticleKind kind,co
     ParticlePlane p={s->position,vmul(vadd(vmul(r,cs),vmul(u,sn)),s->size),
         vmul(vadd(vmul(u,cs),vmul(r,-sn)),s->stretch>0?s->stretch:s->size),normal,s->color};
     switch(kind) {
+    case LEAF_CURSE:glyph_stamp(m,p,0);break;
     case LEAF_GLYPH:glyph_stamp(m,p,s->glyph);break;
     case LEAF_STAR:
         brush_segment(m,p,-1,0,1,0,.23f);
@@ -182,6 +192,7 @@ void leaf_particle_paint(Mesh *m,LeafParticlePass *pass,LeafParticleKind kind,co
             brush_segment(m,p,-cosf(a),-sinf(a),cosf(a),sinf(a),.15f);
         }
         break;
+    case LEAF_RAIN:
     case LEAF_STREAK:
         p.right=vmul(p.right,.35f);
         feather(m,p,4,.32f,0);break;
@@ -192,7 +203,7 @@ void leaf_particle_paint(Mesh *m,LeafParticlePass *pass,LeafParticleKind kind,co
     case LEAF_FLAME:
         p.right=vmul(p.right,.58f);p.up=vmul(p.up,1.36f);
         feather(m,p,6,.35f,.15f);break;
-    case LEAF_PETAL: 
+    case LEAF_BLOOM: case LEAF_LEAF: case LEAF_PETAL: 
         p.up=vmul(p.up,.55f);
         feather(m,p,6,.46f,.07f);break;
     case LEAF_SMOKE:
@@ -207,8 +218,12 @@ void leaf_particle_paint(Mesh *m,LeafParticlePass *pass,LeafParticleKind kind,co
 }
 
 void leaf_emitter_paint(Mesh *m,LeafParticlePass *pass,const LeafEmitter *e,float time) {
-    unsigned count=e->count>128?128:e->count;
-    for(unsigned i=0;i<count&&pass->remaining;i+=pass->low?2:1) {
+    unsigned count=e->count>1024?1024:e->count;
+    unsigned budget=pass->remaining,step=pass->low?2:1;
+    /* Weather has hundreds of source indices. Sample uniformly across its
+       emitter instead of truncating its stable spatial distribution. */
+    if(count>128&&budget&&count>budget*step)step=(count+budget-1)/budget;
+    for(unsigned i=0;i<count&&pass->remaining;i+=step) {
         LeafParticleSample sample;
         if(leaf_particle_sample(e,time,i,&sample))leaf_particle_paint(m,pass,e->kind,&sample);
     }

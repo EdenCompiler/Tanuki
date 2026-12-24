@@ -19,6 +19,7 @@ void model_serpent_hero(Mesh *mesh, ModelRoot root, float time, float gait, floa
 typedef struct { Vec3 point,origin; bool stance; } PawContact;
 typedef struct {
     PawContact feet[4];
+    SourcePokoContacts source; /* independent R39 anchor history */
     Vec3 last_root;
     const Terrain *terrain;
     float phase,last_yaw,turn,lean,last_speed;
@@ -26,11 +27,14 @@ typedef struct {
 } PokoContacts;
 void poko_contacts_step(PokoContacts *rig,const Terrain *terrain,ModelRoot root,
                         Vec3 velocity,bool grounded,bool free_walk,float dt);
+void poko_contacts_step_source(PokoContacts *rig,const Terrain *terrain,SourcePokoBody old,SourcePokoBody next,
+                               float time,float dt,bool waterwalk,bool free_walk);
 /* Additional native pose channels, separate from the gameplay timers. */
 typedef struct {
     float air, vertical_speed, glide, landing, slash_progress, drum_progress, dodge_progress,stride,hurt,speed,talk_age,swim;
     unsigned combo;
-    bool drumming, dodging, portable_loom, high_detail,has_stride;
+    bool drumming, dodging, portable_loom, high_detail,has_stride,source_rig;
+    uint8_t equipped[3]; /* same zero/default, recipe+1 encoding as Hero */
     const PokoContacts *contacts;
     const PokoPose *scripted_pose; /* optional immutable cinematic override */
     Vec3 *strike_contact; /* optional solved paw/wrist in world space */

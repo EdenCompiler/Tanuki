@@ -3,6 +3,7 @@
 
 #include "gear.h"
 #include "../Leaf/lighting.h"
+#include "../Leaf/particles.h"
 
 typedef enum { SPRING, SUMMER, AUTUMN, WINTER } Season;
 typedef enum { WEATHER_CLEAR, WEATHER_RAIN, WEATHER_SNOW, WEATHER_MIST,
@@ -53,6 +54,7 @@ const char *weather_name(WeatherKind kind);
 float weather_flash(Weather weather, float clock);
 LeafAtmosphere valley_atmosphere(Vec3 pos,float clock,Weather weather,bool living_cycle);
 ValleySky valley_sky(Vec3 pos, float clock, bool enabled, bool day_cycle);
+bool climate_weather_emitter(Weather weather,Vec3 focus,LeafEmitter *out);
 void climate_particles(Mesh *m, Vec3 focus, Vec3 view_right, Weather weather, float clock, bool low_end);
 void climate_ambient_motes(Mesh *m,const Game *g,Vec3 focus,Vec3 right,Vec3 up,bool low);
 bool exploration_enter(Exploration *exploration, RegionId id, bool *first_visit);

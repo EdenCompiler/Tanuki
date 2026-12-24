@@ -25,6 +25,8 @@
 #include "military.h"
 #include "conquest.h"
 #include "model_military.h"
+#include "model_architecture.h"
+#include "source_vfx.h"
 #include "../Leaf/precision.h"
 #include "../Leaf/showcase.h"
 #include "village_plan.h"
@@ -129,6 +131,7 @@ bool app_init_pipeline(App *a,GlProc proc,const char *save,bool mobile,LeafShade
     a->mods = calloc(1, sizeof *a->mods);
     if (!a->mods || !renderer_init_pipeline_profile(&a->renderer,proc,shaders,diagnostic,mobile) || !hero_models_init())
         return false;
+    renderer_reference_paint_load(&a->renderer,leaf_reference_paint_file,NULL);
     a->mobile = mobile;
     settings_defaults(&a->settings);
     if (!mobile)
@@ -159,7 +162,7 @@ void app_destroy(App *a) {
     workshop_destroy();
     precision_release_cache();
     beast_models_destroy();
-    hero_models_destroy();model_wildlife_cache_destroy();model_military_cache_destroy();
+    hero_models_destroy();model_wildlife_cache_destroy();model_military_cache_destroy();model_architecture_cache_destroy();
     reference_scenery_close();
     leaf_reference_close();
     reference_terrain_close();
@@ -183,7 +186,7 @@ void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
     a->rewind.valid = false;
     a->cast_pending = false;
     a->cast_recovery = 0;
-    a->hero_idle=a->hero_hurt=a->hero_landing=a->hero_air=a->hero_glide=0;
+    a->hero_idle=a->hero_hurt=a->hero_landing=a->hero_air=a->hero_glide=0;a->source_hurt_at=-10;
     a->poko_contacts=(PokoContacts){0};
     memset(a->actor_motion,0,sizeof a->actor_motion);memset(a->actor_lod,0,sizeof a->actor_lod);a->actor_motion_ready=false;
     editor_history_reset(&a->spell_history);
@@ -2742,6 +2745,7 @@ void app_update(App *a, const Input *input, float dt) {
     a->training_events = 0;
     float before_hp=a->game.hero.hp;
     bool was_grounded=a->game.hero.body.grounded;
+    SourcePokoBody old_contact={a->game.hero.body.pos,V3(a->game.hero.body.velocity.x,0,a->game.hero.body.velocity.z),a->game.hero.yaw,was_grounded};
     float before_vy=a->game.hero.body.velocity.y;
     float old_reveal=a->dialogue_reveal;
     app_update_inner(a, input, dt);
@@ -2769,10 +2773,12 @@ void app_update(App *a, const Input *input, float dt) {
         bool still=hypotf(a->game.hero.body.velocity.x,a->game.hero.body.velocity.z)<.12f&&
             a->game.hero.body.grounded&&!a->cast_pending&&a->cast_motion<.05f&&a->game.hero.attack_cd<.05f&&a->game.hero.dodge<.05f;
         a->hero_idle=still?fminf(12,a->hero_idle+dt):fmaxf(0,a->hero_idle-dt*20);
-        if(a->game.hero.hp<before_hp-.1f)a->hero_hurt=1.f;
+        if(a->game.hero.hp<before_hp-.1f){a->hero_hurt=1.f;a->source_hurt_at=a->game.time;}
         if(h->species==TANUKI) {
             bool walking=h->attack_cd<=.01f&&h->dodge<=.01f&&a->cast_motion<.2f&&!drum_busy(&a->game);
-            poko_contacts_step(&a->poko_contacts,&a->terrain,
+            if(a->terrain.reference_grid)poko_contacts_step_source(&a->poko_contacts,&a->terrain,old_contact,
+                (SourcePokoBody){h->body.pos,V3(h->body.velocity.x,0,h->body.velocity.z),h->yaw,h->body.grounded},a->game.time,dt,a->game.time<h->tidewalk_until,walking);
+            else poko_contacts_step(&a->poko_contacts,&a->terrain,
                 (ModelRoot){h->body.pos,a->camera.body_yaw,POKO_WORLD_SCALE},h->body.velocity,
                 h->body.grounded,walking,dt);
         }
@@ -3214,6 +3220,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     for (int j = 0; j < g->building_count; ++j) {
         const Building *b = &g->buildings[j];
         signature = leaf_hash(signature + (b->built ? j + 1 : 0) + (b->hp <= 0 ? 300u : 0u));
+        if(g->terrain->reference_grid&&b->built&&b->hp>0&&b->role==FARM&&xzdist(b->pos,focus)<render_range)signature=leaf_hash(signature+(uint32_t)(g->time/20.f));
     }
     uint32_t civic_candidates[MAX_BUILDINGS];
     int floor = -1;
@@ -3263,9 +3270,10 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
             for (size_t i = 0; i < count; ++i) {
                 uint32_t j = civic_candidates[i];
                 Building *b = &g->buildings[j];
-                if (b->built && xzdist(focus, b->pos) < render_range)
-                    model_building_view(
-                        m, b, inside_index >= 0 && inside_index / 2 == (int)j ? floor : -1);
+                if (b->built && xzdist(focus, b->pos) < render_range){
+                    bool field=g->terrain->reference_grid&&b->role==FARM&&b->hp>0&&model_source_structure(m,(ModelRoot){b->pos,b->yaw,1},SOURCE_FARM,b->town,g->time);
+                    if(!field)model_building_view(m,b,inside_index>=0&&inside_index/2==(int)j?floor:-1);
+                }
             }
             for (int t = 0; t < TOWN_COUNT; t++) {
                 Town *v = &g->towns[t];
@@ -3425,6 +3433,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         bool speaker=social&&a->dialogue_reveal<dialogue_length(a,a->screen==MOD_DIALOGUE?a->mod_dialogue->text:a->dialogue);
         if(social)root.yaw=actor_bearing(c->body.pos,g->hero.body.pos,root.yaw);
         root.scale *= (.86f+c->appearance*.042f)*life_stature(g,c);
+        if(g->terrain->reference_grid&&c->habitat&&!c->sapient)root.scale=1.f;
         if((c->species>=IMP&&c->species<=OPEN_PARENTHESIS)||(c->species>=GREAT_ASTERISK&&c->species<=AMPERSAND))root.scale=1;
         if(c->citizen&&c->soldier&&c->town>=0&&c->town<TOWN_COUNT){
             bool striking=military_guard_striking(g,c);
@@ -3587,16 +3596,16 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
                    .slash_progress=combat_slash_progress(g),
                    .drumming=drum_busy(g),.drum_progress=1-(g->deeds.drum_end-g->time)/.95f,
                    .dodging=g->combat.rolling,.dodge_progress=combat_roll_progress(g),.strike_contact=&strike_contact,
-                   .portable_loom=h->school==LOOM,.talk_age=a->hero_talk_age,.has_stride=true,.stride=g->combat.stride,.speed=hypotf(h->body.velocity.x,h->body.velocity.z)/5.f,.high_detail=!a->low_end||a->screen==WARDROBE||a->screen==GRIMOIRE,.contacts=a->screen==PLAY?&a->poko_contacts:NULL});
+                   .source_rig=g->terrain->reference_grid,.equipped={h->equipped[0],h->equipped[1],h->equipped[2]},.portable_loom=h->school==LOOM,.talk_age=a->hero_talk_age,.has_stride=true,.stride=g->combat.stride,.speed=hypotf(h->body.velocity.x,h->body.velocity.z)/(g->terrain->reference_grid?7.f:5.f),.high_detail=!a->low_end||a->screen==WARDROBE||a->screen==GRIMOIRE,.contacts=a->screen==PLAY?&a->poko_contacts:NULL});
             if(gpu_hero){hero_poko_part_sink(NULL,NULL);renderer_rigid_commit(r);}
         }else
-            model_serpent_grounded(m, (ModelRoot){hero_mark, body_yaw, 1.15f},
-                                  pose_clock, gait, pose_cast, strike, roll,false,h->outfit,
+            model_serpent_grounded(m, (ModelRoot){hero_mark, body_yaw, g->terrain->reference_grid?1.f:1.15f},
+                                  pose_clock, gait, pose_cast, strike, roll,hero_talking,h->outfit,
                                   (HeroMotion){.air=a->hero_air,.landing=a->hero_landing,
                                      .combo=g->combat.slashing&&!drum_busy(g)?g->combat.slash_index:0,
                                      .slash_progress=combat_slash_progress(g),
                                      .drumming=drum_busy(g),.drum_progress=1-(g->deeds.drum_end-g->time)/.95f,
-                                     .dodging=g->combat.rolling,.dodge_progress=combat_roll_progress(g),.strike_contact=&strike_contact,.portable_loom=h->school==LOOM,.talk_age=a->hero_talk_age,.has_stride=true,.stride=g->combat.stride,.speed=hypotf(h->body.velocity.x,h->body.velocity.z)/5.f,.hurt=a->hero_hurt,.vertical_speed=h->body.velocity.y},
+                                     .dodging=g->combat.rolling,.dodge_progress=combat_roll_progress(g),.strike_contact=&strike_contact,.source_rig=g->terrain->reference_grid,.equipped={h->equipped[0],h->equipped[1],h->equipped[2]},.portable_loom=h->school==LOOM,.talk_age=a->hero_talk_age,.has_stride=true,.stride=g->combat.stride,.speed=hypotf(h->body.velocity.x,h->body.velocity.z)/(g->terrain->reference_grid?7.f:5.f),.hurt=a->hero_hurt,.vertical_speed=h->body.velocity.y},
                                   terrain_height,g->terrain,h->body.grounded);
         for(size_t i=hero_first;i<m->count;i++)
             if(m->v[i].art[2]!=188&&m->v[i].art[2]!=184)m->v[i].art[0]=(uint8_t)(h->species==TANUKI?230:214);
@@ -3926,6 +3935,10 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         }
     }
     renderer_effects(r,m);renderer_magic_glow(r,&a->scratch);
+    mesh_clear(m);mesh_clear(&a->scratch);mesh_clear(&a->fx_shell);
+    source_vfx_paint(g,&fx,&a->fx_shell,m,&a->scratch,focus,a->settings.reduced_flashes);
+    renderer_shell(r,&a->fx_shell);renderer_effects(r,m);renderer_magic_glow(r,&a->scratch);mesh_clear(&a->fx_shell);
+    mesh_clear(&a->scratch);source_vfx_volumes(g,&a->scratch,focus,a->low_end,a->settings.reduced_flashes);renderer_spell_volume(r,&a->scratch);
     mesh_clear(m);mesh_clear(&a->scratch);
     elemental_auras_view(m,&a->scratch,g,focus,r->right,r->up,a->low_end,a->settings.reduced_flashes);
     renderer_spell_volume(r,m);mesh_clear(m);
@@ -6652,6 +6665,16 @@ void app_render(App *a, int width, int height) {
     if(a->screen==INTRO_CINEMATIC){a->renderer.grade.exposure=intro.exposure;a->renderer.grade.saturation=intro.saturation;a->renderer.grade.vignette=intro.vignette;a->renderer.grade.grain=intro.grain;if(!a->settings.reduced_flashes)a->renderer.bloom_strength=intro.bloom;}
     a->renderer.photo_tint=RGB(1,1,1);
     a->renderer.photo_radial=a->renderer.photo_aberration=0;
+    a->renderer.moon_time=g->terrain->reference_grid&&a->recovering_spell?.7f:0.f;
+    a->renderer.source_flash=a->settings.reduced_flashes?0.f:clampf(source_vfx_flash(g,NULL),0.f,1.f);
+    if(g->terrain->reference_grid&&!a->settings.reduced_flashes&&a->screen!=INTRO_CINEMATIC){
+        float hurt=clampf(1-(g->time-a->source_hurt_at)/.5f,0,1);
+        int hearts=0,maximum=0;hud_health(g,&hearts,&maximum);
+        float low=a->screen==PLAY&&hearts<=2?.25f*(1+sinf(5*g->time)):0;
+        float red_grade=hurt+low;a->renderer.grade.vignette+=.5f*red_grade;
+        a->renderer.photo_aberration=.012f*hurt;
+        a->renderer.photo_tint=RGB(1,1-.5f*red_grade,1-.5f*red_grade);
+    }
     if(a->screen==PHOTO){
         PhotoLook look=photo_look(a->photo.filter);
         if(look.exposure>0)a->renderer.grade.exposure=look.exposure;

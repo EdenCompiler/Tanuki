@@ -145,3 +145,130 @@ PokoPose poko_pose(PokoPoseInput i) {
     }
     return p;
 }
+
+static float fraction(float x){return x-floorf(x);}
+SerpentFrame serpent_pose_frame(PokoPose p,PokoPoseInput i,bool player,bool grounded){
+    static const unsigned bank_count[]={8,24,9,9,9,9,5};
+    float cast=player?i.cast:p.hand_contact;
+    SerpentBank bank=SERPENT_IDLE;
+    if(player&&i.action==POSE_ROLL)bank=SERPENT_ROLL;
+    else if(player&&i.action==POSE_DRUM)bank=SERPENT_COIL;
+    else if(player&&i.action==POSE_CLAW)bank=i.combo==3?SERPENT_COIL:SERPENT_STRIKE;
+    else if(cast>.08f)bank=SERPENT_CAST;
+    else if(player&&!grounded)bank=SERPENT_AIR;
+    else if(player?i.speed>.07f:fabsf(p.hip_fl)>.10f)bank=SERPENT_SLITHER;
+    else if(p.tail_curl>.50f)bank=SERPENT_CAST;
+    float phase=player?i.progress:.5f;
+    unsigned n=bank_count[bank];
+    if(bank==SERPENT_SLITHER)phase=fraction((player?i.stride:p.tail_t)/1.7f);
+    else if(bank==SERPENT_IDLE)phase=fraction(i.time/3.2f);
+    else if(bank==SERPENT_CAST)phase=fmaxf(cast,.55f*p.tail_curl);
+    else if(bank==SERPENT_AIR)phase=player?i.air:.6f;
+    bool cyclic=bank==SERPENT_SLITHER||bank==SERPENT_IDLE;
+    unsigned index=cyclic?(unsigned)floorf(phase*n)%n:(unsigned)nearbyintf(SAT(phase)*(n-1));
+    return (SerpentFrame){bank,index,n,index/(float)(cyclic?n:n-1)};
+}
+SerpentJoints serpent_pose_joints(PokoPose p,PokoPoseInput i,bool player){
+    PokoAction action=player?i.action:POSE_NONE;unsigned combo=player?i.combo:1;
+    float progress=player?i.progress:.46f;
+    float roll=action==POSE_ROLL?W(progress,0,.20f,.75f,1):0;
+    float speed=player?SAT(i.speed):SAT(fabsf(p.hip_fl)+fabsf(p.hip_fr));
+    float phase=(player?i.stride:i.time*1.2f)/1.25f;
+    float cast=fmaxf(p.hand_contact,player?i.cast:0);
+    float hit=action==POSE_CLAW?W(progress,.06f,.38f,.68f,.97f):fminf(.8f,fabsf(p.lunge));
+    float pulse=action==POSE_DRUM?W(progress,.06f,.38f,.75f,1):0;
+    float y=.69f+.20f*p.bob-.09f*roll,z=.4f*p.lunge;
+    SerpentJoints j={.pelvis=V3(0,y,z),.chest=V3(0,y+.32f,z+.12f*roll),.neck=V3(0,y+.60f,z+.055f+.10f*hit),.tail=V3(0,.695f,z-.024f)};
+    for(int k=0;k<2;k++){
+        float side=k?-1:1,punch=combo==(unsigned)(k?1:2)?hit:0;
+        Vec3 sh=V3(side*.24f,j.chest.y+.13f,j.chest.z);
+        Vec3 hand=V3(side*(.27f-.12f*cast+.13f*pulse),y+.045f+.42f*cast+.27f*punch+.28f*pulse+.23f*roll,z+side*.17f*speed*S(LEAF_TAU*phase)+.38f*cast+.48f*punch+.18f*pulse+.20f*roll);
+        LeafTwoBone limb=leaf_solve_two_bone(sh,hand,V3(side*.65f,y+.20f,z-.20f),.25f,.25f);
+        j.arms[k]=(SerpentArm){sh,limb.knee,limb.ankle};
+    }
+    return j;
+}
+float serpent_pose_tail_radius(float u){return .018f+.196f*powf(1-SAT(u),.65f);}
+Vec3 serpent_pose_tail_point(SerpentBank bank,float frame,float u){
+    float phase=LEAF_TAU*frame,coil=(bank==SERPENT_COIL||bank==SERPENT_ROLL)?W(frame,0,.22f,.78f,1):0;
+    float wag=.10f+(bank==SERPENT_SLITHER?.20f:.05f),a=1.70f*u*(bank==SERPENT_COIL?1:-1);
+    float y=smoothstep(0,.32f,u)*(-.695f+.88f*serpent_pose_tail_radius(u)+.012f);
+    return vlerp(V3(wag*u*S(phase+LEAF_TAU*u),y,-2*u),V3(.69f*S(a),y,-.9f*(1-C(a))),coil);
+}
+static Mat4 joint_node(Mat4 parent,Vec3 at,float rx,float ry,float rz){
+    Quat q=quat_compose(quat_axis(V3(0,1,0),ry),quat_compose(quat_axis(V3(1,0,0),rx),quat_axis(V3(0,0,1),rz)));
+    return mat_mul(parent,transform_matrix((Transform){at,V3(1,1,1),q}));
+}
+static Vec3 joint_point(Mat4 m,Vec3 p){return V3(m.m[0]*p.x+m.m[4]*p.y+m.m[8]*p.z+m.m[12],m.m[1]*p.x+m.m[5]*p.y+m.m[9]*p.z+m.m[13],m.m[2]*p.x+m.m[6]*p.y+m.m[10]*p.z+m.m[14]);}
+void poko_source_leg_solutions(PokoPose p,const Vec3 contacts[4],const float weights[4],PokoLegSolution out[4]){
+    Mat4 hips=joint_node(mat_identity(),V3(0,.52f+p.bob,p.lunge),.35f*p.pitch+p.spin,p.twist,.5f*p.roll);
+    Mat4 torso=joint_node(hips,V3(0,.07f,.24f),.65f*p.pitch,0,.5f*p.roll);
+    const float ha[4]={p.hip_fl,p.hip_fr,p.hip_bl,p.hip_br},ka[4]={p.knee_fl,p.knee_fr,p.knee_bl,p.knee_br};
+    for(unsigned k=0;k<4;k++){
+        bool front=k<2;float sign=k%2?-1:1,in=k%2?p.paw_in_r:p.paw_in_l;
+        float upper=front?.20f:.25f,lower=front?.12f:.14f;
+        Mat4 hn=joint_node(front?torso:hips,V3(sign*(front?.21f:.20f),front?-.19f:-.06f,front?.16f:-.04f),front?-ha[k]:-.35f*p.pitch-ha[k],0,sign*(front?-in:.12f*p.curl));
+        Mat4 kn=joint_node(hn,V3(0,-upper,0),ka[k],0,0);
+        Vec3 hip=joint_point(hn,V3(0,0,0)),knee=joint_point(kn,V3(0,0,0)),ankle=joint_point(kn,V3(0,-lower,0));
+        float w=contacts&&weights?SAT(weights[k]):0,hand=front?p.hand_contact:0;
+        Vec3 target=w>.001f?vlerp(ankle,contacts[k],w):ankle;
+        if(hand>.001f)target=vlerp(target,joint_point(torso,V3(sign*.115f,-.235f,.255f-.065f*(k%2?p.hand_tap_r:p.hand_tap_l))),hand);
+        Vec3 pole=hand>.001f?joint_point(torso,V3(sign*.40f,-.33f,.14f)):vadd(hip,V3(0,-.08f,front?-.35f:.30f));
+        if(w>.001f||hand>.001f){LeafTwoBone limb=leaf_solve_two_bone(hip,target,pole,upper,lower);knee=limb.knee;ankle=limb.ankle;}
+        out[k]=(PokoLegSolution){hip,knee,ankle,lerpf(p.spin-ha[k]+ka[k]+(front?p.pitch:0),0,w),(1-w)*p.twist,(1-w)*(p.roll+sign*(front?-in:.12f*p.curl))};
+    }
+}
+
+/* Source motion.lisp: sample the actual five-point sole, hold contact until
+   stance releases, and damp turn/acceleration independently. */
+static Vec3 source_ground(PokoGroundFn floor,const void *ctx,Vec3 p,bool waterwalk,float lift){
+    static const float off[5][2]={{0,0},{.075f,0},{-.075f,0},{0,.095f},{0,-.095f}};
+    float y=-INFINITY;
+    for(unsigned i=0;i<5;i++){
+        float h=floor?floor(ctx,p.x+off[i][0],p.z+off[i][1]):0;
+        if(waterwalk)h=fmaxf(h,-1.2f);
+        y=fmaxf(y,h);
+    }
+    p.y=.065f+y+lift;return p;
+}
+void poko_source_contact_update(SourcePokoContacts *state,SourcePokoBody old,SourcePokoBody next,
+                               PokoGroundFn floor,const void *context,float time,float dt,bool waterwalk,bool free_walk){
+    if(!state)return;
+    float dist=xzdist(old.pos,next.pos);
+    SourcePokoContacts prior=*state;
+    bool reset=!prior.ready||dist>1.20f||!old.grounded;
+    if(reset)prior=(SourcePokoContacts){.last_step=time};
+    float speed=hypotf(next.vel.x,next.vel.z)/7.f,run=SAT((speed-.85f)/.8f);
+    float cycle=lerpf(1.02f,1.68f,run),duty=lerpf(.36f,.22f,run);
+    float phase=fraction(prior.phase+dist/cycle),span=.5f*cycle*duty;
+    bool walking=next.grounded&&free_walk&&speed>.08f,touch=false;
+    Vec3 forward=speed>.08f?vunit(next.vel):V3(S(next.yaw),0,C(next.yaw));
+    const Vec3 bases[4]={{.21f,0,.40f},{-.21f,0,.40f},{.20f,0,-.04f},{-.20f,0,-.04f}};
+    const float offsets[4]={0,lerpf(.5f,.14f,run),.5f,lerpf(0,.64f,run)};
+    SourcePokoContacts result=prior;result.phase=phase;result.ready=true;
+    for(unsigned k=0;k<4;k++){
+        SourcePokoFoot before=prior.feet[k];Vec3 neutral=source_ground(floor,context,vadd(next.pos,rotate_y(bases[k],next.yaw)),waterwalk,0);
+        Vec3 lead=source_ground(floor,context,vadd(neutral,vmul(forward,span)),waterwalk,0);
+        LeafContactPhase contact=leaf_contact_phase(phase+offsets[k],duty);
+        Vec3 point;
+        if(!walking){
+            point=source_ground(floor,context,prior.ready&&next.grounded?vlerp(before.point,neutral,1-expf(-24*dt)):neutral,waterwalk,0);
+        }else if(contact.stance){
+            if(prior.ready&&before.stance&&xzdist(before.point,neutral)<.25f)point=before.point;
+            else{touch=true;point=source_ground(floor,context,prior.ready&&xzdist(before.point,lead)<.15f?before.point:lead,waterwalk,0);}
+        }else{
+            Vec3 start=prior.ready?(before.stance?before.point:before.origin):vsub(neutral,vmul(forward,span));
+            float swing=contact.progress;
+            point=source_ground(floor,context,vlerp(start,lead,smoothstep(0,1,swing)),waterwalk,lerpf(.105f,.17f,run)*S(LEAF_PI*swing));
+        }
+        Vec3 origin=!walking||contact.stance||!prior.ready?point:before.stance?before.point:before.origin;
+        result.feet[k]=(SourcePokoFoot){point,origin,walking&&contact.stance};
+    }
+    float angle=next.yaw-old.yaw;
+    float turn=clampf(atan2f(S(angle),C(angle))/fmaxf(.001f,dt),-8,8);
+    float acceleration=clampf((vlen(next.vel)-vlen(old.vel))/fmaxf(.001f,dt),-22,22);
+    result.turn=lerpf(prior.turn,turn/8.f,1-expf(-9*dt));
+    result.lean=lerpf(prior.lean,acceleration/22.f,1-expf(-8*dt));
+    if(walking&&touch&&time-prior.last_step>.13f){result.serial++;result.last_step=time;}
+    *state=result;
+}

@@ -173,13 +173,13 @@ static const char *scene_vs =
     "u_viewport;uniform float u_outline;uniform vec3 u_eye;uniform float u_time,u_mapped;"
     "varying vec3 v_pos;varying vec3 v_n;varying vec4 v_c;varying mediump vec4 v_surface,v_optics;varying mediump vec2 v_uv;varying mediump vec4 v_tangent;"
     "void "
-    "main(){vec3 world=a_pos;vec3 normal=a_normal;vec4 color=a_color;\n"
+    "main(){vec3 world=a_pos;vec3 normal=a_normal;vec4 color=a_color;vec3 maplocal=a_pos;float mapturn=0.;\n"
     "#ifdef LEAF_INSTANCES\n"
     "if(u_instanced>.5){vec3 x=a_inst0.xyz,y=a_inst1.xyz,z=a_inst2.xyz;"
     "world=(mat4(a_inst0,a_inst1,a_inst2,a_inst3)*vec4(a_pos,1.)).xyz;"
-    "normal=normalize(x*a_normal.x/max(dot(x,x),.00000001)+y*a_normal.y/max(dot(y,y),.00000001)+z*a_normal.z/max(dot(z,z),.00000001));color*=a_inst_color;}\n"
+    "normal=normalize(x*a_normal.x/max(dot(x,x),.00000001)+y*a_normal.y/max(dot(y,y),.00000001)+z*a_normal.z/max(dot(z,z),.00000001));color*=a_inst_color;maplocal=a_pos*vec3(length(x),length(y),length(z));mapturn=2.+atan(x.z,x.x)/6.2831853;}\n"
     "#endif\n"
-    "vec3 pos=world;if(a_art.y>.001)pos+=a_art.y*leaf_vertex(world,normal,u_time,a_art.y);if(a_art.w>.001)pos+=a_art.y*vec3(.12*sin(u_time*1.6+world.z*.5+world.x*.3),0.,.08*cos(u_time*1.3+world.x*.4));v_uv=a_texuv;v_tangent=(u_mapped<.5)?vec4(a_art.zw,0.,0.):a_tangent;v_pos=pos;v_n=normal;v_c=color;v_surface=a_surface;v_optics=a_optics;v_shadow=vec4((u_shadow_vp*vec4(pos,1.)).xyz*.5+.5,a_art.x);"
+    "vec3 pos=world;if(a_art.y>.001)pos+=a_art.y*leaf_vertex(world,normal,u_time,a_art.y);if(a_art.w>.001)pos+=a_art.y*vec3(.12*sin(u_time*1.6+world.z*.5+world.x*.3),0.,.08*cos(u_time*1.3+world.x*.4));v_uv=(u_mapped<.5)?maplocal.xy:a_texuv;v_tangent=(u_mapped<.5)?vec4(a_art.zw,maplocal.z,mapturn):a_tangent;v_pos=pos;v_n=normal;v_c=color;v_surface=a_surface;v_optics=a_optics;v_shadow=vec4((u_shadow_vp*vec4(pos,1.)).xyz*.5+.5,a_art.x);"
     "vec4 cp=u_vp*vec4(pos,1.);"
     "if(u_outline>.0){vec4 cn=u_vp*vec4(normal,0.);"
     "vec2 tangent=cn.xy-cp.xy*(cn.w/max(.2,cp.w));"
@@ -197,6 +197,23 @@ static const char *scene_fs =
     "uniform float u_native_grade;uniform float u_water;uniform float u_light;uniform float u_terrain;uniform float u_quality;"
     "uniform float u_haze;uniform float u_fx;uniform float u_outline;uniform vec4 u_season;"
     "uniform float u_saturation,u_moonlight,u_blight;uniform float u_mapped,u_map_repeat,u_normal_strength;uniform sampler2D u_albedo,u_normal_map,u_orm;"
+    "uniform sampler2D u_reference_paint;uniform float u_reference_available;"
+    "vec3 reference_paint_tex(float id,vec2 uv){float i=id-1.;vec2 origin=vec2(mod(i,3.)*260.+2.,floor(i/3.)*260.+2.);float size=256.;"
+    "if(id>9.5){origin=vec2(782.,(id-10.)*132.+2.);size=128.;}"
+    "return texture2D(u_reference_paint,(origin+fract(uv)*size)/1024.).rgb;}"
+    "vec3 reference_paint(vec3 p,vec3 n,float id,float scale,float strength){vec3 w=pow(abs(normalize(n)),vec3(5.));w/=max(.0001,w.x+w.y+w.z);p*=scale;"
+    "vec3 c=reference_paint_tex(id,p.zy)*w.x+reference_paint_tex(id,p.xz)*w.y+reference_paint_tex(id,p.xy)*w.z;return mix(vec3(1.),c,strength);}"
+    "vec3 reference_recipe(float raw){"
+    "if(abs(raw-24.)<.5)return vec3(1.,.35,.82);if(abs(raw-48.)<.5)return vec3(2.,.42,.92);"
+    "if(abs(raw-72.)<.5)return vec3(3.,.37,.92);if(abs(raw-96.)<.5)return vec3(4.,.45,.92);"
+    "if(abs(raw-120.)<.5)return vec3(5.,.44,.92);if(abs(raw-144.)<.5)return vec3(6.,.30,.92);"
+    "if(abs(raw-168.)<.5)return vec3(7.,.70,.95);if(abs(raw-255.)<.5)return vec3(10.,2.,1.);"
+    "if(abs(raw-8.)<.5)return vec3(3.,.40,.92);if(abs(raw-9.)<.5)return vec3(6.,.37,.92);"
+    "if(abs(raw-10.)<.5)return vec3(5.,.62,.92);if(abs(raw-11.)<.5)return vec3(11.,.72,.75);"
+    "if(abs(raw-12.)<.5)return vec3(8.,.30,.95);if(abs(raw-13.)<.5)return vec3(9.,.48,.95);"
+    "if(abs(raw-14.)<.5)return vec3(4.,.48,.92);if(abs(raw-15.)<.5)return vec3(2.,.35,.92);"
+    "if(abs(raw-16.)<.5)return vec3(8.,.28,.95);if(abs(raw-17.)<.5)return vec3(8.,.42,.95);"
+    "if(abs(raw-18.)<.5)return vec3(8.,.22,.95);if(abs(raw-19.)<.5)return vec3(8.,.37,.95);return vec3(0.);}"
     "uniform int u_zone_count;uniform vec4 u_zones[16];"
     "uniform int u_count;uniform vec4 u_points[8];uniform vec4 u_pigments[8];"
     "vec3 locals(vec3 n,vec3 pigment,vec3 p){vec3 lit=vec3(0.);"
@@ -392,15 +409,16 @@ static const char *scene_fs =
     /* Bark and foliage masks are authored on vertices, allowing different
        plant pieces in a single static batch. Preserve shader-map semantics. */
     "if(u_mapped<.5&&u_water<.5&&u_terrain<.5&&u_fx<.5&&d<62.){"
-    "float fade=1.-smoothstep(20.,62.,d);"
-    "if(v_tangent.x>.75){vec2 q=vec2(v_pos.x*.71+v_pos.z*.94,v_pos.y);"
+    "float fade=1.-smoothstep(20.,62.,d);vec3 recipe=reference_recipe(v_tangent.x*255.);bool sourced=u_reference_available>.5&&u_authored>.5&&recipe.x>.5;"
+    "if(sourced){vec3 p=v_pos,nn=n;if(v_tangent.w>1.){p=vec3(v_uv,v_tangent.z);float a=(v_tangent.w-2.)*6.2831853,cs=cos(a),sn=sin(a);nn=vec3(n.x*cs+n.z*sn,n.y,-n.x*sn+n.z*cs);}pigment*=reference_paint(p,nn,recipe.x,recipe.y,recipe.z*fade);}"
+    "if(!sourced&&v_tangent.x>.75){vec2 q=vec2(v_pos.x*.71+v_pos.z*.94,v_pos.y);"
     "float warp=noise(q*vec2(2.,.55));"
     "float furrow=smoothstep(.15,.85,noise(vec2(q.x*13.+warp*1.5,q.y*.48)));"
     "pigment*=mix(vec3(1.),mix(vec3(.42,.34,.27),vec3(1.,.94,.86),furrow),v_tangent.x*fade*.74);}"
     /* Model-space seams were baked into the original Lisp texture DSL.
        Here the tagged native batch evaluates the equivalent projected brush
        patterns at fragment resolution, including on large flat wall panels. */
-    "if(v_tangent.x>.05&&v_tangent.x<.70){"
+    "if(!sourced&&v_tangent.x>.05&&v_tangent.x<.70){"
     "float id=floor(v_tangent.x*255./24.+.5);"
     "vec2 q=abs(n.y)>.54?v_pos.xz:vec2(abs(n.x)>abs(n.z)?v_pos.z:v_pos.x,v_pos.y);"
     "float wash=brush_fbm(q*2.3),detail=noise(q*11.);"
@@ -664,21 +682,25 @@ static const char *post_fs =
     "vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}"
     "uniform vec2 u_scene_texel;uniform float u_aa_strength,u_aa_only;"
     "float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}"
+    "uniform vec4 u_post_source_art;uniform vec2 u_post_source_viewport;"
+    "float scene_luma(vec3 c){float l=max(0.,dot(c*2.,vec3(.2126,.7152,.0722)));return mix(luma(c),l/(1.+l),u_linear);}"
+    "float post_hash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}"
+    "float post_noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(post_hash(i),post_hash(i+vec2(1.,0.)),f.x),mix(post_hash(i+vec2(0.,1.)),post_hash(i+vec2(1.,1.)),f.x),f.y);}"
     "vec3 filtered_scene(vec2 p){vec3 center=texture2D(u_color,p).rgb;"
     "if(u_aa_strength<=0.)return center;"
-    "float nw=luma(texture2D(u_color,p+u_scene_texel*vec2(-1.,1.)).rgb);"
-    "float ne=luma(texture2D(u_color,p+u_scene_texel).rgb);"
-    "float sw=luma(texture2D(u_color,p-u_scene_texel).rgb);"
-    "float se=luma(texture2D(u_color,p+u_scene_texel*vec2(1.,-1.)).rgb);"
-    "float c=luma(center), hi=max(c,max(max(nw,ne),max(sw,se))),"
+    "float nw=scene_luma(texture2D(u_color,p+u_scene_texel*vec2(-1.,1.)).rgb);"
+    "float ne=scene_luma(texture2D(u_color,p+u_scene_texel).rgb);"
+    "float sw=scene_luma(texture2D(u_color,p-u_scene_texel).rgb);"
+    "float se=scene_luma(texture2D(u_color,p+u_scene_texel*vec2(1.,-1.)).rgb);"
+    "float c=scene_luma(center), hi=max(c,max(max(nw,ne),max(sw,se))),"
     "lo=min(c,min(min(nw,ne),min(sw,se)));"
-    "if(hi-lo<max(.04,.13*hi))return center;"
+    "if(hi-lo<max(mix(.04,.024,u_linear),mix(.13,.115,u_linear)*hi))return center;"
     "vec2 d=vec2(sw+se-nw-ne,nw+sw-ne-se);"
-    "float reduce=max(.009,(nw+ne+sw+se)*.032);"
+    "float reduce=max(mix(.009,.0078125,u_linear),(nw+ne+sw+se)*mix(.032,.03125,u_linear));"
     "d=clamp(d/(min(abs(d.x),abs(d.y))+reduce),vec2(-5.),vec2(5.))*u_scene_texel;"
     "vec3 a=.5*(texture2D(u_color,p+d/6.).rgb+texture2D(u_color,p-d/6.).rgb);"
     "vec3 b=.5*a+.25*(texture2D(u_color,p+d*.5).rgb+texture2D(u_color,p-d*.5).rgb);"
-    "float lb=luma(b);return mix(center,(lb<lo||lb>hi)?a:b,u_aa_strength);}"
+    "float lb=scene_luma(b);return mix(center,(lb<lo||lb>hi)?a:b,u_aa_strength);}"
     "void main(){vec3 c=filtered_scene(uv);if(u_photo_effect.x>0.){vec2 d=(uv-.5)*u_photo_effect.x;c=mix(c,texture2D(u_color,clamp(uv+d,0.,1.)).rgb,.30);}"
     "if(u_photo_effect.y>0.){vec2 d=(uv-.5)*u_photo_effect.y;c.r=texture2D(u_color,uv+d).r;c.b=texture2D(u_color,uv-d).b;}if(u_aa_only>.5){gl_FragColor=vec4(c,1.);return;}"
     "if(u_bloom_strength>.0){vec3 glow=texture2D(u_bloom,uv).rgb;"
@@ -690,15 +712,16 @@ static const char *post_fs =
     "c=pow(aces(mix(c*mix(vec3(.57),c,.43),c*2.,u_linear)*u_grade.x),vec3(.4545));"
     "float l=mix(luma(c),dot(c,vec3(.2126,.7152,.0722)),u_linear);float chroma=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));"
     "float tint=mix(smoothstep(.003,.045,chroma),1.,u_linear)*u_saturation;"
-    "c=mix(vec3(l),c,u_grade.z);"
+    "c=mix(vec3(l),c,u_grade.z);c=mix(c,vec3(l)*vec3(.78,.9,1.25),u_post_source_art.x*.4*u_linear);"
     "c=clamp((c-.5)*mix(1.+.86*(u_grade.y-1.),u_grade.y,u_linear)+.5,0.,1.);"
     "c*=mix(vec3(1.),u_shadow_paint.rgb,u_shadow_paint.a*tint*(1.-smoothstep(.12,.65,l)));"
     "c*=mix(vec3(1.),u_highlight_paint.rgb,u_highlight_paint.a*tint*smoothstep(.35,.95,l));"
     "vec2 p=(uv-.5)*vec2(u_scene_texel.y/u_scene_texel.x,1.)*1.15;"
-    "c*=1.-u_grade.w*smoothstep(.35,1.15,length(p));"
+    "c=c*u_photo_tint+u_post_source_art.y*vec3(1.,.95,.85);c*=1.-u_grade.w*smoothstep(.35,1.15,length(p));"
     "vec2 frag=mod(gl_FragCoord.xy,vec2(128.));"
     "float tooth=fract(fract(dot(frag,vec2(.06711056,.00583715)))*52.9829);"
-    "c*=.986+.014*tooth;c+=(tooth-.5)*max(u_grain,.006);c*=u_photo_tint;"
+    "float paper=u_linear>.5?post_noise(uv*u_post_source_viewport*.45):tooth;float grain=u_linear>.5?post_hash(uv*u_post_source_viewport+u_post_source_art.z*61.):tooth;"
+    "c*=.986+.014*paper;c+=(grain-.5)*mix(max(u_grain,.006),u_grain,u_linear);"
     "gl_FragColor=vec4(clamp(c,0.,1.),1.);return;}"
     "float l=dot(c,vec3(.299,.587,.114));"
     "vec3 shadowTint=vec3(.021,.012,.043)*(1.-l)*(1.-.58*u_light);"
@@ -934,6 +957,7 @@ static void shadow_init(Renderer *r,GlProc proc,const char *vertex) {
         r->post_linear=glGetUniformLocation(r->post_program,"u_linear");
         r->post_light = glGetUniformLocation(r->post_program, "u_light");
         r->post_moonlight=glGetUniformLocation(r->post_program,"u_moonlight");
+        r->post_source_art=glGetUniformLocation(r->post_program,"u_post_source_art");r->post_source_viewport=glGetUniformLocation(r->post_program,"u_post_source_viewport");
         r->post_grade=glGetUniformLocation(r->post_program,"u_grade");
         r->post_photo_tint=glGetUniformLocation(r->post_program,"u_photo_tint");
         r->post_photo_effect=glGetUniformLocation(r->post_program,"u_photo_effect");
@@ -996,6 +1020,8 @@ static void scene_locations_read(GLuint program,int locations[48]){
     locations[37]=glGetUniformLocation(program,"u_quality");
     locations[38]=glGetUniformLocation(program,"u_haze");
     locations[39]=glGetUniformLocation(program,"u_fx");
+    locations[40]=glGetUniformLocation(program,"u_reference_paint");
+    locations[41]=glGetUniformLocation(program,"u_reference_available");
 }
 static void scene_locations_select(Renderer *r,const int locations[48]){
     r->scene_mvp=locations[0];
@@ -1038,6 +1064,7 @@ static void scene_locations_select(Renderer *r,const int locations[48]){
     r->scene_quality=locations[37];
     r->scene_haze=locations[38];
     r->scene_fx=locations[39];
+    r->scene_reference_paint=locations[40];r->scene_reference_available=locations[41];
 }
 static char *replace_shader_text(char *source,const char *from,const char *to){
     const char *at=strstr(source,from);if(!at)return source;
@@ -1094,15 +1121,15 @@ static const char *lattice_functions=
     "vec2 brush_gradient(vec2 p){vec4 a=noise_corners(p);vec2 t=fract(p),f=t*t*(3.-2.*t),df=6.*t*(1.-t);return .38*df*vec2(mix(a.g-a.r,a.a-a.b,f.y),mix(a.b-a.r,a.a-a.g,f.x));}";
 static const char *display_declaration=
     "uniform float u_fused_display,u_display_additive;uniform vec4 u_display_grade,u_display_shade,u_display_light;"
-    "uniform vec2 u_display_size;uniform vec3 u_display_tint;vec4 leaf_display_pixel;"
+    "uniform vec2 u_display_size,u_display_art;uniform vec3 u_display_tint;vec4 leaf_display_pixel;"
     "vec3 leaf_display_curve(vec3 color){vec3 x=max(vec3(0.),color*2.*u_display_grade.x);"
     "vec3 c=pow(clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.),vec3(.4545));"
-    "float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,u_display_grade.z);"
+    "float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,u_display_grade.z);c=mix(c,vec3(l)*vec3(.78,.9,1.25),u_display_art.x*.4);"
     "c=clamp((c-.5)*u_display_grade.y+.5,0.,1.);"
     "c*=mix(vec3(1.),u_display_shade.rgb,u_display_shade.a*(1.-smoothstep(.12,.65,l)));"
     "c*=mix(vec3(1.),u_display_light.rgb,u_display_light.a*smoothstep(.35,.95,l));"
     "vec2 p=(gl_FragCoord.xy/u_display_size-.5)*vec2(u_display_size.x/u_display_size.y,1.)*1.15;"
-    "c*=1.-u_display_grade.w*smoothstep(.35,1.15,length(p));return clamp(c*u_display_tint,0.,1.);}";
+    "c=c*u_display_tint+u_display_art.y*vec3(1.,.95,.85);c*=1.-u_display_grade.w*smoothstep(.35,1.15,length(p));return clamp(c,0.,1.);}";
 static char *fused_shader(const char *source){
     const char *main=strstr(source,"void main()");if(!main)return NULL;
     const char *from="gl_FragColor",*to="leaf_display_pixel";
@@ -1118,11 +1145,11 @@ static char *fused_shader(const char *source){
     while((at=strstr(p,from))){size_t n=(size_t)(at-p);memcpy(w,p,n);w+=n;memcpy(w,to,strlen(to));w+=strlen(to);p=at+strlen(from);}
     strcpy(w,p);w+=strlen(w);strcpy(w,tail);return out;
 }
-static void display_locs(GLuint program,int locations[7]){
-    const char *names[]={"u_fused_display","u_display_grade","u_display_shade","u_display_light","u_display_size","u_display_tint","u_display_additive"};
-    for(unsigned i=0;i<7;i++)locations[i]=glGetUniformLocation(program,names[i]);
+static void display_locs(GLuint program,int locations[8]){
+    const char *names[]={"u_fused_display","u_display_grade","u_display_shade","u_display_light","u_display_size","u_display_tint","u_display_additive","u_display_art"};
+    for(unsigned i=0;i<8;i++)locations[i]=glGetUniformLocation(program,names[i]);
 }
-static void display_uniforms(Renderer *r,const int loc[7]){
+static void display_uniforms(Renderer *r,const int loc[8]){
     if(loc[0]<0)return;
     glUniform1f(loc[0],r->display_fused?1.f:0.f);glUniform1f(loc[6],0);
     if(!r->display_fused)return;
@@ -1133,6 +1160,7 @@ static void display_uniforms(Renderer *r,const int loc[7]){
     glUniform4fv(loc[1],1,grade);glUniform4fv(loc[2],1,shadow);glUniform4fv(loc[3],1,light);
     glUniform2f(loc[4],(float)(r->mobile_scaled?r->mobile_width:r->width),(float)(r->mobile_scaled?r->mobile_height:r->height));
     Color tint=r->photo_tint.a?r->photo_tint:RGB(1,1,1);glUniform3f(loc[5],tint.r,tint.g,tint.b);
+    glUniform2f(loc[7],r->moon_time,r->source_flash);
 }
 static GLuint terrain_specialization(const char *vs,const char *fs,bool baked){
     char *f=malloc(strlen(fs)+1),*v=malloc(strlen(vs)+1);
@@ -1230,6 +1258,20 @@ static GLuint mobile_economy_specialization(const char *vs,const char *fs,bool t
     if(q){free(f);f=q;}
     GLuint result=program(v,f,false);free(v);free(f);return result;
 }
+bool renderer_reference_paint_load(Renderer*r,LeafPaintLoader loader,void *context){
+    if(!r||!loader||getenv("LEAF_DISABLE_REFERENCE_ASSETS"))return false;
+    const size_t bytes=(size_t)LEAF_PAINT_ATLAS_SIZE*LEAF_PAINT_ATLAS_SIZE*4;
+    uint8_t *rgba=malloc(bytes);if(!rgba)return false;
+    if(!leaf_reference_paint_atlas(rgba,bytes,loader,context)){free(rgba);return false;}
+    GLuint tex=0;glGenTextures(1,&tex);
+    if(!tex){free(rgba);return false;}
+    glBindTexture(GL_TEXTURE_2D,tex);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,LEAF_PAINT_ATLAS_SIZE,LEAF_PAINT_ATLAS_SIZE,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    free(rgba);if(r->reference_paint_texture)glDeleteTextures(1,&r->reference_paint_texture);r->reference_paint_texture=tex;
+    return true;
+}
 bool renderer_init(Renderer *r,GlProc proc) {
     return renderer_init_effect(r,proc,leaf_default_effect_source(),NULL);
 }
@@ -1264,7 +1306,7 @@ void renderer_gpu_profile_begin(Renderer *r){
         if(valid&&r->timer_serial[i]>r->gpu_serial){memcpy(r->gpu_phase_ms,phase,sizeof phase);r->gpu_time_ms=sum;r->gpu_serial=r->timer_serial[i];r->gpu_variant=r->timer_variant[i];}
         r->timer_pending[i]=0;
     }
-
+    
     r->timer_sample=false;r->timer_used=0;
     /* Sample every fourth frame, never block waiting on the GPU. */
     if(r->timer_frame%4!=1)return;
@@ -1518,6 +1560,7 @@ void renderer_destroy(Renderer *r) {
     free(r->rigid_cache);free(r->instances);free(r->compact_stream);
     glDeleteBuffers(1, &r->ui_vbo);
     glDeleteTextures(1, &r->font_texture);
+    if(r->reference_paint_texture)glDeleteTextures(1,&r->reference_paint_texture);
     if(r->opaque_program)glDeleteProgram(r->opaque_program);if(r->outline_program)glDeleteProgram(r->outline_program);glDeleteProgram(r->scene_program);if(r->terrain_program)glDeleteProgram(r->terrain_program);if(r->terrain_lattice)glDeleteTextures(1,&r->terrain_lattice);if(r->mobile_forward_program)glDeleteProgram(r->mobile_forward_program);if(r->mobile_terrain_program)glDeleteProgram(r->mobile_terrain_program);if(r->mobile_paint_texture)glDeleteTextures(1,&r->mobile_paint_texture);
     glDeleteProgram(r->ui_program);
     glDeleteProgram(r->sky_program);
@@ -1674,6 +1717,8 @@ static void scene_bind_common(Renderer *r,GLuint program_id,bool shadows){
     if(program_id==r->terrain_program&&r->terrain_lattice&&r->terrain_lattice_location>=0){
         glUniform1i(r->terrain_lattice_location,5);glActiveTexture(GL_TEXTURE0+5);glBindTexture(GL_TEXTURE_2D,r->terrain_lattice);glActiveTexture(GL_TEXTURE0);
     }
+    glUniform1i(r->scene_reference_paint,6);glUniform1f(r->scene_reference_available,r->reference_paint_texture?1.f:0.f);
+    if(r->reference_paint_texture){glActiveTexture(GL_TEXTURE0+6);glBindTexture(GL_TEXTURE_2D,r->reference_paint_texture);glActiveTexture(GL_TEXTURE0);}
     glUniformMatrix4fv(r->scene_mvp, 1, 0, r->vp.m);
     glUniformMatrix4fv(r->scene_shadow_vp, 1, 0, r->shadow_vp.m);
     glUniform1f(r->scene_shadow_step, shadows?1.f/fmaxf(1,r->shadow_resolution):0.f);
@@ -2436,6 +2481,7 @@ static void post_resolve(Renderer *r) {
     glUniform1f(r->post_aa_only,r->low_aa_active&&!r->low_illustration_grade?1.f:0.f);
     glUniform1f(r->post_light, r->light);
     glUniform1f(r->post_moonlight,clampf(r->moonlight,0,1));
+    GLfloat art[]={r->moon_time,r->source_flash,r->time,0};glUniform4fv(r->post_source_art,1,art);glUniform2f(r->post_source_viewport,(float)r->width,(float)r->height);
     const LeafColorGrade *g=&r->grade;
     const GLfloat grade[]={clampf(g->exposure,0,3.f),clampf(g->contrast,0,2.f),
                             clampf(g->saturation,0,2.f),clampf(g->vignette,0,1.f)};
@@ -2496,7 +2542,7 @@ static void scene_flush(Renderer *r, bool quality) {
     bool shadows = quality && r->shadow_fbo && r->light > .25f && (!r->low_end||r->low_shadow);
     if (shadows&&shadow_need_update(r)){gpu_phase_begin(r,GPU_SHADOW);draw_shadow_pass(r);gpu_phase_end(r);}
     r->display_fused=quality&&r->mobile_direct&&r->mobile_graphics_profile<=1&&r->display_allowed&&r->display_ready&&r->source_atmosphere;
-
+    
     bool graded=quality&&!r->display_fused&&(!r->low_end||r->low_aa||r->low_illustration_grade)&&post_prepare(r);
     r->low_aa_active=graded&&r->low_end;
     r->linear_scene_active=r->source_atmosphere&&(graded||r->display_fused)&&r->grade.exposure>0&&(!r->low_end||r->low_illustration_grade);

@@ -5,6 +5,7 @@
 #include "../Leaf/indexed.h"
 #include "../Leaf/shader.h"
 #include "../Leaf/animation.h"
+#include "../Leaf/reference_paint.h"
 #include <stdint.h>
 typedef void *(*GlProc)(const char *name);
 typedef struct {
@@ -35,16 +36,17 @@ typedef struct {
     float position_radius[4], pigment_core[4], distance2;
 } LeafPointLight;
 typedef struct {
-    uint32_t scene_program,terrain_program,scene_active_program,terrain_lattice,mobile_forward_program,mobile_terrain_program,mobile_paint_texture,opaque_program,outline_program;
-    int mobile_forward_locs[48],mobile_display_locs[7],mobile_paint_location,mobile_terrain_locs[48],mobile_terrain_display[7],mobile_terrain_paint,opaque_locs[48],outline_locs[48],opaque_display[7],outline_display[7];bool mobile_fast_active,mobile_sky_deferred;
+    uint32_t scene_program,terrain_program,scene_active_program,terrain_lattice,mobile_forward_program,mobile_terrain_program,mobile_paint_texture,opaque_program,outline_program,reference_paint_texture;
+    int mobile_forward_locs[48],mobile_display_locs[8],mobile_paint_location,mobile_terrain_locs[48],mobile_terrain_display[8],mobile_terrain_paint,opaque_locs[48],outline_locs[48],opaque_display[8],outline_display[8];bool mobile_fast_active,mobile_sky_deferred;
     int terrain_lattice_location;bool authored_mobile,display_fused,display_ready,display_allowed;char gpu_name[48];
-    int fused_scene_locs[7],fused_terrain_locs[7],fused_sky_locs[7];
+    int fused_scene_locs[8],fused_terrain_locs[8],fused_sky_locs[8];
     uint32_t timer_queries[4][4];uint8_t timer_pending[4];bool timer_active,timer_sample,timer_invalid[4];
     unsigned timer_lane,timer_phase,timer_frame,timer_serial[4],gpu_serial;uint8_t timer_used,timer_variant[4],gpu_variant;
     float gpu_time_ms,gpu_phase_ms[4];bool gpu_timing;int thermal_status;float thermal_headroom;unsigned mobile_pressure,mobile_shader_mode;bool mobile_shader_probe_done;
     unsigned transient_discards;
     int scene_general_locations[48],scene_terrain_locations[48];bool scene_shadow_active;
     uint32_t ui_program, sky_program, scene_vbo, ui_vbo, font_texture;
+    int scene_reference_paint,scene_reference_available;
     int scene_mvp, scene_eye, scene_fog, scene_time, scene_water, scene_light, scene_terrain,
         scene_quality, scene_haze, scene_fx, scene_viewport, scene_outline, sky_quality, sky_fog,
         sky_time, sky_light, ui_size, ui_font;
@@ -55,7 +57,8 @@ typedef struct {
     bool source_atmosphere,linear_scene_active;
     int scene_authored,scene_linear,scene_sun_color,scene_ambient_color,scene_fog_layer,scene_source_density,scene_source_exposure;
     int sky_authored,sky_linear,sky_sun_color,sky_horizon,sky_zenith,sky_clouds,sky_celestial,sky_source_exposure;
-    int post_linear,bloom_linear;
+    int post_linear,bloom_linear,post_source_art,post_source_viewport;
+    float moon_time,source_flash;
     Vec3 sun_direction; /* zero selects the engine default; game may set an authored sun */
     float season_weights[4]; /* spring/summer/autumn/winter */
     float cloud_amount; /* local atmosphere: 0 clear, 1 dense rain/snow */
@@ -132,6 +135,8 @@ typedef struct {
     float fog_density, saturation;
     int scene_saturation, sky_saturation, post_saturation;
 } Renderer;
+/* Load one source RGB atlas without changing the draw batching. */
+bool renderer_reference_paint_load(Renderer *r,LeafPaintLoader loader,void *context);
 bool renderer_init(Renderer *r, GlProc proc);
 /* Low-end direct rendering with batched streaming, exact indexed static meshes and native HUD. */
 void renderer_mobile_direct(Renderer *r,bool enabled);
