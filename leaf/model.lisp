@@ -215,17 +215,95 @@ overlap in a ball there and a chain of them bends without a pinch. The capsule, 
         (write-v4! data (+ off 20) (draw-inst-params inst))
         (incf off +instance-floats+)))))
 
+(defstruct (model-pack-group (:constructor %make-model-pack-group (mesh material surface)))
+  mesh material surface
+  (count 0 :type fixnum)
+  (cursor 0 :type fixnum)
+  (data nil))
+
+(declaim (inline pack-model-instance!))
+(defun pack-model-instance! (data offset inst)
+  "Same 24-float ABI as PACK-INSTANCES. The output is owned by this frame;
+   cached immutable model parts and prior renderer buffers are never mutated."
+  (declare (type (simple-array single-float (*)) data) (type fixnum offset))
+  (let ((matrix (draw-inst-matrix inst)))
+    (declare (type mat4 matrix))
+    (dotimes (lane 16)
+      (setf (aref data (+ offset lane)) (aref matrix lane)))
+    (write-v4! data (+ offset 16) (draw-inst-color inst))
+    (write-v4! data (+ offset 20) (draw-inst-params inst))))
+
+(defun packed-model-group-match-p (group material surface)
+  (and (equal material (model-pack-group-material group))
+       (equal surface (model-pack-group-surface group))))
+
+(defmacro do-model-groups ((part groups) &body body)
+  "Walk input groups in original order without appending/copying their lists.
+   The public single-group adapter still accepts any sequence."
+  (let ((group (gensym "GROUP")))
+    `(dolist (,group ,groups)
+       (if (listp ,group)
+           (dolist (,part ,group) ,@body)
+           (loop for ,part across ,group do (progn ,@body))))))
+
+(export-api model-part-groups->batches)
+(defun model-part-groups->batches (key-prefix meshes part-groups &key (outline 0.03f0) surfaces)
+  "Native-style rigid instance packing. Count matching mesh/material/surface
+   runs, then fill precisely-sized contiguous transform/color arrays. No
+   composite key or consed member list per part; stable first-seen group and
+   intra-group ordering match MODEL-PARTS->BATCHES' original contract."
+  (let* ((total (loop for parts in part-groups sum (length parts)))
+         (assignment (make-array total))
+         (buckets (make-hash-table :test #'equal))
+         (order nil) (previous nil) (index 0))
+    (declare (type fixnum total index))
+    (when (zerop total) (return-from model-part-groups->batches nil))
+    ;; Mesh key is normally a symbol, with only a handful of surfaces per
+    ;; mesh. Lookup one bucket instead of constructing a 3-cell EQUAL key on
+    ;; every part. The common adjacent-same-tuple path avoids hashing entirely.
+    (do-model-groups (part part-groups)
+      (let* ((mesh (model-part-mesh part))
+             (material (model-part-material part))
+             (surface (model-part-surface part))
+             (group
+               (if (and previous (equal mesh (model-pack-group-mesh previous))
+                        (packed-model-group-match-p previous material surface))
+                   previous
+                   (or (loop for candidate in (gethash mesh buckets)
+                             when (packed-model-group-match-p candidate material surface)
+                               return candidate)
+                       (let ((new (%make-model-pack-group mesh material surface)))
+                         (push new (gethash mesh buckets))
+                         (push new order)
+                         new)))))
+        (incf (model-pack-group-count group))
+        (setf (aref assignment index) group previous group)
+        (incf index)))
+    (dolist (group order)
+      (setf (model-pack-group-data group)
+            (make-array (* +instance-floats+ (model-pack-group-count group))
+                        :element-type 'single-float)))
+    (setf index 0)
+    (do-model-groups (part part-groups)
+      (let* ((group (aref assignment index))
+             (offset (model-pack-group-cursor group)))
+        (pack-model-instance! (model-pack-group-data group) offset (model-part-inst part))
+        (incf (model-pack-group-cursor group) +instance-floats+)
+        (incf index)))
+    (loop for group in (nreverse order)
+          for mesh-key = (model-pack-group-mesh group)
+          for material = (model-pack-group-material group)
+          for surface-name = (model-pack-group-surface group)
+          collect (make-batch :key (list key-prefix mesh-key material surface-name)
+                     :mesh (or (pmap-get meshes mesh-key)
+                               (and (keywordp mesh-key)
+                                    (pmap-get meshes (intern (string-upcase (symbol-name mesh-key)) :keyword)))
+                               (pmap-get meshes :sphere))
+                     :material material :surface (and surface-name surfaces (pmap-get surfaces surface-name))
+                     :outline (if (eq material :toon) outline 0f0)
+                     :data (model-pack-group-data group)
+                     :count (model-pack-group-count group)))))
+
 (defun model-parts->batches (key-prefix meshes parts &key (outline 0.03f0) surfaces)
-  "Group MODEL-PARTs by (mesh, material, surface) into BATCHes. MESHES is a pmap keyword -> mesh-data and SURFACES a pmap keyword -> SURFACE
-(see SURFACE-TABLE); a part naming no surface, or one that is not in the table, gets the plain default look.
-KEY-PREFIX names the batches for the renderer's cache."
-  (mapcar (lambda (group)
-            (destructuring-bind ((mesh-key material . surface-name) . members) group
-              (make-batch :key (list key-prefix mesh-key material surface-name)
-                          :mesh (or (pmap-get meshes mesh-key)
-                                    (and (keywordp mesh-key) (pmap-get meshes (intern (string-upcase (symbol-name mesh-key)) :keyword)))
-                                    (pmap-get meshes :sphere))
-                          :material material :data (pack-model-parts members) :count (length members)
-                          :outline (if (eq material :toon) outline 0f0)
-                          :surface (and surface-name surfaces (pmap-get surfaces surface-name)))))
-          (sequence-group-by (lambda (p) (list* (model-part-mesh p) (model-part-material p) (model-part-surface p))) parts)))
+  "Group a single model sequence into stable, packed instanced draws."
+  (model-part-groups->batches key-prefix meshes (list parts) :outline outline :surfaces surfaces))

@@ -568,7 +568,29 @@ surface names are looked up in."
         (if mesh (mesh-triangle-count mesh) original))
       original))
 
-(defun r40-select-scenery (tiles pos profile mesh-key-fn cost-fn batch-key-fn)
+(defvar *r41-scenery-selection-cache* (make-hash-table :test #'eq :weakness :key))
+(defvar *r41-scenery-cache-hits* 0)
+(defvar *r41-scenery-cache-misses* 0)
+
+(defun r41-scenery-tier (distance profile near mid)
+  (cond ((eq profile :low-end) 2)
+        ((and (<= distance near) (eq profile :quality)) 0)
+        ((<= distance mid) 1) (t 2)))
+
+(defun r41-scenery-signature (candidates profile near mid grass-range)
+  ;; Same ordered tile IDs AND exactly the conditions used by the budgeter.
+  ;; No rounded position, so crossing any actual visibility/LOD/grass edge
+  ;; invalidates immediately. A stock mesh replacement invalidates its costs.
+  (list profile
+        (and (eq profile :low-end) (fboundp 'lite-stock-meshes) (lite-stock-meshes))
+        (loop for item in candidates for d = (car item)
+              collect (cons (second item)
+                       (logior (r41-scenery-tier d profile near mid)
+                               (if (<= d near) 4 0)
+                               (if (<= d mid) 8 0)
+                               (if (<= d grass-range) 16 0))))))
+
+(defun r40-select-scenery (tiles pos profile mesh-key-fn cost-fn batch-key-fn &optional cache-owner)
   "Build a sorted fixed-landmark reservation before choosing optional plants.
    Every nearby road, shrine and architecture batch remains whole; near solid
    foliage remains visible using the source far LOD if needed. No cutoff ever
@@ -578,17 +600,23 @@ surface names are looked up in."
              (stable-sort (loop for tile in tiles for distance = (r40-scenery-distance (car tile) pos)
                                 when (<= distance radius) collect (cons distance tile))
                           #'< :key #'car))
+           (grass-range (case profile (:low-end 4f0) (:performance 16f0) (otherwise 55f0)))
+           (signature (and cache-owner (r41-scenery-signature candidates profile near mid grass-range)))
+           (prior (and cache-owner (gethash cache-owner *r41-scenery-selection-cache*)))
            (used 0) (fixed-cost 0) (near-cost 0) (coarsened 0) (omitted 0)
-           (result nil) (plants nil) (chosen (make-hash-table :test #'equal)))
+           (result nil) (plants nil) (chosen nil))
+      (when (and prior (equal signature (first prior)))
+        (incf *r41-scenery-cache-hits*)
+        (setf *r40-scenery-stats* (third prior))
+        (return-from r40-select-scenery (second prior)))
+      (when cache-owner (incf *r41-scenery-cache-misses*))
+      (setf chosen (make-hash-table :test #'equal))
       ;; Reserve fixed scenery before discretionary vegetation, regardless of
       ;; budget. This also keeps road connections and multi-mesh lanterns intact.
       (dolist (item candidates)
         (destructuring-bind (distance key &rest levels) item
           (let* ((important (<= distance near))
-                 (level (cond ((eq profile :low-end) 2)
-                              ((and important (eq profile :quality)) 0)
-                              ((<= distance mid) 1) (t 2)))
-                 (grass-range (case profile (:low-end 4f0) (:performance 16f0) (otherwise 55f0))))
+                 (level (r41-scenery-tier distance profile near mid)))
             (when (and (= level 2) (<= distance mid)) (incf coarsened))
             (dolist (b (nth level levels))
               (let ((n (funcall cost-fn b))
@@ -618,8 +646,12 @@ surface names are looked up in."
               (incf omitted))))
       (setf *r40-scenery-stats*
             (list :chunks (hash-table-count chosen) :triangles used :fixed fixed-cost
-                  :near-solid near-cost :coarse coarsened :omitted omitted :budget budget))
-      (nreverse result))))
+                  :near-solid near-cost :coarse coarsened :omitted omitted :budget budget)
+            result (nreverse result))
+      (when cache-owner
+        (setf (gethash cache-owner *r41-scenery-selection-cache*)
+              (list signature result *r40-scenery-stats*)))
+      result)))
 
 (defun r40-unpacked-scenery-batches (scenery pos &optional (profile :balanced))
   (if (null (scenery-chunks scenery)) (scenery-batches scenery)
@@ -632,7 +664,7 @@ surface names are looked up in."
           (lambda (b) (* (batch-count b)
                          (r40-lite-mesh-triangles (mesh-data-key (batch-mesh b))
                                                    (mesh-triangle-count (batch-mesh b)) profile)))
-          #'batch-key))))
+          #'batch-key (scenery-chunks scenery)))))
 
 (defun visible-scenery-batches (scenery pos &optional (profile :balanced))
   (r40-unpacked-scenery-batches scenery pos profile))

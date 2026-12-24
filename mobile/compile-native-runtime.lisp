@@ -22,7 +22,7 @@
       (when (and symbol (boundp symbol)) (setf (symbol-value symbol) *host-asset-copy*))))
   (load (merge-pathnames f *module-dir*) :verbose nil :print nil))
 (dolist (f '("low-memory" "performance-r14" "performance-r15" "performance-r16" "streaming" "fast-shaders" "geometry-budget" "simulation-budget" "frame-meter"
-             "parallel-runtime" "responsive-loop" "ui-cache" "packed-submit" "passive-render" "renderer-budget" "performance-r13"))
+             "parallel-runtime" "responsive-loop" "ui-cache" "packed-submit" "passive-render" "renderer-budget" "performance-r13" "audio-android"))
   (load (format nil "mobile/~A.lisp" f) :verbose nil :print nil))
 (ext:install-c-compiler)
 
@@ -43,7 +43,7 @@
     (tv 'c::*ld-flags* (format nil "-L~A -Wl,-z,max-page-size=16384 -Wl,--gc-sections" libs))
     (tv 'c::*ld-bundle-flags* (format nil "-shared -L~A -Wl,-z,max-page-size=16384 -Wl,--gc-sections" libs))
     (tv 'c::*ld-shared-flags* (format nil "-shared -L~A -Wl,-z,max-page-size=16384 -Wl,--gc-sections" libs))
-    (tv 'c::*ld-libs* (concatenate 'string (or (uiop:getenv "LEAF_TARGET_LINK_LIBS") "-lecl -lgmp -lgc -lffi -landroid-support -ldl -lm") " -lGLESv3 -lEGL -landroid -llog"))
+    (tv 'c::*ld-libs* (concatenate 'string (or (uiop:getenv "LEAF_TARGET_LINK_LIBS") "-lecl -lgmp -lgc -lffi -landroid-support -ldl -lm") " -lGLESv3 -lEGL -landroid -llog -laaudio"))
     (tv 'c::*ld-rpath* "")
     (pushnew :leaf-mobile-build (cdr (assoc '*features* *cross-target*)))
     (pushnew :dffi (cdr (assoc '*features* *cross-target*)))))
@@ -159,6 +159,7 @@
     ("render" "leaf-gl/gpu.lisp" "leaf-gl/font.lisp" "leaf-gl/renderer.lisp" "leaf-gl/visibility.lisp"
      "mobile/low-memory.lisp" "mobile/fast-shaders.lisp" "mobile/ui-cache.lisp" "mobile/renderer-budget.lisp" "mobile/performance-r13.lisp" "mobile/performance-r15.lisp" "mobile/performance-r16.lisp")
     ("submit" "mobile/native-submit.lisp" "mobile/packed-submit.lisp")
+    ("audio" "leaf-audio/score.lisp" "leaf-audio/instruments.lisp" "leaf-audio/mixer.lisp" "tanuki/intro-score.lisp" "tanuki/soundtrack.lisp" "tanuki/soundscape.lisp" "mobile/audio-android.lisp")
     ("hud" "leaf/shape2d.lisp" "tanuki/ui-skin.lisp" "tanuki/minimap.lisp" "tanuki/hud-layouts.lisp"
      "tanuki/arena-hud.lisp" "tanuki/gear-ui.lisp" "tanuki/grimoire-ui.lisp" "tanuki/skill-tree-ui.lisp"
      "tanuki/economy-ui.lisp" "tanuki/menu.lisp" "tanuki/ui.lisp")
@@ -194,7 +195,7 @@
     "BOUNDS-VISIBLE-P" "VISIBLE-OPAQUE-P" "VISIBILITY-TILE-COORDINATE"
     "VISIBILITY-PARENT-BOUNDS" "VISIBILITY-PARENT-RELATION" "VISIBLE-PASS-BATCHES"))
 (defparameter *scene-names*
-  '("R40-CLUSTER-MESH" "R40-ACTOR-MESH" "R40-ACTOR-ROOT" "R40-ACTOR-BATCH-P" "R40-ACTOR-REDUCE-BATCH" "R40-ACTOR-LOD-FRAME" "R40-SCENERY-PROFILE" "R40-LITE-MESH-TRIANGLES" "R40-SCENERY-DISTANCE" "R40-SCENERY-GRASS-P" "R40-SCENERY-VEGETATION-P" "R40-SELECT-SCENERY" "R40-UNPACKED-SCENERY-BATCHES" "R40-TERRAIN-PROFILE" "R40-TERRAIN-KEY" "R40-TERRAIN-PAYLOAD" "R40-TERRAIN-CANDIDATES" "R40-TERRAIN-TOUCH-P" "R40-VISIBLE-TERRAIN" "R40-TERRAIN-CONTACTS" "R40-GAME-TERRAIN-BATCHES" "R40-TERRAIN-BATCH-P" "ENTITY-BATCHES" "GROUNDED-CREATURE-PARTS" "PLAYER-BATCHES" "PLAYER-MODEL-PARTS" "GROUNDED-ENTITY-PARTS" "SUPPORT-MESH-BOUNDS" "SUPPORT-POSITION-VERTICES" "ENTITY-PARTS" "ORGANIC-LOD-PARTS" "STORYBOOK-PARTS" "ENTITY-ROOT" "VIEW-ENTITY" "LIFE-WINDOW-LIGHTING" "GAME-LIGHTS" "GAME-EMITTERS" "SUPPORT-PART-DEPTH" "GAME-UI" "WORLD-FRAME" "GAME-FRAME" "CINEMATIC-FRAME" "VISIBLE-SCENERY-BATCHES" "VISIBLE-GENERATED-TERRAIN"
+  '("R40-CLUSTER-MESH" "R40-ACTOR-MESH" "R40-ACTOR-ROOT" "R40-ACTOR-BATCH-P" "R40-ACTOR-REDUCE-BATCH" "R40-ACTOR-LOD-FRAME" "R40-SCENERY-PROFILE" "R40-LITE-MESH-TRIANGLES" "R41-SCENERY-TIER" "R41-SCENERY-SIGNATURE" "R40-SCENERY-DISTANCE" "R40-SCENERY-GRASS-P" "R40-SCENERY-VEGETATION-P" "R40-SELECT-SCENERY" "R40-UNPACKED-SCENERY-BATCHES" "R40-TERRAIN-PROFILE" "R40-TERRAIN-KEY" "R40-TERRAIN-PAYLOAD" "R40-TERRAIN-CANDIDATES" "R40-TERRAIN-TOUCH-P" "R40-VISIBLE-TERRAIN" "R40-TERRAIN-CONTACTS" "R40-GAME-TERRAIN-BATCHES" "R40-TERRAIN-BATCH-P" "ENTITY-BATCHES" "GROUNDED-CREATURE-PARTS" "PLAYER-BATCHES" "PLAYER-MODEL-PARTS" "GROUNDED-ENTITY-PARTS" "SUPPORT-MESH-BOUNDS" "SUPPORT-POSITION-VERTICES" "ENTITY-PARTS" "ORGANIC-LOD-PARTS" "STORYBOOK-PARTS" "ENTITY-ROOT" "VIEW-ENTITY" "LIFE-WINDOW-LIGHTING" "GAME-LIGHTS" "GAME-EMITTERS" "SUPPORT-PART-DEPTH" "GAME-UI" "WORLD-FRAME" "GAME-FRAME" "CINEMATIC-FRAME" "VISIBLE-SCENERY-BATCHES" "VISIBLE-GENERATED-TERRAIN"
     "R23-STATIC-SCENERY" "STREAM-WITH-READER" "STREAM-TERRAIN-TILE" "STREAM-PRUNE" "STREAM-BATCH" "STREAM-READ-MESH" "STREAM-READ-INSTANCES"
     "LITE-BATCH" "LITE-MESH" "LITE-TILE-BATCH-P" "LITE-STOCK-MESHES" "TERRAIN-TILE-DIST" "COARSE-TERRAIN-TILE" "GAMEPLAY-DRAW-DISTANCE" "STREAM-TERRAIN-P" "PHONE-LOD-BATCH" "PHONE-LOW-MESH" "LIGHTER-WORLD-FRAME" "WORLDSIM-STEP"))
 (defparameter *simulation-names*
@@ -228,7 +229,7 @@
       (cond ((string= name "ffi") (write-ffi-unit src))
             ((string= name "records") (write-record-unit src (rest unit)))
             (t (write-function-unit src (rest unit)
-                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((string= name "props") *prop-names*) ((member name '("hud" "gameplay" "rigs" "submit") :test #'string=) nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
+                               :names (cond ((string= name "input") *input-names*) ((string= name "render") *render-names*) ((string= name "props") *prop-names*) ((member name '("hud" "gameplay" "rigs" "submit" "audio") :test #'string=) nil) ((string= name "simulation") *simulation-names*) (t *scene-names*))
                                :aliases *aliases*)))
       (format t "~&R14 compiling ~A~%" name) (finish-output)
       (multiple-value-bind (file warnings fail)
@@ -243,6 +244,6 @@
           (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))
         (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))))
 (when (and *cross-target* (not (uiop:getenv "LEAF_R12_OUTPUT")))
-  (with-open-file (out "dist/android/leaf_r12-r40.ok" :direction :output :if-exists :supersede) (write-line "R40" out)))
+  (with-open-file (out "dist/android/leaf_r12-r41.ok" :direction :output :if-exists :supersede) (write-line "R41" out)))
 (format t "~&R12 native runtime ready.~%")
 (ext:quit)

@@ -175,21 +175,19 @@
   ;; Separate static opaque instances from exact animated lights. Each material
   ;; keeps its original entity order and batch key; only the light data changes.
   (let* ((solid (mapcar (lambda (group) (remove-if-not (lambda (p) (eq (model-part-material p) :toon)) group)) groups))
-         (other (loop for group in groups
-                      append (remove-if (lambda (p) (eq (model-part-material p) :toon)) group)))
+         (other (mapcar (lambda (group) (remove-if (lambda (p) (eq (model-part-material p) :toon)) group)) groups))
          (prior (gethash kind *r24-opaque-prop-batches*))
          (opaque
            (if (and prior (eq (game-meshes g) (first prior)) (eq (game-surfaces g) (second prior))
                     (equal solid (third prior)))
                (fourth prior)
-               (let ((batches (model-parts->batches (list :entity kind) (game-meshes g)
-                                  (loop for group in solid append (copy-list group))
-                                  :outline 2.2f0 :surfaces (game-surfaces g))))
+               (let ((batches (model-part-groups->batches (list :entity kind) (game-meshes g)
+                                  solid :outline 2.2f0 :surfaces (game-surfaces g))))
                  (setf (gethash kind *r24-opaque-prop-batches*)
                        (list (game-meshes g) (game-surfaces g) solid batches))
                  batches))))
     (append (copy-list opaque)
-            (model-parts->batches (list :entity kind) (game-meshes g) other
+            (model-part-groups->batches (list :entity kind) (game-meshes g) other
                                   :outline 2.2f0 :surfaces (game-surfaces g)))))
 
 (defun r14-visual-entity-parts (g e distance)
@@ -234,9 +232,8 @@
         (let ((batches (if (and (member kind '(:stone :sprout :lantern))
                                 (eq (registry-model (game-registry g) kind) (registry-model (base-mod-registry) kind)))
                            (r24-packed-prop-kind g kind groups)
-                           (model-parts->batches (list :entity kind) (game-meshes g)
-                             (loop for group in groups append (copy-list group))
-                             :outline 2.2f0 :surfaces (game-surfaces g)))))
+                           (model-part-groups->batches (list :entity kind) (game-meshes g)
+                             groups :outline 2.2f0 :surfaces (game-surfaces g)))))
           (when (> (hash-table-count *r14-entity-batch-cache*) 128) (clrhash *r14-entity-batch-cache*))
           (setf (gethash kind *r14-entity-batch-cache*)
                 (list (game-meshes g) (game-surfaces g) groups batches))

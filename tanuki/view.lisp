@@ -284,9 +284,8 @@ mandala is open, and with :talk when the tanuki is talking to it."
     (mapcan (lambda (kind)
               (if (and (member :leaf-mobile-build *features*) (fboundp 'r14-packed-kind))
                   (r14-packed-kind g kind (gethash kind groups))
-                  (model-parts->batches (list :entity kind) (game-meshes g)
-                    (loop for group in (gethash kind groups) append (copy-list group))
-                    :outline 2.2f0 :surfaces (game-surfaces g))))
+                  (model-part-groups->batches (list :entity kind) (game-meshes g)
+                    (gethash kind groups) :outline 2.2f0 :surfaces (game-surfaces g))))
             (nreverse kinds))))
 
 (defun companion-batches (g)

@@ -182,7 +182,7 @@
                          (lambda (id) (let* ((desc (aref (stream-pack-descriptions pack) id))
                                              (mesh (aref (stream-pack-meshes pack) (second desc))))
                                         (* (sixth desc) (r40-lite-mesh-triangles (second mesh) (floor (fourth mesh) 3) profile))))
-                         (lambda (id) (first (aref (stream-pack-descriptions pack) id))))))
+                         (lambda (id) (first (aref (stream-pack-descriptions pack) id))) pack)))
               (r32-prefetch-packed-scenery pack x z)
               (if (equal ids (stream-pack-visible-ids pack))
                   (progn
