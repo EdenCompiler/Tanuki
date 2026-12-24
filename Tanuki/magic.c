@@ -322,7 +322,10 @@ static bool target_prop(Lexer *l, Instruction *i) {
                                         "ambient-temperature",
                                         "ambient-shear",
                                         "height-above-ground",
-                                        "vortex-active", "water-depth", "current-speed", "water-near", "side-momentum", "buoyancy", "integrity", "tempest", "monsoon", "guard-state", "piercing", "chain", "flare"};
+                                        "vortex-active", "water-depth", "current-speed", "water-near", "side-momentum", "buoyancy", "integrity", "tempest", "monsoon", "guard-state", "piercing", "chain", "flare",
+                                        "gravity-percent", "mass-percent", "friction-percent",
+                                        "humidity-percent", "ambient-humidity-percent", "air-pressure",
+                                        "air-temperature", "air-shear", "radial-momentum", "lift-momentum"};
     int t = subject_word(l);
     if (t < 0 || !need(l, "."))
         return false;
@@ -1336,12 +1339,17 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
     }
     if (t == SUB_AIR || t == SUB_SELF) {
         switch (p) {
+        case PROP_AIR_SHEAR: return (PropertyRef){.value=roundf(g->wind),.slot=&g->wind,.valid=true,.write=true};
         case PROP_WIND:
             return prop_slot(&g->wind, NULL, NULL, NULL);
+        case PROP_AIR_TEMPERATURE: return (PropertyRef){.value=roundf(g->temperature),.slot=&g->temperature,.valid=true,.write=true};
         case PROP_TEMPERATURE:
             return prop_slot(&g->temperature, NULL, NULL, NULL);
+        case PROP_HUMIDITY_PERCENT: {PropertyRef r=prop_slot(&g->humidity,NULL,NULL,NULL);r.value=roundf(100*g->humidity);return r;}
+        case PROP_AMBIENT_HUMIDITY_PERCENT: return prop_value(roundf(100*g->ambient_humidity));
         case PROP_HUMIDITY:
             return prop_slot(&g->humidity, NULL, NULL, NULL);
+        case PROP_AIR_PRESSURE: return (PropertyRef){.value=roundf(g->pressure),.slot=&g->pressure,.valid=true,.write=true};
         case PROP_PRESSURE:
             return prop_slot(&g->pressure, NULL, NULL, NULL);
         case PROP_AMBIENT_PRESSURE:
@@ -1486,6 +1494,19 @@ static PropertyRef property(Game *g, Subject t, Property p, Creature *forced, Wo
     if (!b)
         return (PropertyRef){0};
     switch (p) {
+    case PROP_GRAVITY_PERCENT: case PROP_MASS_PERCENT: case PROP_FRICTION_PERCENT:
+    case PROP_RADIAL_MOMENTUM: case PROP_LIFT_MOMENTUM: {
+        if(c && (source_foe_poise(g,c)||c->boss_anchored||c->gape>0||c->species==REDACTOR||
+                 c->species==OPEN_PARENTHESIS||c->species==KAKKO_BODY)) return (PropertyRef){0};
+        if((p==PROP_GRAVITY_PERCENT && c)||(p==PROP_LIFT_MOMENTUM && !o)) return (PropertyRef){0};
+        if(o && !o->movable) return (PropertyRef){0};
+        float value=100;
+        if(p==PROP_GRAVITY_PERCENT && b->gravity_time>0) value=100*b->gravity_scale;
+        if(p==PROP_MASS_PERCENT && b->mass_time>0) value=100*b->mass/fmaxf(.05f,b->base_mass);
+        if(p==PROP_FRICTION_PERCENT && b->friction_time>0) value=100*b->friction/fmaxf(.001f,b->base_friction);
+        if(p==PROP_RADIAL_MOMENTUM||p==PROP_LIFT_MOMENTUM) value=kinetic_read(g,b,false,p==PROP_LIFT_MOMENTUM);
+        return (PropertyRef){.value=roundf(value),.body=b,.creature=c,.object=o,.valid=true,.write=true};
+    }
     case PROP_GRAVITY:
         if (b->gravity_scale <= 0)
             b->gravity_scale = 1;
@@ -1545,8 +1566,10 @@ static int field_rank(Property p) {
     case PROP_GROWTH:
     case PROP_PULSE:
     case PROP_MENDING:
+    case PROP_GRAVITY_PERCENT:
     case PROP_GRAVITY:
         return 2;
+    case PROP_MASS_PERCENT: case PROP_FRICTION_PERCENT: case PROP_LIFT_MOMENTUM:
     case PROP_MASS:
     case PROP_FRICTION:
     case PROP_LIFT:
@@ -1557,6 +1580,7 @@ static int field_rank(Property p) {
     case PROP_SIGNATURE:
     case PROP_PROTECTION:
         return 3;
+    case PROP_RADIAL_MOMENTUM: case PROP_HUMIDITY_PERCENT: case PROP_AIR_PRESSURE: case PROP_AIR_TEMPERATURE: case PROP_AIR_SHEAR:
     case PROP_MOMENTUM:case PROP_SIDE_MOMENTUM:
     case PROP_FROST:
     case PROP_FRACTURE:
@@ -1610,6 +1634,48 @@ static bool rewrite_one(Game *g, const Instruction *i, PropertyRef ref, CastPrac
     Body *b = ref.body;
     WorldObject *o = ref.object;
     Property p = i->property;
+    /* Strict source-law clauses coexist with legacy native units. All
+       values are validated before any ink or world state is changed. */
+    if(p>=PROP_GRAVITY_PERCENT && p<=PROP_LIFT_MOMENTUM && p!=PROP_AMBIENT_HUMIDITY_PERCENT){
+        float lo=0,hi=0,price=1,seconds=0;
+        int field=-1;
+        switch(p){
+        case PROP_GRAVITY_PERCENT: lo=65;hi=140;price=2;seconds=8;field=0;break;
+        case PROP_MASS_PERCENT: lo=60;hi=160;price=3;seconds=6;field=1;break;
+        case PROP_FRICTION_PERCENT: lo=30;hi=160;price=2;seconds=6;field=2;break;
+        case PROP_RADIAL_MOMENTUM:lo=-8;hi=8;price=3;break;
+        case PROP_LIFT_MOMENTUM:lo=0;hi=6;price=3;break;
+        case PROP_HUMIDITY_PERCENT:lo=fmaxf(10,roundf(g->ambient_humidity*100)-25);hi=fminf(95,roundf(g->ambient_humidity*100)+20);break;
+        case PROP_AIR_PRESSURE:lo=fmaxf(980,roundf(g->ambient_pressure)-24);hi=fminf(1035,roundf(g->ambient_pressure)+16);break;
+        case PROP_AIR_TEMPERATURE:lo=roundf(g->ambient_temperature)-6;hi=roundf(g->ambient_temperature)+6;break;
+        case PROP_AIR_SHEAR:lo=0;hi=fminf(20,roundf(g->ambient_wind)+8);break;
+        default: return runtime_error(e,"Read-only atmospheric clause");
+        }
+        if(!isfinite(new)||new!=floorf(new)||new<lo||new>hi){
+            char msg[100];snprintf(msg,sizeof msg,"Physical clause accepts whole values %.0f to %.0f.",(double)lo,(double)hi);
+            return runtime_error(e,msg);
+        }
+        if(validate_only||new==old)return true;
+        if(b&&kinetic_natural(o))price=fmaxf(1,price-1);
+        if(!pay(g,practice,price,e))return false;
+        if(field>=0){
+            float base=field==0?1:field==1?(b->mass_time>0?b->base_mass:b->mass):
+                     (b->friction_time>0?b->base_friction:b->friction);
+            body_override(b,field,base*new*.01f,seconds);
+        }else if(b){
+            if(p==PROP_LIFT_MOMENTUM)kinetic_set(g,b,new,false,true);
+            else {
+                Vec3 axis=kinetic_axis(g,b,false);
+                float v=new/fmaxf(.2f,b->mass);
+                b->velocity.x=axis.x*v;b->velocity.z=axis.z*v;
+            }
+        }else{
+            *ref.slot=p==PROP_HUMIDITY_PERCENT?new*.01f:new;
+            air_record_edit(g);
+        }
+        if(b)game_burst(g,vadd(b->pos,V3(0,.35f,0)),RGB(.77f,.66f,.39f),6);
+        return true;
+    }
     switch (p) {
     case PROP_HEALTH:
         if(source_magic(g)&&c&&source_foe_hit_hearts(g,c->species)>0){

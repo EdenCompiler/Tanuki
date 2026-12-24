@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.143 R39 difficulty parity)
+# Tanuki and the Quoted Moon — Leaf native C port (0.144 native physical laws)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -641,3 +641,7 @@ Native advanced constructs: [stable bindings, filters, ordered iteration and Loo
 ## 0.143 — R39 adventure difficulty
 
 Original adventure difficulty rules, persistent world choice, and per-foe spawn scaling. See [difficulty parity](docs/R39-DIFFICULTY-PARITY.md).
+
+## 0.144 — Native physical laws
+
+See [native physical law parity](docs/R39-PHYSICAL-LAWS.md).

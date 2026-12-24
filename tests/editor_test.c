@@ -31,7 +31,11 @@ int main(void) {
     count=editor_palette(LOOM,PALETTE_ALL,"",0,"cast",glyphs,GLYPH_PALETTE_MAX);
     assert(count==1&&!strcmp(glyphs[0]->name,"cast-off"));
     count=editor_palette(MANDALA,PALETTE_NOUNS,"",0,"radi",glyphs,GLYPH_PALETTE_MAX);
+    assert(count==2&&!strcmp(glyphs[0]->name,"radiance")&&!strcmp(glyphs[1]->name,"radial-momentum"));
+    count=editor_palette(MANDALA,PALETTE_NOUNS,"",0,"radianc",glyphs,GLYPH_PALETTE_MAX);
     assert(count==1&&!strcmp(glyphs[0]->name,"radiance"));
+    count=editor_palette(MANDALA,PALETTE_NOUNS,"",0,"gravity-percent",glyphs,GLYPH_PALETTE_MAX);
+    assert(count==1&&!strcmp(glyphs[0]->name,"gravity-percent"));
     assert(editor_token_count("warp 2 2 2\nthread wind")==6);
     const char *draft="radiance of nearest-lantern ";
     count=editor_palette(MANDALA,PALETTE_ALL,draft,strlen(draft),"",glyphs,GLYPH_PALETTE_MAX);
