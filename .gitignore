@@ -1,24 +1,23 @@
-# Local compiler caches and generated distributions
+/build/
 /dist/
 /.qa/
-*.fasl
-*.fasc
 *.o
 *.so
 *.dll
 *.apk
 *.aab
-# Local Android signing material
 *.jks
 *.keystore
 *.p12
 *.pfx
 *.pkcs12
-# Local credentials and environment configuration
 .env
 .env.*
 !.env.example
-
-# Legacy generated interpreter caches
 __pycache__/
 *.pyc
+/tanuki-save.bin
+/tanuki-settings.cfg
+/assets/reference-sculpts.lmf6
+/assets/reference-terrain-desktop.ltg
+/assets/.unpack-*

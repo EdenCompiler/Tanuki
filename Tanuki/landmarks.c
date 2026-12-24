@@ -1,0 +1,217 @@
+#include "magic.h"
+#include "chronicle.h"
+#include "landmarks.h"
+#include "deeds.h"
+#include "bestiary.h"
+#include "../Leaf/fxgeo.h"
+#include "../Leaf/surface.h"
+#include <stdio.h>
+#include <string.h>
+/* Authored fragments and court coordinates from the supplied World History r2 source. */
+const LorePage lore_pages[LORE_COUNT]={
+    {"Year 1 AS — The First Speaking","Moon rain washed through the first sentence. Some beasts woke into language, memory and Glyphcraft while retaining their birth shapes. Their descendants are called Firstborn. Ordinary wildlife did not awaken.",6.00f,10.20f},
+    {"Year 216 AS — The Winter of Hands","After three failed harvests, animal Scribes and Firstborn volunteers wrote the Shape Accord. Some kin grew upright bodies and grasping hands, so they could build shelters and record spells. Serpent kin grew arms but kept their long lower bodies. Their children inherited the new forms: the Handborn.",-304.00f,-91.00f},
+    {"Year 299 AS — The Concord of Kin","Firstborn and Handborn signed the same citizenship charter. Each body could speak, own property, learn Glyphcraft and hold office. Shared buildings used low thresholds, broad ramps and tables at several heights. Humans joined trade but could not cast the awakening script. Their engineers learned to operate imported sealed artifacts.",181.00f,-306.00f},
+    {"Year 412 AS — The Blankstorm","The Redactor's predecessors tried to change unwilling bodies with unbound fields. The catastrophe erased names and land. The Covenant prohibited new body rewriting and independent fields, but the inherited shapes of both peoples remained lawful. The ruling Firstborn clans also feared a two-handed loom they could not use. Humans reject independent casting but trade for sealed artifacts.",316.00f,96.00f},
+    {"Margin Note","Day one: the hills. They came out too round, so I made them rounder and called it a style. - the Moon Scribe",12.00f,10.00f},
+    {"A Burnt Page","Parentheses come in pairs, like tanuki and mischief. Never leave one of them alone.",-18.00f,8.00f},
+    {"Bunbuku's Receipt","RECEIVED: one closing parenthesis, for safekeeping. I shall hide it where nobody checks: inside a teapot. Signed, B.",-14.00f,22.00f},
+    {"The Serpent's Grammar","Yamata-no-Kakko has no verbs, only openings. Each head asks a question it can never finish.",48.00f,-18.00f},
+    {"A Child's Drawing","A tanuki with an enormous belly and an enormous smile. On the back, in crayon: when in doubt, drum.",22.00f,38.00f},
+    {"Imps: a Field Guide","They lunge where you WERE, not where you are. Be somewhere else. Ink pools where they fall.",28.00f,-8.00f},
+    {"Shellback Notes","A closed bracket is armour. A belly drum rattles it open, and moonlight goes straight through.",68.00f,-20.00f},
+    {"A Field Note on Dashes","It runs at where you were standing when it began. Stand somewhere else, ideally behind a tree. They are much softer afterwards.",-30.00f,46.00f},
+    {"The Ampersand's Complaint","I only wanted to add one more thing. - the Ampersand, on being asked to stop",20.00f,52.00f},
+    {"The Last Line","...and the Hollow slept, and the moon kept the quote open until someone came to answer it.",-38.00f,-34.00f},
+    {"A Wet Page","The ink here never dries. I have written the same sentence nine times and it is still wet. - the Moon Scribe",-132.00f,-6.00f},
+    {"Comma: a Field Guide","A comma is only a breath with a tail. It hops, because it cannot decide whether to stop. Do not let it decide for you.",-170.00f,-72.00f},
+    {"The Reed Song","Reeds are the sentence's long vowels. Cut one, and the fen forgets how to hum.",-188.00f,-30.00f},
+    {"Ellipsis","...is what the Scribe wrote when he could not think how to end the paragraph. It went on for forty miles.",140.00f,58.00f},
+    {"Kon's Ledger","Sold: one mirage, slightly used. Refunded: one mirage, still shimmering. Net loss: nothing. Net gain: nothing. Net thirst: considerable.",174.00f,34.00f},
+    {"On Tildes","A tilde means about. About a snake, about a wave, about a mood. It can never be pinned down, which is why it bites.",150.00f,18.00f},
+    {"Footnote One","[1] See above. [2] See below. [3] See [1].",-8.00f,174.00f},
+    {"A Wish, Half Painted","One eye is painted when the wish is made, the other when it comes true. Daruma has waited a long time with one eye.",-36.00f,148.00f},
+    {"A Warning","The dagger is the mark that means: this line has been corrected. Nobody asked it to do the correcting.",-10.00f,190.00f},
+    {"On Quotation","To quote is to say it again, but gently, from the outside. The moon has always known this. Learn from the moon.",-98.00f,96.00f},
+    {"Fukuro's Lecture Notes","A leaf is a spell with its coat on. ECHO takes the coat to the next pool. Pools talk to pools; I have not asked what they say.",-128.00f,96.00f},
+    {"The Unclosed Quote","He said, and then he did not say what he said. We have been waiting in the wood ever since for the closing mark.",-124.00f,132.00f},
+    {"The Great Asterisk","The Scribe put a star beside his best sentence, meaning: see the note. Nobody ever wrote the note. The star grew to fill the page.",96.00f,-124.00f},
+    {"The Last Footnote","Here the note was meant to go. If you are reading this, you are standing in it.",134.00f,-98.00f},
+};
+const ShrineDef shrine_defs[SHRINE_COUNT]={
+    {"Lantern Court","Restore three lanterns' radiance.",-30,18,38,0},
+    {"Stone Garden","Move the stones onto their plinths.",30,20,38,1u<<0},
+    {"Moon Pool","Restore the far-side lanterns and sprouts.",-8,-38,48,1u<<1},
+    {"The Open Parenthesis","Restore lanterns, sprouts and calm wisps.",36,-40,120,1u<<2},
+    {"Reed Court","Four stones, four plinths, four directions.",-152,-38,62,1u<<1},
+    {"Mirage Garden","Restore three separated oases.",156,40,62,1u<<2},
+    {"Quiet Bell","Restore the terrace's stones, lanterns, sprouts and wisps.",-22,164,62,(1u<<2)|(1u<<4)},
+    {"Quote Grove","Restore the lanterns and sprouts beyond the pools.",-112,108,70,(1u<<5)|(1u<<6)}
+};
+#define W1(A,a) {{A},{a}}
+#define W2(A,a,B,b) {{A,B},{a,b}}
+#define W3(A,a,B,b,C,c) {{A,B,C},{a,b,c}}
+const InkRingDef ink_rings[INK_RING_COUNT]={
+ {"The Imp Ring",16,-20,9,{W1(IMP,2),W1(IMP,3)},2,14,1,3},
+ {"The Lantern Ring",-40,-8,10,{W2(IMP,2,SPITTER,1),W2(IMP,3,SPITTER,1)},2,20,1,3},
+ {"The Shell Field",58,-6,10,{W2(SHELL,1,IMP,2),W2(SHELL,2,SPITTER,1)},2,26,2,4},
+ {"The Moon Ring",-34,-56,11,{W2(IMP,3,SPITTER,1),W2(SHELL,1,SPITTER,2),W2(SHELL,2,IMP,3)},3,34,2,5},
+ {"The Long Stroke",-52,44,10,{W2(DASH,1,IMP,2),W1(DASH,2)},2,30,2,4},
+ {"The Margin Ring",38,56,11,{W1(AMPERSAND,1),W2(AMPERSAND,1,DASH,1),W2(AMPERSAND,2,SHELL,1)},3,40,2,5},
+ {"Yamata-no-Kakko",64,-60,15,{W1(OPEN_PARENTHESIS,3),W1(OPEN_PARENTHESIS,3),W1(OPEN_PARENTHESIS,2)},3,100,3,8},
+ {"The Comma Ring",-128,-62,10,{W1(COMMA,3),W1(COMMA,4),W2(COMMA,3,SPITTER,1)},3,24,1,3},
+ {"The Reed Ring",-176,-14,10,{W2(TILDE,1,COMMA,2),W2(TILDE,2,COMMA,2)},2,34,2,4},
+ {"The Dust Ring",130,60,10,{W1(TILDE,2),W2(TILDE,2,IMP,2),W1(TILDE,3)},3,32,2,4},
+ {"The Mirage Ring",182,20,11,{W2(TILDE,2,DASH,1),W2(TILDE,2,AMPERSAND,1)},2,40,2,5},
+ {"The Footnote Ring",-6,144,10,{W1(DAGGER,2),W2(DAGGER,2,SHELL,1)},2,36,2,4},
+ {"The Sharp Ring",-44,184,10,{W2(DAGGER,2,SPITTER,1),W1(DAGGER,3),W2(DAGGER,2,SHELL,2)},3,46,2,5},
+ {"The Quotation Ring",-90,130,11,{W2(AMPERSAND,1,COMMA,2),W2(AMPERSAND,1,TILDE,2),W2(AMPERSAND,2,DAGGER,1)},3,50,2,6},
+ {"The Star Ring",92,-96,11,{W2(COMMA,3,DAGGER,2),W2(TILDE,2,SHELL,2),W3(DAGGER,2,AMPERSAND,1,TILDE,1)},3,56,3,6},
+ {"The Great Asterisk",124,-128,15,{W2(COMMA,4,TILDE,2),W2(DAGGER,3,TILDE,2),W1(GREAT_ASTERISK,1)},3,160,5,10}
+};
+#undef W1
+#undef W2
+#undef W3
+typedef struct {uint8_t shrine,kind,role;float x,z;} Placement;
+#define L(S,X,Z) {S,OBJECT_LANTERN,0,X,Z}
+#define B(S,X,Z) {S,OBJECT_SPROUT,0,X,Z}
+#define S(SH,X,Z) {SH,OBJECT_STONE,0,X,Z}
+#define P(SH,X,Z) {SH,OBJECT_STONE,SHRINE_PLINTH,X,Z}
+#define W(SH,X,Z) {SH,OBJECT_WATER,0,X,Z}
+#define C(SH,X,Z) {SH,255,0,X,Z}
+static const Placement placements[]={
+    L(1,-5,-3),L(1,4,-5),L(1,6,3),
+    S(2,-6,-4),P(2,-4,-4),S(2,-6,0),P(2,-2,0),S(2,-6,4),P(2,0,4),
+    W(3,0,-13),L(3,-5,-23),L(3,0,-25),L(3,5,-23),B(3,-3,-21),B(3,3,-20),
+    W(4,-13,0),L(4,-4,-4),L(4,4,-3),B(4,0,5),B(4,-5,3),C(4,5,4),C(4,-2,-6),
+    L(4,-25,-4),L(4,-24,4),B(4,-26,0),B(4,-22,-2),C(4,-23,5),C(4,-26,-5),
+    S(5,-8,2),P(5,-8,-2),S(5,8,-2),P(5,8,2),S(5,0,8),P(5,-4,8),S(5,0,-8),P(5,4,-8),
+    L(6,-26,4),B(6,-28,8),C(6,-23,8),L(6,12,26),B(6,16,28),C(6,14,22),L(6,12,-28),B(6,16,-26),C(6,9,-26),
+    S(7,6,4),P(7,-2,4),S(7,6,-4),P(7,-2,-4),S(7,-8,0),P(7,0,0),
+    L(7,-5,-10),L(7,5,-10),L(7,0,10),B(7,-9,7),B(7,9,-7),C(7,8,9),C(7,-9,-8),
+    W(8,0,-12),W(8,9,-21),L(8,14,-30),L(8,6,-32),L(8,16,-22),B(8,4,-28),B(8,13,-27)
+};
+#undef L
+#undef B
+#undef S
+#undef P
+#undef W
+#undef C
+void landmarks_init(Game *g){
+    if(g->mode!=STORY&&g->mode!=SANDBOX)return;
+    for(size_t i=0;i<sizeof placements/sizeof *placements;i++){
+        Placement p=placements[i];const ShrineDef *s=&shrine_defs[p.shrine-1];
+        float x=s->x+p.x,z=s->z+p.z;Vec3 at=V3(x,terrain_height(g->terrain,x,z),z);
+        if(p.kind==255){Creature *c=game_spawn(g,WISP,at,g->seed!=0,false,-1);if(c){c->shrine=p.shrine;if(!g->seed)c->body.pos=at;}continue;}
+        if(g->object_count>=MAX_OBJECTS)break;
+        bool mobile=p.kind==OBJECT_STONE&&p.role==0;
+        WorldObject *o=&g->objects[g->object_count++];
+        *o=(WorldObject){.body={.pos=at,.mass=mobile?2:10,.friction=mobile?2.5f:9,.radius=.3f,.gravity_scale=1},
+             .kind=p.kind,.active=true,.movable=mobile,.integrity=30,.shrine=p.shrine,.role=p.role};
+        if(p.kind==OBJECT_WATER){if(!g->seed)o->body.pos.y=WATER_LEVEL;o->element=WATER;o->element_time=1e6f;}
+    }
+}
+int landmarks_lore_count(const Game *g){int count=0;for(int i=0;i<LORE_COUNT;i++)count+=(g->lore_found>>i)&1u;return count;}
+int landmarks_collect(Game *g,float reach){
+    if(g->mode!=STORY&&g->mode!=SANDBOX)return -1;
+    int best=-1;for(int i=0;i<LORE_COUNT;i++)if(!(g->lore_found&(1u<<i))){
+        float d=xzdist(g->hero.body.pos,V3(lore_pages[i].x,0,lore_pages[i].z));if(d<reach){reach=d;best=i;}
+    }
+    if(best>=0){g->lore_found|=1u<<best;deeds_note(g,DEED_EVENT_LORE,best);g->hero.xp+=2;chronicle_player(g,-1,100+best,lore_pages[best].title);game_history(g,lore_pages[best].title);game_notice(g,"A page has been added to the chronicle.");}
+    return best;
+}
+static bool shrine_done(Game const *g,int idx){
+    int n=0;
+    for(int i=0;i<g->object_count;i++){
+        WorldObject const *o=&g->objects[i];if(o->shrine!=idx+1||o->role==SHRINE_PLINTH||o->kind==OBJECT_WATER)continue;n++;
+        if(!o->active)return false;
+        if(o->kind==OBJECT_LANTERN&&o->radiance<.5f)return false;
+        if(o->kind==OBJECT_SPROUT&&o->growth<.5f)return false;
+        if(o->kind==OBJECT_STONE){bool on=false;for(int k=0;k<g->object_count;k++){WorldObject const *p=&g->objects[k];
+            if(p->role==SHRINE_PLINTH&&p->shrine==o->shrine&&xzdist(p->body.pos,o->body.pos)<.8f)on=true;}
+            if(!on)return false;
+        }
+    }
+    for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];if(c->shrine==idx+1&&c->alive&&(g->seed?c->hostile:c->harmony<1))return false;}
+    return n>0;
+}
+void landmarks_tick(Game *g){
+    if(g->mode!=STORY&&g->mode!=SANDBOX)return;
+    for(int k=0;k<SHRINE_COUNT;k++)if(!(g->shrine_solved&(1u<<k))&&(g->shrine_solved&shrine_defs[k].prerequisite)==shrine_defs[k].prerequisite&&shrine_done(g,k)){
+        g->shrine_solved|=1u<<k;g->hero.xp+=8;g->hero.coins+=8;g->colours+=1;
+        char event[96];snprintf(event,sizeof event,"%s restored.",shrine_defs[k].title);chronicle_player(g,-1,200+k,event);game_history(g,event);game_notice(g,event);
+    }
+    magic_progression_step(g);
+    for(int k=0;g->mode!=SANDBOX&&k<INK_RING_COUNT;k++){
+        const InkRingDef *r=&ink_rings[k];Vec3 p=V3(r->x,terrain_height(g->terrain,r->x,r->z),r->z);
+        if(g->ring_cleared&(1u<<k))continue;
+        if(g->ring_started&(1u<<k)){
+            bool remain=false;for(int i=0;i<g->creature_count;i++)
+                if(g->creatures[i].shrine==32+k&&g->creatures[i].alive&&g->creatures[i].hostile)remain=true;
+            if(remain)continue;
+            if(g->ring_wave[k]>=r->wave_count){
+                g->ring_cleared|=1u<<k;g->hero.coins+=r->coins;g->hero.xp+=6;
+                g->deeds.praise+=r->praise;g->hero.hp=fminf(100,g->hero.hp+r->heal*8);
+                if(k==6){for(int i=0;i<g->creature_count;i++)if(g->creatures[i].species==KAKKO_BODY&&g->creatures[i].shrine==32+k)g->creatures[i].alive=false;deeds_note(g,DEED_EVENT_WIN,1);}
+                game_history(g,r->title);game_notice(g,"Ink Ring cleared.");deeds_refresh(g);
+                continue;
+            }
+        }else if(xzdist(g->hero.body.pos,p)>r->radius)continue;
+        if(xzdist(g->hero.body.pos,p)>r->radius+5)continue;
+        InkWave w=r->waves[g->ring_wave[k]];
+        int total=w.count[0]+w.count[1]+w.count[2],made=0;
+        if(k==6&&g->ring_wave[k]==0){Creature *body=game_spawn(g,KAKKO_BODY,p,false,false,-1);if(body)body->shrine=32+k;}
+        for(int group=0;group<3;group++)for(int j=0;j<w.count[group];j++){
+            float angle=made*LEAF_TAU/fmaxf(1,total)+g->ring_wave[k]*.31f;
+            Vec3 q=vadd(p,V3(sinf(angle)*6,0,cosf(angle)*6));
+            Creature *c=game_spawn(g,w.species[group],q,true,false,-1);
+            if(c){c->shrine=32+k;if(w.species[group]==OPEN_PARENTHESIS)beast_anchor_head(c,p);made++;}
+        }
+        if(made){g->ring_started|=1u<<k;g->ring_wave[k]++;char text[96];snprintf(text,sizeof text,"%s: wave %d of %d",r->title,g->ring_wave[k],r->wave_count);game_notice(g,text);}
+    }
+
+}
+/* Source fragment-model: portable scroll turns above the ground, with a
+   spherical additive halo. The same discovery bit controls body, halo
+   and light, so collection cannot leave a ghost light behind. */
+bool landmark_fragment_light(const Game *g,int index,Vec3 *position){
+    if(index<0||index>=LORE_COUNT||(g->lore_found&(1u<<index))||
+       (g->mode!=STORY&&g->mode!=SANDBOX))return false;
+    const LorePage *l=&lore_pages[index];
+    *position=V3(l->x,terrain_height(g->terrain,l->x,l->z)+1.f,l->z);
+    return true;
+}
+void landmark_fragment_glow(Mesh *mesh,const Game *g,Vec3 focus,float reach){
+    for(int i=0;i<LORE_COUNT;i++){
+        Vec3 p;if(!landmark_fragment_light(g,i,&p)||xzdist(focus,p)>reach)continue;
+        p.y-=.2f-.12f*sinf(g->time*2);
+        size_t first=mesh->count;
+        mesh_ellipsoid(mesh,p,V3(.65f,.65f,.65f),0,16,8,RGB(1,.9f,.5f));
+        leaf_glow_style_range(mesh,first,.8f);
+        p.y=terrain_height(g->terrain,p.x,p.z)+.06f;
+        leaf_glow_annulus(mesh,p,.67f,.73f,NULL,NULL,RGB(1,.9f,.5f),.9f,true);
+    }
+}
+void landmarks_draw(Mesh *m,const Game *g,Vec3 focus,float reach){
+    if(g->mode!=STORY&&g->mode!=SANDBOX)return;
+    for(int i=0;i<LORE_COUNT;i++){
+        Vec3 p;if(!landmark_fragment_light(g,i,&p)||xzdist(focus,p)>reach)continue;
+        p.y-=.2f-.12f*sinf(g->time*2);
+        float turn=g->time*1.1f;Vec3 side=vmul(V3(sinf(turn),0,cosf(turn)),.34f);
+        size_t first=m->count;
+        mesh_tube(m,vsub(p,side),vadd(p,side),.10f,.10f,12,RGB(.95f,.84f,.63f));
+        mesh_ellipsoid(m,vadd(p,side),V3(.13f,.13f,.13f),0,12,6,RGB(.76f,.23f,.25f));
+        mesh_ellipsoid(m,vsub(p,side),V3(.13f,.13f,.13f),0,12,6,RGB(.76f,.23f,.25f));
+        mesh_surface_range(m,first,leaf_surface_preset("paper"),false);mesh_retain_color(m,first,1);
+    }
+    for(int k=0;k<g->object_count;k++){
+        WorldObject const *o=&g->objects[k];if(o->role!=SHRINE_PLINTH||xzdist(focus,o->body.pos)>reach)continue;
+        mesh_tube(m,o->body.pos,vadd(o->body.pos,V3(0,.1f,0)),.58f,.58f,24,RGB(.43f,.42f,.48f));
+        mesh_ring(m,vadd(o->body.pos,V3(0,.105f,0)),.51f,.034f,24,RGB(.92f,.73f,.35f));
+    }
+    for(int k=0;g->mode!=SANDBOX&&k<INK_RING_COUNT;k++){
+        const InkRingDef *r=&ink_rings[k];if(g->ring_cleared&(1u<<k)||xzdist(focus,V3(r->x,0,r->z))>reach)continue;
+        for(int j=0;j<40;j++){float a=j*LEAF_TAU/40,b=(j+.82f)*LEAF_TAU/40;float x=r->x+sinf(a)*r->radius,z=r->z+cosf(a)*r->radius,x2=r->x+sinf(b)*r->radius,z2=r->z+cosf(b)*r->radius;
+            mesh_tube(m,V3(x,terrain_height(g->terrain,x,z)+.05f,z),V3(x2,terrain_height(g->terrain,x2,z2)+.05f,z2),.025f,.025f,5,RGB(.45f,.30f,.66f));}
+    }
+}

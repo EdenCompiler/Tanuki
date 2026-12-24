@@ -1,6 +1,0 @@
-(load (merge-pathnames "common.lisp" *load-truename*))
-(in-package :leaf-tools)
-(main (lambda () (let ((png (merge-pathnames "assets/title-preview.png" root)) (rgba (merge-pathnames "assets/title-preview.rgba" root)))
-                   (unless (string= (string-trim '(#\Space #\Newline #\Return) (capture "magick" "identify" "-format" "%wx%h" png)) "720x720") (fail "Title preview must be 720x720"))
-                   (run "magick" png "-flip" "-alpha" "on" "-depth" "8" (format nil "RGBA:~A" rgba))
-                   (assert (= (file-size rgba) (* 720 720 4))))))

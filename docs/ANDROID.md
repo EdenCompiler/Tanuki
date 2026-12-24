@@ -1,31 +1,34 @@
-# Android build: R38
+# Android C NativeActivity build
 
-The current ARM64 Android NativeActivity app uses Common Lisp (ECL 26.5.5) and OpenGL ES 3 through CFFI. Game code stays Lisp. LLVM/NDK, SDK tools and vendor native glue are build dependencies. Minimum API 26, target 34, SDK platform 35.
+This preview uses only the C NDK runtime and platform NativeActivity. It uses
+EGL/GLES2 graphics and OpenSL ES audio, with a capped 1152-pixel-wide landscape
+surface on larger displays. No Lisp/ECL runtime, Gradle project or Java source
+is bundled.
 
-## Build prerequisites
-- SBCL, ECL 26.5.5 on host and ARM64 target runtime, libffi 3.4.8, CFFI and its Lisp dependencies.
-- Android NDK r27c, SDK platform 35, Build Tools 35, JDK, zip/unzip.
-- A private signing key. An update must use the same certificate and package ID. Never include the key, password or generated binaries in Git.
+Build requirements:
+- Android NDK r27c or compatible C11 toolchain
+- Android platform 35 android.jar and Build Tools 35
+- your development or release signing key
 
-## Incremental build from verified R37
+Set these environment variables in your shell:
+```sh
+export ANDROID_NDK_HOME=/path/to/android-ndk-r27c
+export ANDROID_BUILD_TOOLS=/path/to/build-tools/35.0.0
+export ANDROID_JAR=/path/to/platforms/android-35/android.jar
+export ANDROID_KEYSTORE=/path/to/developer-key.p12
+export ANDROID_KEY_ALIAS=yourAlias
+# Set ANDROID_KEYSTORE_PASSWORD securely in your local shell.
+./Leaf-mobile/build-android.sh
+```
 
-    sbcl --script tools/restore-android-baseline.lisp Tanuki-R37-Android-ARM64.apk
-    export HOME="$PWD/dist/android/runtime-home"
-    ecl -norc -shell mobile/recompile-r38-modules.lisp
-    # Configure LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG,
-    # optionally LEAF_TARGET_LINK_LIBS for the exact ARM64 ECL toolchain:
-    ecl -norc -shell mobile/compile-native-hot.lisp
-    ecl -norc -shell mobile/compile-native-runtime.lisp
-    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_ECL_LIB,
-    # ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD.
-    LEAF_PACK_V6=1 sbcl --script build-android.lisp
-    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
+The resulting APK is `build/android/Tanuki-Native-C.apk`.
+ABI arm64-v8a, minimum Android 8.0 (API26), target 34. This is a preview build,
+not a production release or a substitute for device testing. The prior
+R9 APK remains installed under its own package name. The new APK is tiny
+because models, audio, shaders and terrain are generated from C and it
+contains no language VM or massive data packs.
 
-The builder verifies release stamps, requires both native libraries, aligns 16KiB ELF/ZIP entries and verifies the signed APK. Default APK manifest is mobile/AndroidManifest-R38.xml, package org.leaf.tanuki.r37app. A previous installation can be updated only with its original certificate. Never uninstall an older app to resolve a signature mismatch until saves are backed up.
-
-For a full rebuild use mobile/bake-valley.lisp, mobile/bake-meshes.lisp, mobile/bake-textures.lisp and mobile/precompile.lisp rather than mixing different portable module versions.
-
-## Device and host checks
-The official ARM64 Android 14 emulator profile has 3 GB RAM and 720x1612 display; see tools/moto-g24-avd.lisp. An x86 host may reject this ARM64 image; do not infer Moto G24 performance from another ROM or desktop GLES. Native numerical tests run under QEMU user-mode but are not a booted Android OS. Test frame rates and thermal performance on the phone.
-
-R38 meter: F frontier, HUD game HUD generation, SCN scene submission, UI full UI/presentation stage, HB base HUD packing, UB UI geometry assembly, UU buffer upload, UD UI draw submission, P90 frame interval.
+The desktop Linux render/playtest and Android ARM64 CPU regression tests
+can be performed in the development environment. A real Android phone or
+full Android emulator is still necessary to verify EGL window events, actual
+GPU time, touch behaviour, audio output and thermal/memory performance.

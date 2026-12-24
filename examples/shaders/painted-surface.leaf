@@ -1,0 +1,7 @@
+surface {
+  // Procedural stipple in world space. Optical changes go through Leaf lighting.
+  let fleck = 0.96 + 0.04*sin(x*4.1 + z*2.7)*cos(y*8.0);
+  rgb = vec3(red*fleck,green*fleck,blue*fleck);
+  roughness = clamp(roughness + 0.10, 0.02, 1);
+  metalness = metalness * 0.82;
+}
