@@ -2,6 +2,7 @@
 #define TANUKI_HERO_MODELS_H
 #include "../Leaf/animation.h"
 #include "world.h"
+#include "poses.h"
 bool hero_models_init(void);
 /* Seven source tail morphs, cached during model initialization. */
 int poko_tail_pose_index(float phase,float wag,float curl);
@@ -31,6 +32,7 @@ typedef struct {
     unsigned combo;
     bool drumming, dodging, portable_loom, high_detail,has_stride;
     const PokoContacts *contacts;
+    const PokoPose *scripted_pose; /* optional immutable cinematic override */
     Vec3 *strike_contact; /* optional solved paw/wrist in world space */
 } HeroMotion;
 void model_poko_motion(Mesh *mesh, ModelRoot root, float time, float gait, float cast, float strike,

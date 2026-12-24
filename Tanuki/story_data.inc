@@ -4,7 +4,7 @@ static const PilgrimageStage pilgrimage_stages[] = {
       .action = PILGRIM_TALK, .pigment = 0, .lines = {
           "Look at the meadow, Poko. The ink did not merely darken it. Someone scraped the pigments out of the Moon Scribe's first sentence.",
           "The old bells carried four colors between human and animal villages. If we find their memories, we can paint the valley again. The first light is at the Lantern Court.",
-          "Reality has editable properties. Lantern Seal rewrites radiance; Growth Seal rewrites a sprout's growth. Learn both in the Grimoire. The Margin loom uses thread instructions instead.",
+          "Reality is a program. Every lantern has a RADIANCE field. Press 1 to run Lantern Seal: radiance of nearest-lantern becomes 1. Press E to inspect the actual source. Aim and press 3 to send a moving warp. The separate Margin language anchors space, shapes force, and commits a woven field.",
           "There are two schools. The Covenant Scribes may read and edit existing clauses. The Margin Weavers compose new fields, which the Covenant forbade after the Blankstorm. Even borrowing wind is forbidden if you weave a field. Practice away from witnesses; help villagers to regain their trust.",
           "Scribes draw circular mandalas. Margin Weavers tie a lattice of ink threads, the Loom of the Margin. A woven knot is an instruction, and the thread carries the force.",
       }, },
@@ -29,7 +29,7 @@ static const PilgrimageStage pilgrimage_stages[] = {
       }, },
     { .title = "Bring green to the grove", .speaker = "", .x = -187.0f, .z = -90.0f,
       .action = PILGRIM_BLOOM, .pigment = 1, .lines = {
-          "Green is a living promise, not a command. Use the Growth Seal, or write: growth of nearest-sprout becomes 1",
+          "Green is a living promise, not a command. Use the Growth Seal: growth of nearest-sprout becomes 1. With loops, conditions and reads you can awaken the grove without touching plants already awake.",
           "Petalbrook's lanternmakers taught this glyph to all travelers before mistrust split the villages. Follow the next road into the orchard.",
       }, },
     { .title = "Defend the orchard road", .speaker = "", .x = -235.0f, .z = -94.0f,
@@ -202,8 +202,10 @@ static const PilgrimageStage serpent_awake = {
     .title = "The reed-born exile", .speaker = "Cho", .x = 0, .z = 5.1f,
     .action = PILGRIM_TALK, .pigment = 0, .lines = {
         "Poko, you are a serpent from the reed settlements, driven out after the Covenant branded your family's weaving illegal.",
-        "Cho found you curled beside the Hollow's moonstone. Prove that ink can restore instead of erase. Your claw strikes and coil pulse can break ink creatures.",
-        "Light the Lantern Court with Lantern Seal. The Scribes' mandalas and the Margin's Loom use different languages. Both can restore the valley."
+        "Cho found you curled beside the Hollow's moonstone. Prove that the ink can restore instead of erase. Your claw strikes and coil pulse can break ink creatures.",
+        "Reality is a program. Every lantern has a RADIANCE field. Press 1 to run Lantern Seal: radiance of nearest-lantern becomes 1. Press E to inspect the actual source. Aim and press 3 to send a moving warp. The separate Margin language anchors space, shapes force, and commits a woven field.",
+        "There are two schools. The Covenant Scribes may read and edit existing clauses. The Margin Weavers compose new fields, which the Covenant forbade after the Blankstorm. Even borrowing wind is forbidden if you weave a field. Practice away from witnesses; help villagers to regain their trust.",
+        "Scribes draw circular mandalas. Margin Weavers tie a lattice of ink threads, the Loom of the Margin. A woven knot is an instruction, and the thread carries the force."
     }
 };
 static const PilgrimageStage serpent_crossing = {
@@ -226,52 +228,50 @@ static const PilgrimageStage serpent_lotus = {
     .x = 175, .z = -298, .action = PILGRIM_TALK, .pigment = 4, .lines = {
         "The reed elders recognize the serpent who was sent away. They hid the family's ink loom to keep the wardens from burning it.",
         "You return with witnesses from both cultures. The elders agree that neither school should own the truth.",
-        "The last page names the Redactor. The Covenant can count the four pigments, but cannot overwrite them."
+        "The last page names the Redactor. You can READ the four PIGMENTS, never overwrite them."
     }
 };
 
 /* The original shorter demo: named witnesses, a real missing page, and a
    parenthesis that cannot be killed until the player closes its gaping head. */
 static const PilgrimageStage accord_stages[] = {
-    { .title = "Meet Bunbuku", .speaker = "Bunbuku", .x = 5, .z = 3,
-      .action = PILGRIM_TALK, .lines = {
+    {.title="Meet Bunbuku",.speaker="Bunbuku",.x=5,.z=3,.action=PILGRIM_TALK,.lines={
         "Poko! There was a light on the trade road last night. This morning it has vanished, and the valley's lanterns have forgotten how to burn.",
-        "Petalbrook's lanternmakers lend Sunreed a lantern every spring. The humans blame animal magic. Petalbrook blames the humans. Someone is writing that quarrel into the world.",
-        "Start at the Lantern Court. Cast Lantern Seal near each of the three dark lanterns."
-    }},
-    { .title = "Relight the Lantern Court", .speaker = "", .x = -30, .z = 18,
-      .action = PILGRIM_LIGHT, .lines = {
-        "The three lanterns wake. A golden thread runs west towards Petalbrook.",
-        "Interact here again to take the invited waystone, or follow the trail on foot. Look for a lost page near the square."
-    }},
-    { .title = "Find Petalbrook's lost tale", .speaker = "", .x = -317, .z = -88,
-      .action = PILGRIM_COLLECT, .lines = {
-        "The torn page carries two signatures: a blossom and a sun. Neither village wrote this promise alone.",
-        "Take the tale to Momo, the lanternmakers' keeper."
-    }},
-    { .title = "Hear the lanternmakers", .speaker = "Momo", .x = -304, .z = -103,
-      .action = PILGRIM_TALK, .lines = {
-        "You found our lost tale! Blossoms guide travelers; each year we lend Sunreed a lantern so their caravans find the pass.",
-        "Our courier saw a creature with a mouth like an unfinished ring. Sunreed thinks we stole the light. Interact here again to take the waystone and show this page to Azri."
-    }},
-    { .title = "Speak with Sunreed's keeper", .speaker = "Azri", .x = 328, .z = 108,
-      .action = PILGRIM_TALK, .pigment = 3, .lines = {
-        "An animal with a spellbook. My grandmother lost a granary to magic. Please keep your brush closed in the streets.",
-        "An unfinished ring? Then prove it. Something prowls beyond the southern gate. Defend the road, away from our houses.",
-        "I marked Closing Seal in slot 3. Wear the creature down until its mouth gapes, then cast your seal. No strike can close that mouth."
-    }},
-    { .title = "Defeat the Loose Parenthesis", .speaker = "", .x = 320, .z = 24,
-      .action = PILGRIM_BATTLE, .pigment = 5, .lines = {
-        "The mouth closes with a click. Black ink drips upwards, becoming sparks. A little lantern drops into Poko's paws.",
-        "It bears two signatures: a blossom and a sun. Take it back to Azri. Neither village wrote this creature."
-    }, .waves = {{{IMP}, {2}}, {{OPEN_PARENTHESIS}, {1}}}},
-    { .title = "Return the trade lantern", .speaker = "Azri", .x = 328, .z = 108,
-      .action = PILGRIM_TALK, .pigment = 3, .lines = {
-        "Our lantern! The soot on it is ink, not smoke. Petalbrook was telling the truth.",
-        "I'll send a caravan of grain and a letter of apology. You have a home at our hearth, little magician.",
-        "At dusk the caravans hang the lantern at the gate. For the first time in years, both peoples share its light."
-    }}
+        "The humans blame animal magic. Petalbrook blames the humans. Someone is writing that quarrel into the world.",
+        "First, bring back the light. I drew a recipe in your spellbook: press F1 to read it, or 1 to cast it. You need all three lanterns alight.",
+        "I'll find the truth. A sentence is better with both sides in it."}},
+    {.title="Relight the Lantern Court",.speaker="",.x=-30,.z=18,.action=PILGRIM_LIGHT,.lines={
+        "The three lanterns wake. A golden thread briefly runs between them, pointing west towards Petalbrook.",
+        "Cho reads the thread: 'The old trade lantern can be found if we listen to both villages.' Petalbrook's waystone answers your brush. Press M to travel."}},
+    {.title="Find Petalbrook's lost tale",.speaker="",.x=-310,.z=-100,.action=PILGRIM_COLLECT,.lines={
+        "The torn page carries two signatures: a blossom and a sun. Neither village wrote this promise alone.","Take the tale to Momo, the lanternmakers' keeper."}},
+    {.title="Hear the lanternmakers",.speaker="Momo",.x=-310.6223f,.z=-99.1128f,.action=PILGRIM_TALK,.lines={
+        "You found our lost tale! Blossoms guide the travelers; each year we lend Sunreed a lantern so their caravans find the pass.",
+        "Our courier saw something with a mouth like an unfinished ring. But Sunreed thinks we stole the light. Take this tale to Azri.",
+        "The tale also teaches RIME. DRENCH a foe, then RIME freezes it. SHATTER breaks the ice. Look in your Glyphs journal.",
+        "The old story says humans and animals once kept the road together. Sunreed has offered a waystone; open your map with M."}},
+    {.title="Speak with Sunreed's keeper",.speaker="Azri",.x=320.5995f,.z=104.1162f,.action=PILGRIM_TALK,.pigment=3,.lines={
+        "An animal with a spellbook. My grandmother lost a granary to magic. Please, don't open your brush in the streets.",
+        "The lanternmakers lent you their light. Their courier saw an unfinished ring take it.",
+        "Then prove it. Something prowls the trade road past the southern gate. Defend the road, away from our houses.",
+        "I found a closing glyph on the old page. Wear the creature down until it gapes, then cast SEAL with 3. STRIKE is on 2. Keep some ink for the last word.",
+        "Use MONSOON on the raiders, then SURGE to conduct through them. I marked two empty pages of your book."}},
+    {.title="Defeat the Loose Parenthesis",.speaker="",.x=211.1893f,.z=65.9966f,.action=PILGRIM_BATTLE,.pigment=5,.lines={
+        "The mouth closes with a gentle click. Black ink drips upwards, becoming sparks. A small lantern drops into Poko's paws.",
+        "It bears two signatures: a blossom and a sun. Take it back to Sunreed. Neither village wrote this monster."},.waves={{{IMP},{2}},{{OPEN_PARENTHESIS},{1}}}},
+    {.title="Return the trade lantern",.speaker="Azri",.x=320.5995f,.z=104.1162f,.action=PILGRIM_TALK,.pigment=3,.lines={
+        "Our lantern! And the soot on it is ink, not the smoke of a fire. Petalbrook was telling the truth.",
+        "Please light the road together again. I don't think either village should walk in the dark.",
+        "Agreed. I'll send a caravan of grain and a letter of apology. You have a home at our hearth, little magician.",
+        "One small line healed. But what wrote the creature into the road? The Moon is still missing its closing parenthesis."}}
 };
+static const PilgrimageStage source_accord_ending={.title="The Lantern Accord",.speaker="",.lines={
+    "At dusk, Sunreed's caravans hang Petalbrook's lantern at the gate. For the first time in years, both peoples share its light.",
+    "The road opens. Poko looks back and sees the ink turn into a tiny closing parenthesis. Cho whispers: 'One chapter has an ending. The whole valley is still waiting.'",
+    "Far above the clouds, eight voices answer the missing Moon Scribe. The next page is unwritten. Thank you for playing Tanuki and the Quoted Moon."}};
+static const PilgrimageStage source_accord_boss_intro={.title="The Loose Parenthesis",.speaker="",.lines={
+    "The stolen lantern hangs in a knot of black ink. A creature falls from the blot, then the road closes around you.",
+    "Cho: 'A fragment of Yamata-no-Kakko! First silence the raiders. When its mouth gapes, use SEAL. Don't let it finish its question.'"}};
 
 static const PilgrimageStage witness_stages[] = {
     { .title = "Hear the broken bell", .speaker = "Bell Echo", .x = 0, .z = 5.1f,
@@ -317,4 +317,17 @@ static const PilgrimageStage witness_rest = {
         "The bell falls silent. Poko keeps the true account, so no one can erase those names again.",
         "Cho folds the last page into a small paper lantern. The witness is free to rest."
     }
+};
+
+/* These are separate story cards in the original, after the final witness conversation. */
+static const PilgrimageStage source_pilgrimage_ending={.title="A World of Color",.speaker="",.x=23,.z=47,.lines={
+    "The four bells answer. The valley shines in colors that no king, guardian or scribe can own.",
+    "The closing parenthesis remains missing. Poko's journey is only beginning, but now the road is open for everyone.",
+    "Chapter I is complete. The valley remains open. The missing parenthesis awaits beyond the covenant."
+}};
+static const char *const source_rank_lines[]={NULL,NULL,
+    "Apprentice: GROWTH (2), a REPEL field (4) and MENDING (5). Five ink. Learn to move, launch and feed fields.",
+    "Scribe: learn RING and BEAM shapes and PURE-INK sources. Manifesting energy costs much more than borrowing the valley’s wind.",
+    "Moonwright: combine material, shape and force. Fire reacts with water, cold with water, charge with wet ink. Seven ink.",
+    "Covenant: strongest pure-ink fields and complex functions. The four villages grant knowledge, not permission to erase people."
 };

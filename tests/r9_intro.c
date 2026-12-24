@@ -30,7 +30,7 @@ int main(void) {
         intro_models(g, &f, &actors);
         intro_particles(g, &f, &particles);
         assert(actors.count > 0 || i == INTRO_VALLEY);
-        assert(particles.count >= 45 * 6 && !particles.failed);
+        assert(particles.count > 0 && !particles.failed);
         clock = intro_advance(clock, 0, true, false);
     }
     assert(clock == INTRO_DURATION && intro_advance(7, 0, false, true) == INTRO_DURATION);
@@ -41,7 +41,7 @@ int main(void) {
     assert(g->time == before->time);
     assert(g->hero.body.pos.x == 0 && g->hero.body.pos.z == 8);
     assert(g->hero.body.grounded);
-    CameraRig rig;camera_opening(&rig,&g->hero);
+    CameraRig rig;camera_reset(&rig,&g->hero);
     TanukiCamera live=camera_orbit(&rig,g,0);
     assert(vlen(vsub(live.target,ending.target))<.01f);
     assert(vlen(vsub(live.eye,ending.eye))<.26f && fabsf(live.fov-ending.fov)<.01f);

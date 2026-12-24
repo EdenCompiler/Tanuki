@@ -14,9 +14,62 @@
 #include <string.h>
 
 const char *journal_tab_name(int t) {
-    static const char *names[] = {"Quests", "Lore",       "Bestiary", "Ledger",
-                                  "Map",    "Reputation", "Folk",     "Glyphcraft", "History"};
+    static const char *names[] = {"Objectives", "Lore", "Foes", "Ledger", "Map", "Reputation", "Residents", "Glyphs", "History"};
     return t >= 0 && t < JOURNAL_TAB_COUNT ? names[t] : "";
+}
+typedef struct {unsigned route,stage;const char *title,*detail;bool has_target;float x,z;} QuestPresentation;
+#include "r39_quest_presentation.h"
+static int campaign_route(const Game *g){
+    if(!g->terrain->reference_grid||g->mode!=STORY||!g->pilgrimage.enabled)return -1;
+    if(g->pilgrimage.accord)return 2;
+    if(g->pilgrimage.witness)return pilgrimage_witness_demo(&g->pilgrimage)?3:-1;
+    return g->pilgrimage.serpent?1:0;
+}
+static const QuestPresentation *campaign_quest(const Game *g,int index){
+    int route=campaign_route(g);
+    if(route<0||index<0)return NULL;
+    for(size_t i=0;i<sizeof source_campaign_quests/sizeof *source_campaign_quests;i++)
+        if(source_campaign_quests[i].route==(unsigned)route&&source_campaign_quests[i].stage==(unsigned)index)return source_campaign_quests+i;
+    return NULL;
+}
+int journal_current_objective(const Game *g){
+    if(campaign_route(g)<0||g->pilgrimage.finished)return -1;
+    return campaign_quest(g,g->pilgrimage.stage)?g->pilgrimage.stage:-1;
+}
+void journal_objective_label(const Game *g,char *out,size_t size){
+    int i=journal_current_objective(g);const QuestPresentation *q=campaign_quest(g,i);
+    if(!q){snprintf(out,size,"%s",g->pilgrimage.finished?"Chapter complete. Explore freely.":"");return;}
+    if(campaign_route(g)==2)snprintf(out,size,"%s",q->title);
+    else snprintf(out,size,"%d/%u  %s",i+1,pilgrimage_route_length(&g->pilgrimage),q->title);
+}
+const char *journal_context_tip(const Game *g){
+    const Pilgrimage *p=&g->pilgrimage;
+    int route=campaign_route(g);
+    if(route==3){
+        static const char *const tips[]={"Enter to listen at the bell.","Follow the trail to the stone.","Follow the lakeside trail.",
+            "Read the next standing stone.","Follow the trail to Bell Court.","Enter at the bell to choose."};
+        return p->finished||p->stage>=6?"Chapter complete. Explore freely.":tips[p->stage];
+    }
+    if(route==0||route==1){
+        const PilgrimageStage *s=pilgrimage_current(p);
+        if(!s)return "All colors restored.";
+        if(p->stage==1)return "Light the three lanterns (1)";
+        switch(s->action){
+            case PILGRIM_TALK:return "Follow path; Enter at witness";
+            case PILGRIM_LIGHT:return "Light all lanterns (1)";
+            case PILGRIM_BLOOM:return "Bloom all sleeping sprouts (2)";
+            case PILGRIM_BATTLE:return "Follow trail to ink clearing";
+            default:break;
+        }
+    }
+    return pilgrimage_hint(p);
+}
+bool journal_objective_target(const Game *g,Vec3 *target){
+    int i=journal_current_objective(g);
+    const QuestPresentation *q=campaign_quest(g,i);
+    if(!q||!q->has_target)return false;
+    if(target)*target=pilgrimage_target(g,&g->pilgrimage);
+    return true;
 }
 static bool is_folk(const Creature *c) {
     return c->alive && c->citizen && c->sapient;
@@ -28,6 +81,8 @@ int journal_count(const Game *g, const ModRegistry *mods, int tab) {
     int count = 0;
     switch (tab) {
     case JOURNAL_QUESTS:
+        if(g->mode==SANDBOX&&g->terrain->reference_grid)return 3; /* Source optional ruin rows remain. */
+        if(campaign_route(g)>=0)return pilgrimage_route_length(&g->pilgrimage);
         if(g->terrain->reference_grid&&g->mode==STORY&&(!g->pilgrimage.enabled||g->pilgrimage.witness)){
             size_t n;landmarks_source_quests(&n);return (int)n+3+(mods?mods->quest_count:0);
         }
@@ -79,7 +134,7 @@ static bool source_quest_entry(const Game *g,const ModRegistry *mods,int i,Journ
     size_t n;const SourceQuest *q=landmarks_source_quests(&n);
     if(i<(int)n){
         out->complete=source_quest_done(g,i);
-        snprintf(out->title,sizeof out->title,"%s (optional)",q[i].title);
+        snprintf(out->title,sizeof out->title,"%s %s (optional)",out->complete?"x":" ",q[i].title);
         snprintf(out->detail,sizeof out->detail,"%s",q[i].text);
         return true;
     }
@@ -103,6 +158,19 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
     *out = (JournalEntry){0};
     if(tab==JOURNAL_HISTORY)return journal_history_entry(g,0,index,out);
     if (tab == JOURNAL_QUESTS) {
+        if(g->terrain->reference_grid&&g->mode==SANDBOX){
+            if(index>=3)return false;
+            out->complete=dungeon_done(g,index);
+            snprintf(out->title,sizeof out->title,"%s: %s",out->complete?"[x]":"[ ]",ruin_defs[index].name);
+            snprintf(out->detail,sizeof out->detail,"Entrance: %.0f, %.0f. %s. %s\nRelic: %s. Hidden cache: %s.",ruin_defs[index].pos.x,ruin_defs[index].pos.z+22,dungeon_objective(g,index),
+                out->complete||dungeon_secret_found(g,index)?dungeon_lore(index):"Explore the ruins to uncover their history.",ruin_defs[index].relic,dungeon_secret_found(g,index)?"found":"undiscovered");return true;
+        }
+        const QuestPresentation *campaign=campaign_quest(g,index);
+        if(campaign){
+            out->complete=g->pilgrimage.finished||index<g->pilgrimage.stage;
+            snprintf(out->title,sizeof out->title,"%s %s",out->complete?"x":" ",campaign->title);
+            snprintf(out->detail,sizeof out->detail,"%s",campaign->detail);return true;
+        }
         if(g->terrain->reference_grid&&g->mode==STORY&&(!g->pilgrimage.enabled||g->pilgrimage.witness))
             return source_quest_entry(g,mods,index,out);
         if (index == 0) {

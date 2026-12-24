@@ -41,14 +41,14 @@ static ColdCitizen cold_pack(const Creature *c,ResidentLife life,ResidentMind mi
         .name_key=c->name_key,.home=home,.relation=c->relation,.town=(uint8_t)c->town,.role=(uint8_t)c->role,
         .species=(uint8_t)c->species,.job=c->job,.temperament=c->temperament,.appearance=c->appearance,
         .social_stance=c->social_stance,.flags=(c->handborn?CP_HANDBORN:0)|(c->met?CP_MET:0)|
-            (c->favor?CP_FAVOR:0)|(c->heard_news?CP_HEARD:0)|(c->magic_witness?CP_WITNESS:0)};
+            (c->favor?CP_FAVOR:0)|(c->heard_news?CP_HEARD:0)|(c->magic_witness?CP_WITNESS:0)|((c->merit&7)<<5)};
 }
 static void cold_apply(const ColdCitizen *p,Creature *c){
     c->citizen=c->sapient=c->alive=true;c->species=(Species)p->species;c->town=p->town;c->role=p->role;
     c->seed=p->life.seed;c->name_key=p->name_key;c->job=p->job;c->temperament=p->temperament;
     c->appearance=p->appearance;c->relation=p->relation;c->last_chat_day=p->last_chat_day;c->last_gift_day=p->last_gift_day;
     c->handborn=(p->flags&CP_HANDBORN)!=0;c->met=(p->flags&CP_MET)!=0;c->favor=(p->flags&CP_FAVOR)!=0;
-    c->heard_news=(p->flags&CP_HEARD)!=0;c->magic_witness=(p->flags&CP_WITNESS)!=0;
+    c->heard_news=(p->flags&CP_HEARD)!=0;c->magic_witness=(p->flags&CP_WITNESS)!=0;c->merit=p->flags>>5;
     c->favor_baseline=p->favor_baseline;c->social_stance=p->social_stance;c->yaw=p->yaw;c->body.pos=p->pos;
     if(p->hp>0)c->hp=fminf(c->max_hp,p->hp);
 }

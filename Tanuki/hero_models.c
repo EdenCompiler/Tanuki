@@ -740,7 +740,7 @@ void model_poko_motion(Mesh *m, ModelRoot r, float time, float gait,float cast,f
     gait*=1-air;
     rest=clampf(input.rest,0,1)*(1-fmaxf(gait,fmaxf(cast,fmaxf(strike,roll))));
     hurt=clampf(hurt,0,1);rest*=1-hurt;input.rest=rest;
-    PokoPose pose=poko_pose(input);
+    PokoPose pose=motion.scripted_pose?*motion.scripted_pose:poko_pose(input);
     static const uint8_t standard[] = {0, 0, 0};
     if(!outfit)outfit=standard;
     if(!ready&&!hero_models_init())return;
@@ -1015,7 +1015,7 @@ void model_serpent_grounded(Mesh *m, ModelRoot r, float time, float gait, float 
     if(motion.drumming){expressive.action=POSE_DRUM;expressive.progress=motion.drum_progress;}
     if(motion.dodging){expressive.action=POSE_ROLL;expressive.progress=motion.dodge_progress;}
     else if(!expressive.action&&motion.hurt>.001f){expressive.action=POSE_HURT;expressive.progress=1-motion.hurt;}
-    PokoPose expression=poko_pose(expressive);
+    PokoPose expression=motion.scripted_pose?*motion.scripted_pose:poko_pose(expressive);
     float bob=.012f*sinf(time*3)+.24f*expression.bob,hurt=clampf(motion.hurt,0,1);
     float phase=motion.has_stride?LEAF_TAU*motion.stride/1.25f:time*7;
     float tail_phase=motion.has_stride?LEAF_TAU*motion.stride/1.7f:time*(2+3*gait);

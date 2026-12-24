@@ -239,7 +239,7 @@ static bool restore_side_session(App *a) {
     a->side = NULL;
     free(saved);
     reset_cache(a);
-    if(a->game.mode==STORY||a->game.mode==SANDBOX)conquest_enable(&a->game);
+    if(a->game.mode==SANDBOX||(a->game.mode==STORY&&(!a->game.pilgrimage.enabled||(a->game.pilgrimage.witness&&!pilgrimage_witness_demo(&a->game.pilgrimage)))))conquest_enable(&a->game);
     railway_generate(&a->railway, &a->terrain);
     a->cast_pending = false;
     a->cast_recovery = 0;
@@ -528,7 +528,7 @@ static bool load_slot(App *a, int slot) {
         snprintf(a->status, sizeof a->status, "No compatible C save found.");
         return false;
     }
-    if(a->game.mode==STORY||a->game.mode==SANDBOX)conquest_enable(&a->game);
+    if(a->game.mode==SANDBOX||(a->game.mode==STORY&&(!a->game.pilgrimage.enabled||(a->game.pilgrimage.witness&&!pilgrimage_witness_demo(&a->game.pilgrimage)))))conquest_enable(&a->game);
     reset_cache(a);
     railway_generate(&a->railway, &a->terrain);
     a->rewind.valid = false;
@@ -767,6 +767,28 @@ static void workbench_check(App *a) {
     Spell compiled;
     a->editor_check_valid=spell_compile_with_library(&a->game.hero,a->editor_school,a->source,&compiled,&a->editor_check_error);
 }
+typedef struct {const char *title;const char *pages[5];} OpeningStoryCard;
+static const OpeningStoryCard opening_story_cards[]={
+    {"An Unwritten Life",{"A failed border shrine ritual drew you from another world into a body of this valley. You owe no king, god or prophecy a service. Learn the land, make friends or rivals, and decide whose history you will write."}},
+    {"Chapter I: The Colors of the Covenant",{
+      "Before the first morning, the Moon Scribe wrote the world inside parentheses. Then the closing parenthesis vanished.",
+      "The First Speaking awakened some animals without changing their bodies. Centuries later the Shape Accord gave willing families inherited upright or hand-bearing forms. Both peoples can wield magic; neither is more sapient.",
+      "Your brush knows two traditions: the licensed Covenant Scribes edit existing clauses, while outlawed Margin Weavers compose moving fields. Field weaving is forbidden under the Covenant. It holds four ink and cannot stop time in battle. The Redactor has scraped the colors out of the old covenant. The valley is turning into blank paper. Poko must reunite four pigments before the surviving promises disappear.",
+      "You are Firstborn: a tanuki with the old shape, speech and magic. Walk to the bell. Follow the paths, restore lost color and learn why the human and animal villages forgot their friendship."}},
+    {"The Lantern Accord",{
+      "Every spring, the animal lanternmakers of Petalbrook lend a single moon lantern to the human caravan village of Sunreed. Its light keeps the trade road safe.",
+      "Tonight the lantern is gone. The humans fear animal spells, and the animals remember human axes and traps. Ink stains the empty lantern hook.",
+      "Poko wakes beneath the Moon Scribe's tree. Cho flutters in his ear: 'Somebody has left a sentence open. Let's find out who.'"}}
+};
+static const char *opening_card_page(const App *a){
+    if(a->story_card_kind>=3||a->story_card_page>=5)return NULL;
+    if(a->story_card_kind==1&&a->story_card_page==3&&a->game.hero.species==SERPENT)
+        return "A Handborn serpent, descended from the Shape Accord rather than a forbidden transformation. A reed-born exile with a forbidden family name, you must follow the witnesses to discover why the Covenant erased your heritage. Your path starts with a different western ambush and archive ritual.";
+    return opening_story_cards[a->story_card_kind].pages[a->story_card_page];
+}
+static Screen story_return_screen(const Game *g){
+    return g->pilgrimage.finished&&(!g->pilgrimage.witness||pilgrimage_witness_demo(&g->pilgrimage))?CAMPAIGN_COMPLETE:PLAY;
+}
 static size_t dialogue_length(const App *a, const char *line) {
     return line ? strlen(tanuki_localize(line, a->ptbr)) : 0;
 }
@@ -825,30 +847,13 @@ static int named_folk_near(const Game *g) {
     }
     return best;
 }
-static void dialogue_progress(App *a, const char *line, float dt) {
-    if (!line)
-        return;
-    line = tanuki_localize(line, a->ptbr);
-    size_t length = strlen(line);
-    if (a->settings.dialogue_speed == 3) {
-        a->dialogue_reveal = (float)length;
-        return;
-    }
-    if (a->dialogue_pause > 0) {
-        a->dialogue_pause = fmaxf(0, a->dialogue_pause - dt);
-        return;
-    }
-    float old = a->dialogue_reveal;
-    a->dialogue_reveal =
-        fminf((float)length, old + dt * (float[]){18, 36, 68}[a->settings.dialogue_speed]);
-    for (size_t i = (size_t)old; i < (size_t)a->dialogue_reveal && i < length; i++) {
-        if (line[i] == '.' || line[i] == '!' || line[i] == '?' || line[i] == ',' ||
-            line[i] == ';') {
-            a->dialogue_pause = (line[i] == ',' || line[i] == ';') ? .09f : .20f;
-            a->dialogue_reveal = (float)(i + 1);
-            break;
-        }
-    }
+static void dialogue_progress(App *a,const char *line,float dt){
+    if(!line)return;
+    line=tanuki_localize(line,a->ptbr);
+    size_t length=strlen(line);
+    if(a->dialogue_reveal>=(float)length)return; /* Confirm-reveal remains latched. */
+    a->dialogue_reveal=(float)resident_dialogue_count(line,a->dialogue_pause,a->settings.dialogue_speed);
+    a->dialogue_pause+=fmaxf(0,dt);
 }
 enum { ATLAS_X = 146, ATLAS_Y = 139, ATLAS_SPAN = 452, ATLAS_ROWS = 10 };
 static int atlas_waystones(const Game *g, Waystone *out) {return landmarks_waystones(g,out);}
@@ -974,6 +979,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         if (a->intro_time >= INTRO_DURATION) {
             intro_finish(g);
             camera_opening(&a->camera,&g->hero);
+            a->camera.focus=intro_handoff(g).target;
             screen(a, PLAY);
         }
         return;
@@ -1158,6 +1164,8 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 lantern_accord_start(g, &g->pilgrimage);
             if (optional == 3)
                 witness_start(g, &g->pilgrimage);
+            if(optional)g->conquest=(ConquestState){0};
+            if(a->mode==STORY&&optional!=3){a->story_card_kind=optional;a->story_card_page=0;screen(a,STORY_CARD);}
             if (a->mode == ARENA || a->mode == WAVES) {
                 trial_start(g, (TrialKind)a->trial_choice, (TrialDifficulty)a->settings.difficulty,
                             a->trial_preset);
@@ -1172,7 +1180,21 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         }
         return;
     }
+    if(a->screen==STORY_CARD){
+        if(a->story_card_kind==2)a->camera.yaw+=.17f*dt;
+        if(i->pressed[KEY_ESC]||accept||i->click||i->interact){
+            if(i->pressed[KEY_ESC]||(++a->story_card_page,!opening_card_page(a))){screen(a,PLAY);if(g->mode==STORY)game_save(g,a->save_path);}
+        }return;
+    }
+    if(a->screen==CAMPAIGN_COMPLETE){
+        if(i->pressed[KEY_ESC]){screen(a,PLAY);return;}
+        if(choose_row(a,i,2,350,355,580,75,&row)){
+            if(row==0)screen(a,PLAY);
+            else screen(a,TITLE);
+        }return;
+    }
     if (a->screen == PLAY) {
+        if(pilgrimage_dialogue(&g->pilgrimage)){a->dialogue_reveal=a->dialogue_pause=0;screen(a,PILGRIMAGE_DIALOGUE);return;}
         if (witness_choice_pending(&g->pilgrimage)) {
             screen(a, WITNESS_CHOICE);
             return;
@@ -1285,6 +1307,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         }
         if (i->pressed[KEY_J]) {
             screen(a, JOURNAL);
+            if(g->terrain->reference_grid){a->journal_tab=JOURNAL_QUESTS;a->selection=journal_current_objective(g);if(a->selection<0)a->selection=0;}
             return;
         }
         if (i->pressed[KEY_I]) {
@@ -1318,7 +1341,9 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             a->training_events |= TRAIN_REWIND;
         if (i->pressed[KEY_H]) {
             a->training_events |= TRAIN_HINT;
-            game_notice(g, g->pilgrimage.enabled ? pilgrimage_hint(&g->pilgrimage)
+            JournalEntry objective;int quest=journal_current_objective(g);
+            if(quest>=0&&journal_entry(g,a->mods,JOURNAL_QUESTS,quest,&objective)){char line[560];snprintf(line,sizeof line,"Cho: %s",objective.detail);game_notice_for(g,line,9);}
+            else game_notice(g, g->pilgrimage.enabled ? pilgrimage_hint(&g->pilgrimage)
                            : g->mode == SANDBOX  ? "Cho: F3 debug, F6 fly, F7 tools."
                                                  : hud_living_world(g,a->classic_visual_reference)?"Cho: This is your life. Explore, trade, study glyphs, visit a temple or choose how to face the border wars.":training_cho_hint(g,a->cho_asks));
         }
@@ -1379,6 +1404,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             if (witness_discover(g, &g->pilgrimage) ||
                 (g->pilgrimage.enabled && pilgrimage_interact(g, &g->pilgrimage))) {
                 if(g->terrain->reference_grid)game_save(g,a->save_path);
+                if(witness_choice_pending(&g->pilgrimage)){screen(a,WITNESS_CHOICE);return;}
                 if (pilgrimage_dialogue(&g->pilgrimage)) {
                     a->dialogue_reveal = 0;
                     a->dialogue_pause = 0;
@@ -1471,10 +1497,14 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             if (who >= 0) {
                 a->training_talk = false;
                 a->talking_to = who;
+                a->resident_social_phase=0;a->resident_intro_page=0;
+                a->resident_intro_count=g->terrain->reference_grid?resident_source_intro(g,who,a->resident_intro,16):0;
+                a->resident_shop_open=g->terrain->reference_grid&&resident_source_shop(g,who);
                 a->dialogue_reveal = 0;
                 a->dialogue_pause = 0;
                 snprintf(a->dialogue, sizeof a->dialogue, "%s, the %s, looks at you.",
                          resident_name(&g->creatures[who]), resident_job(&g->creatures[who]));
+                if(a->resident_intro_count)snprintf(a->dialogue,sizeof a->dialogue,"%s",a->resident_intro[0]);
                 screen(a, DIALOGUE);
                 return;
             }
@@ -1628,11 +1658,15 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         }
         dialogue_progress(a, line, dt);
         if (i->pressed[KEY_ESC]) {
-            screen(a, PLAY);
+            pilgrimage_skip_dialogue(g,&g->pilgrimage);
+            a->dialogue_reveal=a->dialogue_pause=0;
+            if(g->mode==STORY)game_save(g,a->save_path);
+            if(witness_choice_pending(&g->pilgrimage))screen(a,WITNESS_CHOICE);
+            else if(!pilgrimage_dialogue(&g->pilgrimage))screen(a,story_return_screen(g));
             return;
         }
         if (accept || i->click) {
-            if (a->dialogue_reveal < dialogue_length(a, line))
+            if (!pilgrimage_dialogue_is_story(&g->pilgrimage)&&a->dialogue_reveal < dialogue_length(a, line))
                 a->dialogue_reveal = (float)dialogue_length(a, line);
             else {
                 pilgrimage_interact(g, &g->pilgrimage);
@@ -1642,7 +1676,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 if (witness_choice_pending(&g->pilgrimage))
                     screen(a, WITNESS_CHOICE);
                 else if (!pilgrimage_dialogue(&g->pilgrimage))
-                    screen(a, PLAY);
+                    screen(a,story_return_screen(g));
             }
         }
         return;
@@ -1795,6 +1829,48 @@ static void app_update_inner(App *a, const Input *i, float dt) {
     }
     if (a->screen == DIALOGUE) {
         if(a->talking_to<0||a->talking_to>=g->creature_count){screen(a,PLAY);return;}
+        Creature *c=&g->creatures[a->talking_to];
+        if(g->terrain->reference_grid&&!a->training_talk&&a->resident_intro_count){
+            int phase=a->resident_social_phase;
+            if(i->pressed[KEY_ESC]){
+                if(phase==2){a->resident_social_phase=1;a->selection=0;}
+                else {if(g->mode==STORY)game_save(g,a->save_path);screen(a,PLAY);}
+                return;
+            }
+            if(phase==0||phase==3){
+                dialogue_progress(a,a->dialogue,dt);
+                if(accept||i->click){
+                    if(a->dialogue_reveal<dialogue_length(a,a->dialogue)){a->dialogue_reveal=dialogue_length(a,a->dialogue);return;}
+                    if(phase==0&&a->resident_intro_page+1<a->resident_intro_count){
+                        a->resident_intro_page++;snprintf(a->dialogue,sizeof a->dialogue,"%s",a->resident_intro[a->resident_intro_page]);
+                    }else{
+                        if(phase==0)resident_source_introduce(g,a->talking_to);
+                        a->resident_social_phase=1;a->selection=0;
+                    }
+                    a->dialogue_reveal=a->dialogue_pause=0;
+                }return;
+            }
+            int n=phase==2?4:5, row=-1;float top=phase==2?500:470;
+            if(i->pressed[KEY_UP])a->selection=(a->selection+n-1)%n;
+            if(i->pressed[KEY_DOWN])a->selection=(a->selection+1)%n;
+            for(int k=0;k<n;k++)if(i->pressed[KEY_1+k]||click_at(a,i,140,top+36*k,1000,32))row=k;
+            if(accept)row=a->selection;
+            if(row<0)return;
+            if(row==0){
+                if(phase==2){a->resident_social_phase=1;a->selection=0;return;}
+                if(g->mode==STORY)game_save(g,a->save_path);
+                if(a->resident_shop_open){a->visiting_town=c->town;a->market_buy=true;screen(a,MARKET);}
+                else screen(a,PLAY);
+                return;
+            }
+            if(phase==1&&row==4&&!c->social_stance){a->resident_social_phase=2;a->selection=0;return;}
+            if(phase==1&&row==4)snprintf(a->dialogue,sizeof a->dialogue,"%s",resident_source_stance_response(c));
+            else{
+                SocialAction action=phase==2?(SocialAction)(SOCIAL_BRIDGE+row-1):row==1?SOCIAL_TALK:row==2?SOCIAL_ACCEPT:SOCIAL_GIFT;
+                resident_action(g,a->talking_to,action,a->dialogue);
+            }
+            a->resident_social_phase=3;a->dialogue_reveal=a->dialogue_pause=0;a->selection=0;return;
+        }
         dialogue_progress(a, a->dialogue, dt);
         if (i->pressed[KEY_ESC] || click_at(a, i, 1010, 650, 135, 36)) {
             screen(a, PLAY);
@@ -2000,10 +2076,10 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         }
         int count = a->journal_tab==JOURNAL_HISTORY?journal_history_count(g,a->history_filter):journal_count(g,a->mods,a->journal_tab);
         if (count) {
-            if (i->pressed[KEY_UP])
-                a->selection = (a->selection + count - 1) % count;
-            if (i->pressed[KEY_DOWN])
-                a->selection = (a->selection + 1) % count;
+            if(i->pressed[KEY_UP])a->selection--;
+            if(i->pressed[KEY_DOWN])a->selection++;
+            if(i->pressed[KEY_HOME])a->selection=0;
+            if(i->pressed[KEY_END])a->selection=count-1;
             a->selection = clampf(a->selection, 0, count - 1);
             int start = (int)clampf(a->selection - 6, 0, count > 13 ? count - 13 : 0);
             for (int k = 0; k < 13 && k + start < count; k++)
@@ -2826,10 +2902,11 @@ static bool dialogue_subject(const App *a,Vec3 *pos,float *height) {
         }
     }
     if(a->screen==PILGRIMAGE_DIALOGUE) {
-        const PilgrimageStage *s=pilgrimage_current(&g->pilgrimage);
-        if(!s) return false;
-        *pos=pilgrimage_target(g,&g->pilgrimage);
-        if(s->speaker&&!strcmp(s->speaker,"Cho")) {
+        const PilgrimageStage *s=pilgrimage_dialogue_stage(&g->pilgrimage);
+        if(!s||pilgrimage_dialogue_is_story(&g->pilgrimage)) return false;
+        *pos=V3(s->x,terrain_height(g->terrain,s->x,s->z),s->z);
+        const char *speaker=pilgrimage_dialogue_speaker(&g->pilgrimage);
+        if(speaker&&!strcmp(speaker,"Cho")) {
             /* Cho is framed where the 3D companion flies, not at a witness prop. */
             const ModelRoot cho=cho_orbit(g->hero.body.pos,g->time,false);
             *pos=cho.origin;
@@ -3001,10 +3078,12 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     float render_range = a->low_end ? 58 : (float[]){58, 88, 105, 140}[a->settings.graphics];
     Vec3 visible_residents[MAX_CREATURES];
     size_t resident_count=0;
-    if(a->screen!=INTRO_CINEMATIC) {
+    bool is_intro=a->screen==INTRO_CINEMATIC;IntroFrame intro_scene={0};
+    if(is_intro)intro_frame(g,a->intro_time,&intro_scene);
+    {
         for(int k=0;k<g->creature_count;k++) {
             const Creature *c=&g->creatures[k];
-            if(c->alive && c->sapient && xzdist(focus,c->body.pos)<=render_range*.75f &&
+            if(c->alive && c->sapient && (!is_intro||!intro_hide_actor(g,&intro_scene,c)) && xzdist(focus,c->body.pos)<=render_range*.75f &&
                actor_visible(r,focus,c->body.pos,fmaxf(3.f,c->body.radius*2.5f)))
                 visible_residents[resident_count++]=c->body.pos;
         }
@@ -3278,8 +3357,8 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     a->actor_stats=leaf_frame_budget(a->low_end);if(r->mobile_direct&&a->low_end){a->actor_stats.ink_budget=65000;a->actor_stats.detail_budget=75000;a->actor_stats.total_budget=115000;}
     float actor_x[MAX_CREATURES],actor_z[MAX_CREATURES],actor_distance[MAX_CREATURES];
     uint32_t actor_ids[MAX_CREATURES],in_range[MAX_CREATURES];size_t active=0;
-    for(int i=0;a->screen!=INTRO_CINEMATIC&&i<g->creature_count;i++){
-        Creature *c=&g->creatures[i];ActorMotion *actor=&a->actor_motion[i];
+    for(int i=0;i<g->creature_count;i++){
+        Creature *c=&g->creatures[i];if(is_intro&&intro_hide_actor(g,&intro_scene,c))continue;ActorMotion *actor=&a->actor_motion[i];
         bool dying=beast_spec(c->species)&&(source_foe_dying_age(g,c)>=0||actor_motion_dying(actor,c,g->time));
         if(!c->alive&&!dying){a->actor_lod[i].ready=false;continue;}
         actor_x[active]=c->body.pos.x;actor_z[active]=c->body.pos.z;actor_ids[active++]=(uint32_t)i;
@@ -3446,7 +3525,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     if (a->screen == INTRO_CINEMATIC) {
         IntroFrame frame;
         intro_frame(g, a->intro_time, &frame);
-        intro_models(g, &frame, m);
+        mesh_clear(&a->scratch);intro_models_split(g,&frame,m,&a->scratch);renderer_flat_glow(r,&a->scratch);mesh_clear(&a->scratch);
     } else if (a->screen == MODEL_WORKSHOP) {
         ModelRoot stage = {V3(0, terrain_height(&a->terrain, 0, -2), -2), a->frame * .012f, 1.4f};
         Species s = (Species)a->workshop_model;
@@ -3570,7 +3649,7 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     }
     for(int k=0;k<g->object_count;k++){
         const WorldObject *object=&g->objects[k];
-        if(a->screen==INTRO_CINEMATIC&&(k>=4||object->kind!=OBJECT_LANTERN))continue;
+        if(is_intro&&intro_hide_object(&intro_scene,object))continue;
         if(a->screen==WARDROBE&&xzdist(focus,object->body.pos)<6.f)continue;
         if(xzdist(focus,object->body.pos)<render_range&&actor_visible(r,focus,object->body.pos,3.f)&&object->role!=SHRINE_PLINTH){
             if(keep_lamps&&object->kind==OBJECT_LANTERN){
@@ -3653,6 +3732,13 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         community_artifact_draw(m,g,focus,render_range);
         community_front_draw(m, g, focus, render_range);
         conquest_models(m,g,focus,render_range);
+        if(g->terrain->reference_grid&&g->mode==STORY&&!g->pilgrimage.accord)for(int t=0;t<TOWN_COUNT;t++){
+            Vec3 p=community_source_beacon(g,t);if(xzdist(p,focus)>render_range)continue;
+            Color hue=(g->source_raid_active&(1u<<t))?RGB(.88f,.26f,.25f):RGB(.91f,.66f,.27f);
+            mesh_tube(m,p,vadd(p,V3(0,1.7f,0)),.17f,.12f,8,RGB(.51f,.40f,.37f));
+            mesh_ellipsoid(m,vadd(p,V3(0,1.74f,0)),V3(.30f,.39f,.30f),0,8,4,hue);
+            mesh_ring(m,vadd(p,V3(0,.06f,0)),1.1f,.04f,16,hue);
+        }
     }
     MARK("heritage",m->count);
     for(unsigned k=0;k<MAX_SOURCE_REWARDS;k++){
@@ -4228,12 +4314,12 @@ static void story_page(App *a, const PilgrimageStage *stage) {
     book_rule(a,260,237,760);
     const char *dialogue=pilgrimage_dialogue(&a->game.pilgrimage);
     const char *full=tanuki_localize(dialogue?dialogue:"",a->ptbr),*line=full;
-    size_t reveal=(size_t)fmaxf(0,a->dialogue_reveal);
-    for(int row=0;row<8&&*line;row++) {
+    size_t reveal=pilgrimage_dialogue_is_story(&a->game.pilgrimage)?strlen(full):(size_t)fmaxf(0,a->dialogue_reveal);
+    for(int row=0;row<10&&*line;row++) {
         while(*line==' ')line++;
         size_t start=(size_t)(line-full);
         int n=0,space=-1;
-        while(line[n]&&line[n]!='\n'&&n<80){if(line[n]==' ')space=n;n++;}
+        while(line[n]&&line[n]!='\n'&&n<62){if(line[n]==' ')space=n;n++;}
         if(line[n]&&line[n]!='\n'&&line[n]!=' '&&space>0)n=space;
         while(n>0&&((unsigned char)line[n]&0xc0)==0x80)n--;
         if(!n){if(*line=='\n'){line++;continue;}break;}
@@ -4248,10 +4334,10 @@ static void story_page(App *a, const PilgrimageStage *stage) {
         line+=n;if(*line=='\n')line++;
     }
     book_rule(a,260,552,760);
-    unsigned pages=0;while(pages<6&&stage->lines[pages])pages++;
+    unsigned pages=pilgrimage_dialogue_count(&a->game.pilgrimage);
     char page[40];snprintf(page,sizeof page,"%u / %u",(unsigned)a->game.pilgrimage.page,pages);
     center_text(a,260,565,760,19,page,brush_ink);
-    center_text(a,260,590,760,16,a->dialogue_reveal<strlen(full)?"ENTER Reveal    ESC Skip":"ENTER Next    ESC Skip",brush_ink);
+    center_text(a,260,590,760,16,"ENTER continue     ESC skip",brush_ink);
 }
 static void syntax_line(App *a, float x, float y, const char *line, bool printed) {
     Color base = RGB(.78f, .91f, .79f), keyword = RGB(.98f, .76f, .39f),
@@ -4985,7 +5071,7 @@ static void map(App *a, float x, float y, float w, float h, bool full) {
                 atlas_pin(a, p, 'd', c->hostile ? RGB(.78f, .25f, .33f) : RGB(.32f, .70f, .54f),
                           2.9f);
         }
-    if (g->pilgrimage.enabled && !g->pilgrimage.finished) {
+    if (g->pilgrimage.enabled && !g->pilgrimage.finished && (!g->terrain->reference_grid||journal_current_objective(g)>=0)) {
         Vec3 p = atlas_point(v, pilgrimage_target(g, &g->pilgrimage));
         float d = hypotf(p.x - cx, p.y - cy);
         if (!full && d > r - 11) {
@@ -5217,7 +5303,7 @@ static void hud_context_panel(App *a,bool compact,bool allow) {
     } else if(conquest_near(g,5.2f)>=0){
         title="FORTRESS COUNCIL";hint="Interact to view the territorial claim.";
     } else if(g->pilgrimage.enabled&&!g->pilgrimage.finished) {
-        title="CHO'S GUIDE   H / J";hint=pilgrimage_hint(&g->pilgrimage);
+        title="CHO'S GUIDE   H / J";hint=journal_context_tip(g);
     } else if(g->mode==STORY) {
         float range=32;
         for(int k=0;k<SHRINE_COUNT;++k) if(!(g->shrine_solved&(1u<<k))) {
@@ -5585,6 +5671,12 @@ static void mobile_hud(App *a){
     rounded(a,68,73,153*clampf(h->ink/fmaxf(1,h->max_ink),0,1),9,4,inkc);
     snprintf(b,sizeof b,"%.0f/%.0f",h->ink,h->max_ink);
     story_fit(a,228,68,56,13,b,cream,false);
+    if(journal_current_objective(g)>=0){
+        char objective[160];journal_objective_label(g,objective,sizeof objective);
+        rounded(a,307,14,666,44,10,RGBA(.13f,.08f,.17f,.78f));
+        story_center(a,316,18,648,16,objective,cream,true);
+        story_center(a,316,38,648,12,journal_context_tip(g),cream,false);
+    }
     TouchTarget mt=mobile_target(a,TOUCH_MAP);
     rounded(a,mt.x,mt.y,mt.w,mt.h,14,RGBA(.13f,.08f,.17f,.78f));
     story_center(a,mt.x+8,mt.y+6,mt.w-16,15,valley_regions[g->exploration.current].name,cream,true);
@@ -5781,16 +5873,13 @@ static void hud(App *a) {
         }
         if(left>=0){rounded(a,786,86,132,8,3,brush_ink);rounded(a,786,86,132*clampf(left/90,0,1),8,3,left<15?red:moss);}
     } else if (g->pilgrimage.enabled) {
-        const PilgrimageStage *stage = pilgrimage_current(&g->pilgrimage);
         folio(a,430,16,420,42,cream,8);
         book_diamond(a,451,35,5,gold);
-        snprintf(b,sizeof b,"%s  %u/%u",tanuki_localize(stage?stage->title:"Story complete",a->ptbr),
-                 g->pilgrimage.finished?pilgrimage_route_length(&g->pilgrimage):(unsigned)g->pilgrimage.stage+1,
-                 pilgrimage_route_length(&g->pilgrimage));
-        center_text(a,471,25,350,18,b,brush_ink);
+        journal_objective_label(g,b,sizeof b);
+        story_fit(a,466,25,370,18,b,brush_ink,false);
         if(detail==2&&!g->pilgrimage.finished) {
             folio(a,430,60,420,28,cream,6);
-            center_text(a,438,65,404,15,pilgrimage_hint(&g->pilgrimage),brush_ink);
+            center_text(a,438,65,404,15,journal_context_tip(g),brush_ink);
         }
     } else if (g->mode == TRAINING) {
         hud_coach_panel(a,false);
@@ -6109,6 +6198,7 @@ static void collect_scene_lights(App *a, Vec3 focus) {
     Game *g = &a->game;
     Renderer *r = &a->renderer;
     renderer_clear_lights(r, focus, a->low_end ? 0 : a->settings.graphics);
+    if(a->screen==INTRO_CINEMATIC){IntroFrame f;intro_frame(g,a->intro_time,&f);IntroLight l[MAX_OBJECTS];size_t n=intro_lights(g,&f,l,MAX_OBJECTS);for(size_t i=0;i<n;i++)renderer_add_light(r,l[i].position,l[i].radius,l[i].color);return;}
     int room_floor;const Building *indoor=game_room_at(g,g->hero.body.pos,&room_floor);
     if(indoor){
         RoomPlan plan=room_plan(indoor);
@@ -6439,7 +6529,7 @@ void app_render(App *a, int width, int height) {
     if (a->screen == INTRO_CINEMATIC) {
         sky.fog = intro.fog;
         sky.light = intro.light;
-        sky.density = intro.haze;
+        sky.density = intro.atmosphere.density;
     }
     float day = sky.light;
     Color fog = sky.fog;
@@ -6505,6 +6595,7 @@ void app_render(App *a, int width, int height) {
         .shadow_tint=RGBA(.91f,.92f,1.05f,.28f),
         .highlight_tint=RGBA(1.04f,1.01f,.94f,.20f)
     };
+    if(a->screen==INTRO_CINEMATIC){a->renderer.grade.exposure=intro.exposure;a->renderer.grade.saturation=intro.saturation;a->renderer.grade.vignette=intro.vignette;a->renderer.grade.grain=intro.grain;if(!a->settings.reduced_flashes)a->renderer.bloom_strength=intro.bloom;}
     a->renderer.photo_tint=RGB(1,1,1);
     a->renderer.photo_radial=a->renderer.photo_aberration=0;
     if(a->screen==PHOTO){
@@ -6550,7 +6641,8 @@ void app_render(App *a, int width, int height) {
                 atmosphere.fog=fog;atmosphere.horizon=fog;
             }
             atmosphere.density=.004f;
-        }else if(a->screen==CHARACTER_SELECT||a->screen==INTRO_CINEMATIC){
+        }else if(a->screen==INTRO_CINEMATIC){atmosphere=intro.atmosphere;
+        }else if(a->screen==CHARACTER_SELECT){
             atmosphere.sun_dir=V3(-.4f,.7f,-.5f);atmosphere.sun=RGB(day,day*.86f,day*.72f);
             atmosphere.fog=fog;atmosphere.horizon=fog;atmosphere.density=sky.density;
         }else if(a->renderer.blighted&&g->pilgrimage.enabled&&!trial_active(g)){
@@ -6569,7 +6661,7 @@ void app_render(App *a, int width, int height) {
         renderer_set_atmosphere(&a->renderer,&atmosphere);
     }
     collect_scene_lights(a, focus);
-    renderer_begin(&a->renderer, width, height, eye, aim, fog, g->time, day);
+    renderer_begin(&a->renderer, width, height, eye, aim, fog, a->screen==INTRO_CINEMATIC?intro.time:g->time, day);
 
     if (a->screen == CHARACTER_SELECT)
         draw_character_room(a);
@@ -6608,19 +6700,18 @@ void app_render(App *a, int width, int height) {
              a->screen == CONTROLS || a->screen == PAUSE)
         rect(a, 0, 0, 1280, 720, RGBA(.12f, .07f, .19f, .60f));
     if (a->screen == INTRO_CINEMATIC) {
-        rect(a, 0, 0, 1280, 720, RGBA(0, 0, 0, intro.fade));
-        rect(a, 0, 0, 1280, intro.bars, RGB(.06f, .05f, .08f));
-        rect(a, 0, 720 - intro.bars, 1280, intro.bars, RGB(.06f, .05f, .08f));
-        if (intro.location)
-            txt(a, 80, 86, 24, intro.location, paper);
-        if (intro.subtitle) {
-            rounded(a, 200, 560, 880, 98, 10, RGBA(.09f, .08f, .12f, .85f));
-            wrap(a, 230, 580, 24, 76, intro.subtitle, paper, 3);
+        rect(a,0,0,1280,intro.bars,RGB(.015f,.015f,.025f));
+        rect(a,0,720-intro.bars,1280,intro.bars,RGB(.015f,.015f,.025f));
+        if(intro.location)center_text(a,0,62,1280,23,intro.location,paper);
+        if(intro.subtitle){rect(a,175,606,930,48,RGBA(.035f,.025f,.06f,.70f));story_fit(a,192,620,896,23,intro.subtitle,paper,false);}
+        if(intro.title_alpha>.01f){
+            Color tint=RGBA(.98f,.89f,.69f,intro.title_alpha);
+            story_center(a,0,99,1280,64,"TANUKI",tint,true);
+            story_center(a,0,164,1280,30,"and the Quoted Moon",tint,true);
+            story_center(a,0,205,1280,19,"THE LANTERN ACCORD",tint,false);
         }
-        if (intro.title_alpha > 0.01f)
-            txt(a, 390, 180, 51, "Tanuki and the Quoted Moon",
-                RGBA(.98f, .89f, .69f, intro.title_alpha));
-        txt(a, 1000, 675, 18, "Enter / advance  Esc / skip", paper);
+        if(intro.bars>12)txt(a,1022,694,16,"ENTER next / ESC skip",paper);
+        rect(a,0,0,1280,720,RGBA(0,0,0,intro.fade));
     } else if (a->screen == PLAY) {
         /* Actual damage events, projected through the same scene camera.
            Fade and drift use the frozen simulation clock. */
@@ -7269,13 +7360,32 @@ void app_render(App *a, int width, int height) {
         story_text(a,300,482,17,buf,brush_ink,false);
         story_text(a,300,515,14,g->terrain->reference_grid?"Travel by human-engineered rail; no spellcasting.":"Human-engineered railway. Trust and open borders required.",brush_ink,false);
         book_button(a,900,565,100,50,"ESC","Close",false);
+    } else if(a->screen==STORY_CARD){
+        const OpeningStoryCard *card=&opening_story_cards[a->story_card_kind];const char *page=opening_card_page(a);
+        rect(a,0,0,1280,720,RGBA(.02f,.06f,.08f,.84f));
+        folio(a,140,102,1000,516,cream,18);petal_seal(a,640,151,26);
+        story_center(a,150,187,980,38,card->title,brush_ink,true);book_rule(a,260,237,760);
+        wrap(a,275,270,22,62,page?page:"",brush_ink,10);
+        unsigned pages=0;while(pages<5&&card->pages[pages])pages++;
+        book_rule(a,260,552,760);snprintf(buf,sizeof buf,"PAGE %u / %u",a->story_card_page+1,pages);
+        center_text(a,260,567,760,19,buf,brush_ink);center_text(a,260,590,760,16,"ENTER continue     ESC skip",brush_ink);
+    } else if(a->screen==CAMPAIGN_COMPLETE){
+        panel(a,235,120,810,480);
+        const char *title=g->pilgrimage.witness?"The Bell That Remembers":g->pilgrimage.accord?"The Lantern Accord":"A World of Color";
+        story_center(a,260,151,760,38,title,teal,true);
+        snprintf(buf,sizeof buf,"%u/%u completed. The valley remains open.",pilgrimage_route_length(&g->pilgrimage),pilgrimage_route_length(&g->pilgrimage));
+        center_text(a,290,230,700,23,buf,ink);
+        button(a,350,355,580,70,"Keep Exploring",a->selection==0);
+        button(a,350,430,580,70,"Return to Title",a->selection==1);
     } else if (a->screen == WITNESS_CHOICE) {
         panel(a, 235, 120, 810, 480);
         txt(a, 290, 155, 38, "The Bell That Remembers", teal);
         wrap(a, 290, 222, 24, 63, "What shall become of the memories held within the bell?", ink,
              3);
-        button(a, 350, 350, 580, 70, "Remember / keep the names", a->selection == 0);
-        button(a, 350, 425, 580, 70, "Rest / release the echoes", a->selection == 1);
+        button(a, 350, 350, 580, 70, "Keep their names", a->selection == 0);
+        story_text(a,350,326,17,"Preserve the two scribes' covenant. +3 praise and 18 mon.",brush_ink,false);
+        button(a, 350, 425, 580, 70, "Grant the witness rest", a->selection == 1);
+        story_text(a,350,507,17,"The record remains in your journal. +1 maximum ink and 18 mon.",brush_ink,false);
     } else if (a->screen == MOD_SHOP) {
         rect(a, 0, 0, 1280, 720, RGBA(.02f, .05f, .07f, .48f));
         folio(a, 160, 86, 960, 550, lacquer, 16);
@@ -7331,15 +7441,14 @@ void app_render(App *a, int width, int height) {
         }
     } else if (a->screen == PILGRIMAGE_DIALOGUE || a->screen == MOD_DIALOGUE ||
                a->screen == FOLK_DIALOGUE) {
-        const PilgrimageStage *stage = pilgrimage_current(&g->pilgrimage);
-        if(a->screen==PILGRIMAGE_DIALOGUE && stage && (!stage->speaker || !*stage->speaker)) {
+        const PilgrimageStage *stage = pilgrimage_dialogue_stage(&g->pilgrimage);
+        if(a->screen==PILGRIMAGE_DIALOGUE && stage && pilgrimage_dialogue_is_story(&g->pilgrimage)) {
             story_page(a,stage);
         } else {
         folio(a,110,458,1060,227,RGB(.96f,.84f,.72f),15);
         const char *speaker = a->screen == FOLK_DIALOGUE  ? (a->source_talk.count?a->source_talk.lines[a->folk_line].speaker:named_folk[a->folk_dialogue].name)
                               : a->screen == MOD_DIALOGUE ? a->mod_dialogue->name
-                              : stage && stage->speaker && stage->speaker[0] ? stage->speaker
-                                                                             : "The Moon";
+                              : pilgrimage_dialogue_speaker(&g->pilgrimage);
         petal_seal(a,149,492,21);
         story_text(a,188,471,25,speaker,brush_ink,true);
         txt(a, 188, 500, 15, "Conversation", brush_ink);
@@ -7352,7 +7461,7 @@ void app_render(App *a, int width, int height) {
                                ? (a->source_talk.count?a->source_talk.lines[a->folk_line].text:named_folk[a->folk_dialogue].lines[a->folk_line])
                            : a->screen == MOD_DIALOGUE ? a->mod_dialogue->text
                                                        : pilgrimage_dialogue(&g->pilgrimage);
-        dialogue_wrap(a,143,536,20,84,line,brush_ink,4);
+        dialogue_wrap(a,143,536,20,72,line,brush_ink,5);
         if (a->screen == MOD_DIALOGUE && mod_find_offer(a->mods, g, 3.5f, 0))
             button(a, 835, 645, 160, 36, "Tab / Goods", false);
         button(a, 1010, 645, 135, 36,
@@ -7406,8 +7515,34 @@ void app_render(App *a, int width, int height) {
         txt(a, 290, 585, 20, g->notice, ink);
     } else if (a->screen == DIALOGUE) {
         Creature *c = &g->creatures[a->talking_to];
-        bool social = !a->training_talk && a->dialogue_reveal >= dialogue_length(a, a->dialogue);
-        if (social) {
+        bool source_social=g->terrain->reference_grid&&!a->training_talk&&a->resident_intro_count;
+        bool social=source_social?(a->resident_social_phase==1||a->resident_social_phase==2):
+            (!a->training_talk && a->dialogue_reveal >= dialogue_length(a, a->dialogue));
+        if(social&&source_social){
+            folio(a,110,389,1060,302,RGB(.96f,.84f,.72f),16);petal_seal(a,149,421,21);
+            story_text(a,188,401,24,resident_name(c),brush_ink,true);
+            snprintf(buf,sizeof buf,"%s / %s",resident_job(c),resident_temperament(c));txt(a,188,431,16,buf,brush_ink);
+            snprintf(buf,sizeof buf,"%s %+d",resident_rank(c),c->relation);txt(a,885,406,21,buf,c->relation<0?red:teal);
+            rounded(a,885,431,242,7,2,brush_ink);rounded(a,885,431,242*clampf((c->relation+50)/150.f,0,1),7,2,teal);book_rule(a,132,453,1016);
+            bool stance=a->resident_social_phase==2;
+            const char *hub[]={a->resident_shop_open?"Trade / finish":"Say goodbye","Get to know them",
+                (c->merit&4)?"Favor completed":c->favor?(resident_source_favor_ready(g,c)?"Complete favor":"Review favor"):"Ask how to help",
+                "Give a thoughtful gift","Discuss the two peoples"};
+            const char *hub_detail[]={"Return to the village.",c->last_chat_day==(int)(g->time/120.f)?"Talked today.":"Listen to their story.",
+                (c->merit&4)?"They remember your help.":resident_source_favor_label(c,false),
+                resident_source_favor_label(c,true),c->social_stance?"Your choice is remembered.":"Take a position on the old conflict."};
+            const char *opts[]={"Back","We can heal the road together","Your village should stand apart","Forget the past"};
+            const char *details[]={"No position chosen.","Local +3 / other village +2","Local +5 / other village -6","Local -4 / friendship -8"};
+            if(stance)txt(a,145,460,16,"The old conflict still shapes both peoples' lives.",brush_ink);
+            for(int k=0;k<(stance?4:5);k++){
+                float y=(stance?500:470)+36*k;
+                painted_sheet(a,140,y,1000,32,RGB(.93f,.79f,.67f),6,SKIN_PAPER,k==a->selection);
+                snprintf(buf,sizeof buf,"%d",k+1);story_text(a,154,y+8,16,buf,brush_ink,false);
+                story_fit(a,187,y+6,545,19,stance?opts[k]:hub[k],brush_ink,false);
+                story_fit(a,752,y+8,375,15,stance?details[k]:hub_detail[k],brush_ink,false);
+            }
+            center_text(a,140,665,1000,15,"UP / DOWN select    ENTER choose    1-5 shortcuts    ESC leave",brush_ink);
+        } else if (social) {
             folio(a,110,389,1060,302,RGB(.96f,.84f,.72f),16);
             petal_seal(a,149,421,21);
             story_text(a,188,401,24,resident_name(c),brush_ink,true);

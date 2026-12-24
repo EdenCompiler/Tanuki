@@ -200,7 +200,8 @@ int landmarks_waystones(const Game *g,Waystone *out){
         out[n++]=(Waystone){shrine_defs[k].title,V3(shrine_defs[k].x,0,shrine_defs[k].z)};
     for(int k=0;k<TOWN_COUNT;k++){
         Vec3 p=town_defs[k].pos;
-        if(source?(g->source_village_mask&(1u<<k))!=0:!g->towns[k].destroyed&&deeds_chart_seen(g,p.x,p.z))
+        bool invited=g->pilgrimage.enabled&&g->pilgrimage.accord&&((k==0&&g->pilgrimage.stage>=2)||(k==1&&g->pilgrimage.stage>=4));
+        if(source?((g->source_village_mask&(1u<<k))!=0||invited):!g->towns[k].destroyed&&deeds_chart_seen(g,p.x,p.z))
             out[n++]=(Waystone){town_defs[k].name,p};
     }
     return n;
@@ -345,7 +346,7 @@ void landmarks_source_shrine_step(Game *g){
         char event[96];snprintf(event,sizeof event,"%s is restored!",s->title);
         chronicle_player(g,-1,200+k,event);game_history(g,event);game_notice_for(g,event,7);
     }
-    if(done){unsigned n=0;for(uint32_t m=g->shrine_solved;m;m&=m-1)n++;
+    if(done&&(!g->pilgrimage.enabled||g->pilgrimage.accord||g->pilgrimage.witness)){unsigned n=0;for(uint32_t m=g->shrine_solved;m;m&=m-1)n++;
         magic_promote(g,n>=4?5:1+n);}
 }
 bool landmarks_bunbuku_interact(Game *g){

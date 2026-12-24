@@ -1706,7 +1706,7 @@ void game_step(Game *g, MoveInput in, float dt) {
         if ((g->mode == STORY || g->mode == SANDBOX)&&!g->terrain->reference_grid)
             ecology_tick(g, dt);
         step_creatures(g, dt);
-        if(source_civic_rules(g))military_live_step(g,dt);
+        if(source_civic_rules(g)){military_live_step(g,dt);community_source_raid_step(g);}
         if(g->terrain->reference_grid)ecology_reference_warnings(g);
         resident_minds_tick(g);
     }
@@ -1772,7 +1772,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 64 };
+enum { C_SAVE_VERSION = 65 };
 typedef struct {size_t begin,bytes;} SaveGap;
 #define OLD_BUILDINGS 144u
 #define OLD_ROADS 96u
@@ -1832,6 +1832,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 64 && h.size == offsetof(Game,source_social_village)) ||
                (h.version == 63 && h.size == offsetof(Game,conquest)) ||
                (h.version == 62 && h.size == offsetof(Game,source_military_guards)) ||
                (h.version == 61 && save_size_matches(h.size,offsetof(Game,source_city_builder_id),&expected)) ||
@@ -1932,6 +1933,8 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
             !isfinite(m->ready)||!isfinite(m->strike_at)||(m->striking&&!m->target_player&&!m->target_id)))return false;
     }
     if(!conquest_valid(&tmp))return false;
+    if(tmp.source_raid_active>>TOWN_COUNT)return false;
+    for(int t=0;t<TOWN_COUNT;t++)if(tmp.source_social_village[t]>15||!isfinite(tmp.source_raid_next[t])||tmp.source_raid_next[t]<0)return false;
     if(tmp.source_adventure_difficulty>2)return false;
     if(!isfinite(vlen(tmp.source_hero_momentum))||!isfinite(vlen(tmp.source_hero_drift)))return false;
     for(int k=0;k<MAX_CREATURES;k++)if(!isfinite(vlen(tmp.source_kinetic_foe[k].momentum))||!isfinite(vlen(tmp.source_kinetic_foe[k].drive)))return false;

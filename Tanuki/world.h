@@ -577,6 +577,9 @@ typedef struct {
     _Alignas(8) uint32_t source_city_builder_id[TOWN_COUNT],source_road_builder_id[TOWN_COUNT];
     _Alignas(8) SourceMilitaryGuard source_military_guards[TOWN_COUNT][10];
     _Alignas(8) ConquestState conquest;
+    _Alignas(8) uint8_t source_social_village[TOWN_COUNT];
+    float source_raid_next[TOWN_COUNT];
+    uint8_t source_raid_active;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

@@ -1,14 +1,15 @@
 #include "hud_state.h"
 #include "story.h"
+#include "journal.h"
 #include "magic.h"
 #include "landmarks.h"
 #include <stdio.h>
 #include <string.h>
 bool hud_living_world(const Game *g,bool classic){
-    return g->mode==STORY&&!classic&&!g->pilgrimage.enabled&&
-           !g->pilgrimage.accord&&!g->pilgrimage.witness;
+    return g->mode==STORY&&!classic&&(!g->pilgrimage.enabled||(g->terrain->reference_grid&&g->pilgrimage.witness&&!pilgrimage_witness_demo(&g->pilgrimage)));
 }
 bool hud_has_goal(const Game *g,Vec3 *goal){
+    if(g->terrain->reference_grid)return journal_objective_target(g,goal);
     if(!g->pilgrimage.enabled||g->pilgrimage.finished)return false;
     if(goal)*goal=pilgrimage_target(g,&g->pilgrimage);
     return true;

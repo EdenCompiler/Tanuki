@@ -1,6 +1,8 @@
 #include "story.h"
 #include "magic.h"
 #include "landmarks.h"
+#include "community.h"
+#include "village_plan.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -9,13 +11,16 @@
 typedef struct {uint8_t route,stage,wave; Species species;float x,z;} StoryWavePoint;
 #include "r39_story.h"
 static bool source_route(const Game *g,const Pilgrimage *run){return g->terrain->reference_grid&&!run->accord;}
+static bool source_accord(const Game *g,const Pilgrimage *run){return g->terrain->reference_grid&&run->accord;}
 static float source_radius(const Pilgrimage *run){return run->witness?(run->stage==2?5.f:8.5f):(run->stage==27?8.5f:12.f);}
 static void witness_record(Game *g,unsigned index){landmarks_record_lore(g,38+index);}
 static void source_supplies(Game *g){g->hero.hp=100;g->hero.ink=g->hero.max_ink;int rice=g->hero.rank>=3?3:2,pots=g->hero.rank>=3?2:1;if(g->hero.rice<rice)g->hero.rice=rice;if(g->hero.pots<pots)g->hero.pots=pots;}
 
 enum { STAGE_COUNT = sizeof pilgrimage_stages / sizeof pilgrimage_stages[0],
        ACCORD_COUNT = sizeof accord_stages / sizeof accord_stages[0],
-       WITNESS_COUNT = sizeof witness_stages / sizeof witness_stages[0] };
+       WITNESS_COUNT = sizeof witness_stages / sizeof witness_stages[0],
+       SOURCE_CAMPAIGN_END=32, SOURCE_WITNESS_END=33, SOURCE_ACCORD_END=34, SOURCE_ACCORD_BOSS=35 };
+_Static_assert(sizeof(Pilgrimage)==68,"Keep existing save layout");
 
 unsigned pilgrimage_colours(const Pilgrimage *run) {
     if (run->accord || run->witness) return 4;
@@ -25,7 +30,7 @@ unsigned pilgrimage_colours(const Pilgrimage *run) {
 unsigned pilgrimage_pigment_count(const Pilgrimage *run) {
     if(!run || !run->enabled || run->accord || run->witness) return 0;
     if(run->finished) return STAGE_COUNT+1u;
-    unsigned count=run->stage+(run->page>0 ? 1u : 0u);
+    unsigned count=run->stage+(run->page>0&&!run->dialogue_tag ? 1u : 0u);
     return count>STAGE_COUNT?STAGE_COUNT:count;
 }
 
@@ -64,23 +69,57 @@ unsigned pilgrimage_route_length(const Pilgrimage *run) {
     return run->witness ? WITNESS_COUNT : run->accord ? ACCORD_COUNT : STAGE_COUNT;
 }
 
-const PilgrimageStage *pilgrimage_current(const Pilgrimage *run) {
-    if (!run->enabled || run->finished || run->stage >= pilgrimage_route_length(run))
-        return NULL;
-    if (run->witness)
-        return run->ending == 1 ? &witness_remember : run->ending == 2 ? &witness_rest : &witness_stages[run->stage];
-    if (run->accord)
-        return &accord_stages[run->stage];
-    if (run->serpent) {
-        switch (run->stage) {
-        case 0: return &serpent_awake;
-        case 2: return &serpent_crossing;
-        case 3: return &serpent_archive;
-        case 21: return &serpent_lotus;
-        default: break;
-        }
+const PilgrimageStage *pilgrimage_stage_at(const Pilgrimage *run,unsigned stage){
+    if(!run||stage>=pilgrimage_route_length(run))return NULL;
+    if(run->witness)return &witness_stages[stage];
+    if(run->accord)return &accord_stages[stage];
+    if(run->serpent){switch(stage){
+        case 0:return &serpent_awake;case 2:return &serpent_crossing;
+        case 3:return &serpent_archive;case 21:return &serpent_lotus;default:break;
+    }}
+    return &pilgrimage_stages[stage];
+}
+const PilgrimageStage *pilgrimage_current(const Pilgrimage *run){
+    if(!run->enabled||run->finished)return NULL;
+    if(run->witness&&run->ending)return run->ending==1?&witness_remember:&witness_rest;
+    return pilgrimage_stage_at(run,run->stage);
+}
+const PilgrimageStage *pilgrimage_dialogue_stage(const Pilgrimage *run){
+    if(!run->page)return NULL;
+    if(run->dialogue_tag==SOURCE_CAMPAIGN_END)return &source_pilgrimage_ending;
+    if(run->dialogue_tag==SOURCE_WITNESS_END)return run->ending==1?&witness_remember:&witness_rest;
+    if(run->dialogue_tag==SOURCE_ACCORD_END)return &source_accord_ending;
+    if(run->dialogue_tag==SOURCE_ACCORD_BOSS)return &source_accord_boss_intro;
+    if(run->dialogue_tag)return pilgrimage_stage_at(run,run->dialogue_tag-1u);
+    return pilgrimage_current(run);
+}
+bool pilgrimage_dialogue_is_story(const Pilgrimage *run){
+    return run->dialogue_tag>=SOURCE_CAMPAIGN_END||(run->accord&&(run->source_mode&PILGRIMAGE_SOURCE)&&(run->stage==1||run->stage==5));
+}
+const char *pilgrimage_dialogue_speaker(const Pilgrimage *run){
+    const PilgrimageStage *s=pilgrimage_dialogue_stage(run);if(!s)return "";
+    if(pilgrimage_dialogue_is_story(run))return "";
+    if(run->source_mode&PILGRIMAGE_SOURCE){
+        if(run->accord){switch(run->stage){case 0:return run->page==2?"Cho":run->page==4?"Poko":"Bunbuku";
+            case 3:return run->page==4?"Cho":"Momo";
+            case 4:return run->page==2?"Poko":run->page==4?"Cho":"Azri";
+            case 6:return run->page==2?"Poko":run->page==4?"Cho":"Azri";default:return "";}}
+        if(!run->witness)return "Cho";
+        unsigned stage=run->dialogue_tag?run->dialogue_tag-1u:run->stage;
+        if(stage==0)return run->page==1?"Bell Echo":run->page==2?"Cho":"Poko";
+        if(stage==1)return run->page==1?"Stone of Names":"Cho";
+        if(stage==3)return run->page==1?"Bell Echo":"Cho";
     }
-    return &pilgrimage_stages[run->stage];
+    return s->speaker;
+}
+static unsigned dialogue_rank(const Pilgrimage *run){
+    if(!run->dialogue_tag||run->witness||run->accord||pilgrimage_dialogue_is_story(run))return 0;
+    switch(run->dialogue_tag){case 3:return 2;case 7:return 3;case 13:return 4;case 22:return 5;default:return 0;}
+}
+unsigned pilgrimage_dialogue_count(const Pilgrimage *run){
+    const PilgrimageStage *s=pilgrimage_dialogue_stage(run);unsigned n=0;
+    if(s)while(n<6&&s->lines[n])n++;
+    return n+(dialogue_rank(run)!=0);
 }
 
 static Vec3 ground_at(const Game *g, float x, float z) {
@@ -105,8 +144,12 @@ static Vec3 dry_ground(const Game *g, float x, float z) {
 }
 
 Vec3 pilgrimage_target(const Game *g, const Pilgrimage *run) {
-    if (!pilgrimage_current(run))
-        return g->hero.body.pos;
+    if (!pilgrimage_current(run))return g->hero.body.pos;
+    if(source_accord(g,run)&&(run->stage==3||run->stage==4||run->stage==6)){
+        int town=run->stage==3?0:1;const char *name=town==0?"Momo":"Azri";
+        for(int i=0;i<g->creature_count;i++){const Creature *c=&g->creatures[i];
+            if(c->alive&&c->citizen&&!c->soldier&&c->town==town&&!strcmp(resident_name(c),name))return c->body.pos;}
+    }
     return ground_at(g, run->checkpoint_x, run->checkpoint_z);
 }
 
@@ -130,9 +173,11 @@ const char *pilgrimage_hint(const Pilgrimage *run) {
     return run->count ? "Defeat every foe in this wave" : "Reach the marker and begin the encounter";
 }
 
-const char *pilgrimage_dialogue(const Pilgrimage *run) {
-    const PilgrimageStage *s = pilgrimage_current(run);
-    return s && run->page > 0 && run->page <= 6 ? s->lines[run->page - 1] : NULL;
+const char *pilgrimage_dialogue(const Pilgrimage *run){
+    const PilgrimageStage *s=pilgrimage_dialogue_stage(run);if(!s)return NULL;
+    unsigned n=0;while(n<6&&s->lines[n])n++;
+    if(run->page<=n)return s->lines[run->page-1];
+    unsigned rank=dialogue_rank(run);return rank&&run->page==n+1?source_rank_lines[rank]:NULL;
 }
 
 static Color pigment(uint8_t index) {
@@ -202,23 +247,29 @@ static void activate(Game *g, Pilgrimage *run) {
     const PilgrimageStage *s = pilgrimage_current(run);
     if (!s)
         return;
-    Vec3 p = source_route(g,run)?ground_at(g,s->x,s->z):dry_ground(g, s->x, s->z);
+    Vec3 p = (source_route(g,run)||source_accord(g,run))?ground_at(g,s->x,s->z):dry_ground(g, s->x, s->z);
     run->checkpoint_x = p.x;
     run->checkpoint_z = p.z;
-    if (s->action == PILGRIM_TALK && !run->witness && !source_route(g,run))
+    if (s->action == PILGRIM_TALK && !run->witness && !source_route(g,run)&&!source_accord(g,run))
         place_speaker(g, run);
-    if ((s->action == PILGRIM_LIGHT || s->action == PILGRIM_BLOOM)&&!(source_route(g,run)&&!run->witness&&run->stage==1))
+    if ((s->action == PILGRIM_LIGHT || s->action == PILGRIM_BLOOM)&&!(source_route(g,run)&&!run->witness&&run->stage==1)&&!source_accord(g,run))
         stage_props(g, run, s);
     game_notice(g, s->title);
 }
 
 static void story_start(Game *g, Pilgrimage *run, bool accord, bool witness) {
     *run = (Pilgrimage){.enabled = true, .serpent = g->hero.species == SERPENT, .accord = accord, .witness = witness,
-                        .last_safe_x = g->hero.body.pos.x, .last_safe_z = g->hero.body.pos.z};
+                        .last_safe_x = g->hero.body.pos.x, .last_safe_z = g->hero.body.pos.z,
+                        .source_mode=(g->terrain->reference_grid?PILGRIMAGE_SOURCE:0)|(witness?PILGRIMAGE_WITNESS_DEMO:0)};
     if (!accord && !witness)
         g->colours = (int)pilgrimage_colours(run);
     magic_progression_step(g);
     if(source_route(g,run)){if(!witness){source_supplies(g); if(run->serpent){for(int i=0;i<TOWN_COUNT;i++){if(!strcmp(town_defs[i].name,"Lotus Landing"))g->towns[i].trust=12; if(!strcmp(town_defs[i].name,"Sunreed"))g->towns[i].trust=-16;}}}activate(g,run);return;}
+    if(source_accord(g,run)){
+        SpellError err;spell_slot_put(&g->hero,0,MANDALA,"inscribe Lantern\nradiance of nearest-lantern becomes 1",&err);
+        spell_slot_put(&g->hero,1,MANDALA,"inscribe Strike\nsend ink with 1 across 8",&err);
+        activate(g,run);return;
+    }
     SpellError error;
     spell_slot_put(&g->hero, 0, MANDALA, "inscribe Lantern\nradiance of nearest-lantern becomes 1", &error);
     spell_slot_put(&g->hero, 1, MANDALA, "inscribe Sprout\ngrowth of nearest-sprout becomes 1", &error);
@@ -247,7 +298,7 @@ bool witness_discover(Game *g, Pilgrimage *run) {
         return false;
     *run = (Pilgrimage){.enabled = true, .witness = true,
                         .serpent = g->hero.species == SERPENT,
-                        .last_safe_x = g->hero.body.pos.x, .last_safe_z = g->hero.body.pos.z};
+                        .last_safe_x = g->hero.body.pos.x, .last_safe_z = g->hero.body.pos.z,.source_mode=g->terrain->reference_grid};
     g->hero.rice = g->hero.rice < 3 ? 3 : g->hero.rice;
     g->hero.pots = g->hero.pots < 3 ? 3 : g->hero.pots;
     game_history(g, "The bell's echo asked us to find the Stone of Names.");
@@ -255,6 +306,7 @@ bool witness_discover(Game *g, Pilgrimage *run) {
     return pilgrimage_interact(g,run);
 }
 
+bool pilgrimage_witness_demo(const Pilgrimage *run){return run->witness&&(run->source_mode&PILGRIMAGE_WITNESS_DEMO);}
 bool witness_choice_pending(const Pilgrimage *run) {
     return run->enabled && run->witness && run->pending_choice && !run->finished;
 }
@@ -266,7 +318,11 @@ bool witness_choose(Game *g, Pilgrimage *run, bool remember) {
     run->ending = remember ? 1 : 2;
     run->page = 1;
     g->hero.coins += 18;
-    if(source_route(g,run)){witness_record(g,2);if(remember)g->deeds.praise+=3;else {g->hero.max_ink+=1;g->hero.ink=g->hero.max_ink;}return true;}
+    if(source_route(g,run)){
+        witness_record(g,2);if(remember)g->deeds.praise+=3;else {g->hero.max_ink+=1;g->hero.ink=g->hero.max_ink;}
+        run->stage=WITNESS_COUNT;run->finished=true;run->dialogue_tag=SOURCE_WITNESS_END;run->source_mode|=PILGRIMAGE_SOURCE;
+        g->hero.body.velocity=V3(0,0,0);return true;
+    }
     if (remember) {
         g->towns[0].trust += 3;
         g->towns[1].trust += 3;
@@ -300,7 +356,7 @@ static bool spawn_wave(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
         for (int k = 0; k < w->amount[i]; ++k) {
             float angle = LEAF_TAU * run->count / wanted;
             Vec3 p = dry_ground(g, center.x + 7*cosf(angle), center.z + 7*sinf(angle));
-            if(source_route(g,run)){unsigned route=run->witness?2:run->serpent?1:0; unsigned n=0; for(size_t j=0;j<sizeof source_story_points/sizeof *source_story_points;j++){const StoryWavePoint *q=source_story_points+j;if(q->route==route&&q->stage==run->stage&&q->wave==run->wave&&n++==run->count){p=ground_at(g,q->x,q->z);break;}}}
+            if(source_route(g,run)||source_accord(g,run)){unsigned route=run->accord?3:run->witness?2:run->serpent?1:0; unsigned n=0; for(size_t j=0;j<sizeof source_story_points/sizeof *source_story_points;j++){const StoryWavePoint *q=source_story_points+j;if(q->route==route&&q->stage==run->stage&&q->wave==run->wave&&n++==run->count){p=ground_at(g,q->x,q->z);break;}}}
             Creature *enemy = game_spawn(g, w->species[i], p, true, false, -1);
             if (enemy)
                 run->enemies[run->count++] = enemy->seed;
@@ -317,6 +373,7 @@ static bool spawn_wave(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
 static void complete_stage(Game *g,Pilgrimage *run,const PilgrimageStage *s);
 
 void pilgrimage_tick(Game *g, Pilgrimage *run) {
+    if(run->page||run->pending_choice)return;
     const PilgrimageStage *s = pilgrimage_current(run);
     if (!s)
         return;
@@ -330,7 +387,14 @@ void pilgrimage_tick(Game *g, Pilgrimage *run) {
         }
     }
     if (run->accomplished || run->page) return;
-    if(source_route(g,run)&&s->action==PILGRIM_BATTLE){
+    if(source_accord(g,run)){
+        if(run->stage==1){if(g->shrine_solved&1){run->accomplished=true;run->page=1;}return;}
+        if(run->stage==2){if(landmarks_lore_found(g,28))complete_stage(g,run,s);return;}
+        if(run->stage==5&&!run->started&&xzdist(g->hero.body.pos,pilgrimage_target(g,run))<.78f*12.f){
+            run->started=spawn_wave(g,run,s);if(run->started){run->dialogue_tag=SOURCE_ACCORD_BOSS;run->page=1;}return;
+        }
+    }
+    if((source_route(g,run)||source_accord(g,run))&&s->action==PILGRIM_BATTLE){
         Vec3 center=pilgrimage_target(g,run);float radius=source_radius(run);
         if(!run->started){if(!(g->ring_started&~g->ring_cleared)&&xzdist(g->hero.body.pos,center)<.78f*radius)run->started=spawn_wave(g,run,s);return;}
         Body *body=&g->hero.body;float dx=body->pos.x-center.x,dz=body->pos.z-center.z,dist=sqrtf(dx*dx+dz*dz);
@@ -339,20 +403,20 @@ void pilgrimage_tick(Game *g, Pilgrimage *run) {
         float lull;memcpy(&lull,run->enemies,sizeof(float));if(g->time-lull<1.4f)return;
         if(run->wave<4&&s->waves[run->wave].amount[0]){if(spawn_wave(g,run,s)&&!run->witness){g->hero.ink=fminf(g->hero.max_ink,g->hero.ink+(g->hero.rank>=3?2:1));g->hero.hp=fminf(100,g->hero.hp+100.f*(g->hero.rank>=2?2:1)/source_hero_hearts(g));}return;}
         run->accomplished=true;
-        g->hero.coins+=run->witness?(run->stage==2?12:24):16;
+        g->hero.coins+=run->accord?20:run->witness?(run->stage==2?12:24):16;
         g->deeds.praise+=run->witness?(run->stage==2?1:2):2;
-        g->hero.hp=fminf(100,g->hero.hp+100.f*(run->witness?(run->stage==2?4:6):5)/source_hero_hearts(g));
-        if(run->witness){complete_stage(g,run,s);return;}run->page=1;return;
+        g->hero.hp=fminf(100,g->hero.hp+100.f*(run->accord?8:run->witness?(run->stage==2?4:6):5)/source_hero_hearts(g));
+        if(run->accord){run->page=1;return;}complete_stage(g,run,s);return;
     }
-    if(source_route(g,run)&&!run->witness&&run->stage==1){if(g->shrine_solved&1){run->accomplished=true;run->page=1;}return;}
+    if(source_route(g,run)&&!run->witness&&run->stage==1){if(g->shrine_solved&1){run->accomplished=true;complete_stage(g,run,s);}return;}
 
     if (s->action == PILGRIM_LIGHT || s->action == PILGRIM_BLOOM) {
-        stage_props(g, run, s);
+        if(!source_route(g,run))stage_props(g, run, s);
         for (unsigned i = 0; i < PILGRIMAGE_PROP_COUNT; ++i) {
             if (!run->props[i] || run->props[i] > g->object_count)
                 return;
             const WorldObject *o = &g->objects[run->props[i] - 1];
-            if (!o->active || (s->action == PILGRIM_LIGHT ? o->radiance : o->growth) < .99f)
+            if (!o->active || (s->action == PILGRIM_LIGHT ? o->radiance : o->growth) < (source_route(g,run)?1.f:.99f))
                 return;
         }
         run->accomplished = true;
@@ -377,7 +441,7 @@ void pilgrimage_tick(Game *g, Pilgrimage *run) {
         return;
     }
     game_burst(g, vadd(pilgrimage_target(g, run), V3(0,1,0)), pigment(s->pigment), 30);
-    if(source_route(g,run))run->page=1;
+    if(source_route(g,run))complete_stage(g,run,s);
     else game_notice(g, "Objective complete. Return to the marker to read its memory.");
 }
 
@@ -386,8 +450,30 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
     game_history(g, s->title);
     if (run->speaker && run->speaker <= g->creature_count)
         g->creatures[run->speaker - 1].alive = false;
+    if(source_accord(g,run)){
+        if(stage==0||stage==4){g->hero.hp=100;g->hero.ink=g->hero.max_ink;if(g->hero.rice<2)g->hero.rice=2;if(g->hero.pots<5)g->hero.pots=5;}
+        if(stage==3){g->towns[0].trust=(int)clampf(g->towns[0].trust+16,-100,100);g->deeds.praise+=2;g->hero.coins+=12;}
+        if(stage==4){g->towns[1].trust=(int)clampf(g->towns[1].trust+8,-100,100);SpellError err;
+            spell_slot_put(&g->hero,2,MANDALA,"inscribe Closing\nclose nearest-gaping",&err);}
+        if(stage==6){g->towns[0].trust=(int)clampf(g->towns[0].trust+12,-100,100);g->towns[1].trust=(int)clampf(g->towns[1].trust+28,-100,100);g->deeds.praise+=3;g->hero.coins+=30;
+            int slot=reserve_object(g);if(slot>=0){Vec3 p=village_world(1,4.5f,1);p=ground_at(g,p.x,p.z);g->source_object_ids[slot]=source_entity_create(g);g->objects[slot]=(WorldObject){.body={.pos=p,.mass=5,.radius=.23f},.kind=OBJECT_LANTERN,.radiance=1,.integrity=30,.active=true};}}
+        float x=run->checkpoint_x,z=run->checkpoint_z;bool last=stage+1u>=ACCORD_COUNT;
+        *run=(Pilgrimage){.stage=stage+1,.enabled=true,.accord=true,.serpent=run->serpent,.source_mode=PILGRIMAGE_SOURCE,
+            .finished=last,.dialogue_tag=last?SOURCE_ACCORD_END:0,.page=last?1:0,.last_safe_x=x,.last_safe_z=z};
+        if(!last)activate(g,run);return;
+    }
     if(source_route(g,run)){
-        if(!run->witness){g->hero.coins+=5;g->deeds.praise++;if(run->serpent&&stage==3)for(int i=0;i<TOWN_COUNT;i++)if(!strcmp(town_defs[i].name,"Lotus Landing"))g->towns[i].trust+=8;}
+        bool witness=run->witness,serpent=run->serpent;float x=run->checkpoint_x,z=run->checkpoint_z;
+        if(!witness){g->hero.coins+=5;g->deeds.praise++;if(serpent&&stage==3)for(int i=0;i<TOWN_COUNT;i++)if(!strcmp(town_defs[i].name,"Lotus Landing"))g->towns[i].trust=(int)clampf(g->towns[i].trust+8,-100,100);}
+        bool talk=!witness||s->action==PILGRIM_TALK;
+        *run=(Pilgrimage){.stage=stage+1,.enabled=true,.finished=stage+1u>=pilgrimage_route_length(run),
+            .serpent=serpent,.witness=witness,.source_mode=run->source_mode|PILGRIMAGE_SOURCE,.dialogue_tag=talk?stage+1:0,.page=talk?1:0,
+            .last_safe_x=x,.last_safe_z=z,.checkpoint_x=x,.checkpoint_z=z};
+        if(!witness){g->colours=(int)pilgrimage_colours(run);magic_progression_step(g);source_supplies(g);}
+        g->hero.body.velocity=V3(0,0,0);
+        if(talk){const PilgrimageStage *next=pilgrimage_current(run);if(next){run->checkpoint_x=next->x;run->checkpoint_z=next->z;}}
+        else if(!run->finished)activate(g,run);
+        return;
     }else{
         g->hero.hp = fminf(100, g->hero.hp + 22);
         g->hero.ink = g->hero.max_ink;
@@ -411,7 +497,7 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
     }
     *run = (Pilgrimage){.stage = stage + 1, .enabled = true, .finished = stage + 1u >= length,
                        .serpent = run->serpent, .accord = accord, .witness = witness,
-                       .ending = ending, .last_safe_x = run->checkpoint_x,
+                       .ending = ending, .source_mode=run->source_mode, .last_safe_x = run->checkpoint_x,
                        .last_safe_z = run->checkpoint_z};
     if (!accord && !witness)
         g->colours = (int)pilgrimage_colours(run);
@@ -443,7 +529,20 @@ static void complete_stage(Game *g, Pilgrimage *run, const PilgrimageStage *s) {
     }
 }
 
+static void source_dialogue_close(Game *g,Pilgrimage *run){
+    uint8_t tag=run->dialogue_tag;
+    if(tag==SOURCE_ACCORD_BOSS){run->dialogue_tag=0;run->page=0;return;}
+    if(tag==STAGE_COUNT&&!run->witness){run->dialogue_tag=SOURCE_CAMPAIGN_END;run->page=1;return;}
+    run->dialogue_tag=0;run->page=0;
+    if(!run->finished)activate(g,run);
+    else game_notice(g,run->witness?(run->ending==1?"A Covenant Remembered — complete.":"A Witness at Rest — complete."):"The Colors of the Covenant — complete.");
+}
+void pilgrimage_skip_dialogue(Game *g,Pilgrimage *run){
+    if(run->dialogue_tag){source_dialogue_close(g,run);return;}
+    const PilgrimageStage *s=pilgrimage_current(run);if(s&&run->page){if(source_route(g,run)){complete_stage(g,run,s);source_dialogue_close(g,run);}else complete_stage(g,run,s);}
+}
 bool pilgrimage_interact(Game *g, Pilgrimage *run) {
+    if(run->dialogue_tag&&run->page){if(++run->page>pilgrimage_dialogue_count(run))source_dialogue_close(g,run);return true;}
     const PilgrimageStage *s = pilgrimage_current(run);
     if (!s)
         return false;
@@ -452,13 +551,13 @@ bool pilgrimage_interact(Game *g, Pilgrimage *run) {
         return true;
     }
     Vec3 goal = pilgrimage_target(g,run);
-    float reach=source_route(g,run)?(run->witness?3.2f:3.4f):5.f;
-    if(!run->page && source_route(g,run) && (run->started||g->ring_started&~g->ring_cleared))return false;
+    float reach=source_route(g,run)?(run->witness?3.2f:3.4f):source_accord(g,run)?2.6f:5.f;
+    if(!run->page && (source_route(g,run)||source_accord(g,run)) && (run->started||g->ring_started&~g->ring_cleared))return false;
     if (!run->page && xzdist(g->hero.body.pos, goal) >= reach) {
         /* The two named villages issue invitations. Use the stone where the
            invitation was received, or ignore it and travel naturally. */
         Vec3 stone = V3(run->last_safe_x,0,run->last_safe_z);
-        if (run->accord && (run->stage == 2 || run->stage == 4) &&
+        if (run->accord&&!source_accord(g,run) && (run->stage == 2 || run->stage == 4) &&
             xzdist(g->hero.body.pos,stone) <= 5) {
             g->hero.body.pos = dry_ground(g,goal.x,goal.z - 6);
             g->hero.body.velocity = V3(0,0,0);
@@ -480,8 +579,8 @@ bool pilgrimage_interact(Game *g, Pilgrimage *run) {
             if(run->stage==3){witness_record(g,1);g->hero.hp=100;g->hero.ink=g->hero.max_ink;if(g->hero.rice<2)g->hero.rice=2;if(g->hero.pots<2)g->hero.pots=2;}
             if(run->stage==5&&!run->ending){run->pending_choice=true;return true;}
         }
-        run->page = 1;
-    } else if (s->action == PILGRIM_BATTLE && !run->started && !source_route(g,run)) {
+        if(source_route(g,run))complete_stage(g,run,s);else run->page=1;
+    } else if (s->action == PILGRIM_BATTLE && !run->started && !source_route(g,run)&&!source_accord(g,run)) {
         run->started = spawn_wave(g, run, s);
         if (!run->started)
             game_notice(g, "The encounter cannot begin while the area is crowded.");
@@ -494,7 +593,7 @@ bool pilgrimage_interact(Game *g, Pilgrimage *run) {
 void pilgrimage_retry(Game *g, Pilgrimage *run) {
     if (!pilgrimage_current(run))
         return;
-    if(source_route(g,run)&&run->started&&!run->accomplished){for(unsigned i=0;i<run->count;i++){Creature *c=find_enemy(g,run->enemies[i]);if(c)c->alive=false;}run->started=false;run->count=run->wave=0;memset(run->enemies,0,sizeof run->enemies);}
+    if((source_route(g,run)||source_accord(g,run))&&run->started&&!run->accomplished){for(unsigned i=0;i<run->count;i++){Creature *c=find_enemy(g,run->enemies[i]);if(c)c->alive=false;}run->started=false;run->count=run->wave=0;memset(run->enemies,0,sizeof run->enemies);}
     g->hero.body.pos = source_route(g,run)?ground_at(g,run->last_safe_x,run->last_safe_z):dry_ground(g, run->last_safe_x, run->last_safe_z - 2);
     g->hero.body.velocity = V3(0,0,0);
     game_notice(g, "Returned to the pilgrimage marker.");

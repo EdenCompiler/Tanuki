@@ -71,7 +71,8 @@ typedef enum {
     MOD_SHOP,
     FOLK_DIALOGUE,
     WARDROBE,
-    FORTRESS_MENU
+    FORTRESS_MENU,
+    STORY_CARD, CAMPAIGN_COMPLETE
 } Screen;
 typedef struct {
     GpuMesh gpu,water;
@@ -114,7 +115,11 @@ typedef struct {
     int selection, recipe, hud, visiting_town, talking_to, inventory_tab, rail_from;
     bool market_buy;
     float dialogue_reveal, dialogue_pause;
-    char dialogue[256];
+    char dialogue[512];
+    char resident_intro[16][512];
+    uint8_t resident_intro_count,resident_intro_page,resident_social_phase;
+    uint8_t story_card_kind,story_card_page;
+    bool resident_shop_open;
     bool debug, low_end, cheap_shadows, ptbr, show_keyboard, mobile, scene_ready, quit, editing;
     Input mobile_input; /* Last sampled touch state, used only for visual feedback. */
     float cast_motion, apparatus_clock, hero_idle, hero_hurt, hero_landing, hero_air, hero_glide, hero_talk_age;
