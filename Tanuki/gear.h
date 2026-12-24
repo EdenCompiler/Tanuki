@@ -55,5 +55,7 @@ bool gear_equip(Game *g, GearId id);
 bool gear_use(Game *g, bool ink);
 void gear_loot(Game *g, const Creature *creature);
 void gear_collect(Game *g,float dt);
+void gear_source_rewards(Game *g,const Creature *c);
+void gear_source_collect(Game *g,float dt);
 bool gear_forage(Game *g);
 #endif

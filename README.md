@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.135 R39 ink foe combat)
+# Tanuki and the Quoted Moon — Leaf native C port (0.136 R39 combat rewards)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -600,3 +600,9 @@ the journal records the rank lesson progression. See
 Source heart-scaled damage, guard, marks, poise, weaknesses and Redactor
 phase protection. Canonical VIGOR and STRIKE enforce original damage limits.
 See [R39 combat parity](docs/R39-COMBAT-PARITY.md).
+
+## 0.136 — Combat rewards
+
+Source enemy coins, ink and hearts become collectible drops with original
+deterministic reward rules and pickup timing. See
+[R39 reward parity](docs/R39-REWARD-PARITY.md).

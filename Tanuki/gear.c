@@ -263,7 +263,51 @@ void gear_loot(Game *g,const Creature *c){
     }
     g->hero.gear_xp+=xp;if(src&&g->hero.gear_xp>10000)g->hero.gear_xp=10000;
 }
+typedef struct{uint8_t mon;float ink_chance,heart_chance;} SourceRewardDef;
+#include "r39_rewards.h"
+static void source_reward_add(Game *g,const Creature *c,int kind,int amount){
+    if(amount<=0)return;
+    unsigned slot=MAX_SOURCE_REWARDS;
+    for(unsigned i=0;i<MAX_SOURCE_REWARDS;i++){
+        if(!g->source_rewards[i].active||g->time-g->source_rewards[i].born>40.f){slot=i;break;}
+    }
+    if(slot==MAX_SOURCE_REWARDS)return;
+    float a=6.28f*leaf_unit(leaf_hash2((int32_t)c->seed,70+kind));
+    Vec3 p=vadd(c->body.pos,V3(1.3f*cosf(a),0,1.3f*sinf(a)));
+    p.y=terrain_height(g->terrain,p.x,p.z);
+    g->source_rewards[slot]=(SourceReward){.pos=p,.born=g->time,.kind=kind,.amount=amount,.active=true};
+}
+void gear_source_rewards(Game *g,const Creature *c){
+    if(!source_gear(g)||!c||(unsigned)c->species>FROG||source_foe_hit_hearts(g,c->species)<=0)return;
+    const SourceRewardDef *d=source_reward_defs+c->species;
+    source_reward_add(g,c,REWARD_MON,d->mon);
+    if(leaf_unit(leaf_hash2((int32_t)c->seed,81))<d->ink_chance)source_reward_add(g,c,REWARD_INK,2);
+    if(leaf_unit(leaf_hash2((int32_t)c->seed,82))<d->heart_chance)source_reward_add(g,c,REWARD_HEART,2);
+}
+void gear_source_collect(Game *g,float dt){
+    if(!source_gear(g))return;
+    Hero *h=&g->hero;
+    for(unsigned i=0;i<MAX_SOURCE_REWARDS;i++){
+        SourceReward *p=g->source_rewards+i;
+        if(!p->active)continue;
+        float age=g->time-p->born;
+        if(age>40.f){p->active=false;continue;}
+        float dx=h->body.pos.x-p->pos.x,dz=h->body.pos.z-p->pos.z,dist2=dx*dx+dz*dz;
+        if(dist2<1.6f*1.6f&&age>.4f){
+            p->active=false;
+            char note[40];
+            if(p->kind==REWARD_MON){h->coins+=p->amount;snprintf(note,sizeof note,"+%d mon",p->amount);}
+            else if(p->kind==REWARD_INK){h->ink=fminf(h->max_ink,h->ink+p->amount);snprintf(note,sizeof note,"+%d ink",p->amount);}
+            else{h->hp=fminf(100,h->hp+100.f*p->amount/source_hero_hearts(g));snprintf(note,sizeof note,"+%d hearts",p->amount);}
+            game_notice(g,note);
+        }else if(dist2<5.5f*5.5f&&age>.6f){
+            float k=9.f*dt/fmaxf(.01f,sqrtf(dist2));
+            p->pos.x+=dx*k;p->pos.z+=dz*k;p->pos.y=terrain_height(g->terrain,p->pos.x,p->pos.z);
+        }
+    }
+}
 void gear_collect(Game *g,float dt){
+    gear_source_collect(g,dt);
     bool src=source_gear(g);
     for(int i=0;i<MAX_LOOT;i++){
         Loot *l=g->loot+i;if(!l->active)continue;

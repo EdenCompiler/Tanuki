@@ -3563,6 +3563,26 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         community_front_draw(m, g, focus, render_range);
     }
     MARK("heritage",m->count);
+    for(unsigned k=0;k<MAX_SOURCE_REWARDS;k++){
+        const SourceReward *d=g->source_rewards+k;if(!d->active||xzdist(focus,d->pos)>50)continue;
+        float age=g->time-d->born;if(age>=32&&sinf(age*18)<=0)continue;
+        float appear=smoothstep(0,.35f,age);if(appear<.01f)continue;
+        Vec3 p=vadd(d->pos,V3(0,(d->kind==REWARD_INK?.62f:.75f)+.10f*sinf(g->time*3),0));
+        if(d->kind==REWARD_MON){
+            float yaw=g->time*3.2f;Vec3 axis=V3(sinf(yaw),0,cosf(yaw));
+            Vec3 span=vmul(axis,.05f*appear);Color c=RGB(.98f,.79f,.31f);
+            mesh_tube(m,vsub(p,span),vadd(p,span),.30f*appear,.30f*appear,12,c);
+            mesh_tube(m,vsub(p,vmul(axis,.057f*appear)),vadd(p,vmul(axis,.057f*appear)),.09f*appear,.09f*appear,8,RGB(.45f,.30f,.12f));
+        }else if(d->kind==REWARD_INK){
+            mesh_ellipsoid(m,p,vmul(V3(.17f,.21f,.17f),appear),0,10,6,RGB(.16f,.23f,.58f));
+            mesh_ellipsoid(m,vadd(p,V3(.06f,.04f,.12f)),vmul(V3(.05f,.05f,.05f),appear),0,6,4,RGB(.60f,.90f,1));
+        }else{
+            float a=appear*(1+.12f*fmaxf(0,sinf(g->time*7)));Color c=RGB(.92f,.22f,.32f);
+            mesh_ellipsoid(m,vadd(p,V3(.10f,0,0)),vmul(V3(.14f,.14f,.12f),a),0,8,4,c);
+            mesh_ellipsoid(m,vadd(p,V3(-.10f,0,0)),vmul(V3(.14f,.14f,.12f),a),0,8,4,c);
+            mesh_tube(m,vadd(p,V3(0,-.28f*a,0)),p,.015f*a,.19f*a,8,c);
+        }
+    }
     for (int k = 0; k < MAX_LOOT; k++) {
         Loot *l = &g->loot[k];
         if (l->active && xzdist(focus, l->pos) < 50) {

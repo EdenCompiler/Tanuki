@@ -32,6 +32,7 @@
 #define MAX_AIR_CELLS 12
 #define MARKET_GOOD_COUNT 10
 #define MAX_LOOT 48
+#define MAX_SOURCE_REWARDS 256
 #define MAX_OBJECTS 128
 #define MAX_CARAVANS 24
 #define MATERIAL_COUNT 8
@@ -298,6 +299,8 @@ typedef struct {
     uint8_t material, amount;
     bool active;
 } Loot;
+typedef enum{REWARD_MON,REWARD_INK,REWARD_HEART} RewardKind;
+typedef struct{Vec3 pos;float born;uint8_t kind,amount;bool active;} SourceReward;
 typedef struct {
     Vec3 pos;
     int from, to, food, tools, weapons, armor;
@@ -524,6 +527,7 @@ typedef struct {
     float source_loot_born[MAX_LOOT];
     _Alignas(8) uint32_t source_defeated[FROG+1];
     float source_glide_time;
+    _Alignas(8) SourceReward source_rewards[MAX_SOURCE_REWARDS];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;
