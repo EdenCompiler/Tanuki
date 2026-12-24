@@ -93,3 +93,34 @@ bool room_door_crossed(const Game *g,const Building *b,Vec3 old,Vec3 next,float 
     }
     return false;
 }
+
+size_t room_source_wall_circles(const Building *b,int floor,RoomCircle *out,size_t cap){
+    if(!b||!out)return 0;RoomPlan p=room_plan(b);if(!p.source)return 0;
+    float upper=room_scale(p,floor==1);size_t count=0;
+    for(unsigned face=0;face<p.sides;face++){
+        Vec3 a=room_corner(p,floor==1,face),z=room_corner(p,floor==1,(face+1)%p.sides);
+        float width=(p.round?2*p.w*sinf(LEAF_PI/p.sides)/p.sx:
+                     (face%2?2*p.d/p.sz:2*p.w/p.sx))*upper;
+        int parts=face==0&&floor==0?2:1;
+        for(int k=0;k<parts;k++){
+            float lo=-.5f*width,hi=.5f*width;
+            if(parts==2){if(k==0)hi=-.5f*p.gap/p.sx;else lo=.5f*p.gap/p.sx;}
+            int n=(int)fmaxf(1,ceilf((hi-lo)/.48f));
+            for(int j=0;j<=n;j++){
+                float u=(lerpf(lo,hi,(float)j/n)+width*.5f)/width;
+                Vec3 q=room_world(b,vlerp(a,z,u));
+                if(count<cap)out[count]=(RoomCircle){q.x,q.z,parts==2?.15f:.30f};
+                count++;
+            }
+        }
+    }
+    return count;
+}
+size_t room_source_door_circles(const Building *b,RoomCircle out[5]){
+    if(!b||!out)return 0;RoomPlan p=room_plan(b);if(!p.source)return 0;
+    for(int i=0;i<5;i++){
+        Vec3 q=room_world(b,V3(lerpf(-p.gap*.5f,p.gap*.5f,i*.25f),0,room_front(p,false)));
+        out[i]=(RoomCircle){q.x,q.z,.18f};
+    }
+    return 5;
+}

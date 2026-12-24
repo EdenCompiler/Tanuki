@@ -232,7 +232,11 @@ static void make_buildings(Game *g) {
             Vec3 pos=village_world(t,choice.x,choice.z);
             Vec3 size=vmul(village_blueprint(choice.role,choice.cottage,seed),choice.scale);
             bool source_initial=g->terrain->reference_grid&&(founder_lot>=0||k==0||(k==1&&farm));
-            if(source_initial&&need==HALL)choice.yaw=-1.5708f;
+            if(source_initial&&need==HALL){
+                choice.yaw=-1.5708f;
+                Vec3 raw=village_blueprint(HALL,false,80u+(unsigned)t%4u);
+                size=V3(raw.x*1.22f,raw.y*1.12f,raw.z*1.12f);
+            }
             if(!source_initial&&village_rail_buffer(&rail,pos,.5f*hypotf(size.x,size.z)+1)) {
                 /* Keep authored rail lanes clear without changing the lot's role. */
                 for(int retry=0;retry<6;++retry) {
@@ -245,7 +249,8 @@ static void make_buildings(Game *g) {
             g->buildings[g->building_count++]=(Building){
                 .pos=on_land(g,pos.x,pos.z),.width=size.x,.length=size.z,.height=size.y,
                 .yaw=village_yaw(t)+choice.yaw,.hp=hp,.max_hp=hp,.town=t,
-                .role=choice.role,.seed=seed,.built=(!g->terrain->reference_grid&&k==0)||k==2||k==8||(k==1&&farm)
+                .role=choice.role,.seed=seed,.source_room=g->terrain->reference_grid&&choice.role!=FARM&&choice.role!=SHRINE?0xA7:0,
+                .source_cottage=choice.role==HOME&&choice.cottage,.built=(!g->terrain->reference_grid&&k==0)||k==2||k==8||(k==1&&farm)
             };
         }
     }
@@ -1177,10 +1182,10 @@ void game_room_resolve(Game *g, Body *body, Vec3 previous) {
         if(upstairs && room_contains(p,true,q,0))
             support=p.upper_floor;
         else if(room_contains(p,false,q,.045f))
-            support=p.deck;
+            support=p.deck+(p.source?.035f*p.sy:0);
         else if(fabsf(q.x)<p.gap*.52f && q.z>=room_front(p,false) &&
-                q.z<room_front(p,false)+1.35f)
-            support=p.deck*clampf(1-(q.z-room_front(p,false))/1.35f,0,1);
+                q.z<room_front(p,false)+(p.source?p.sz:1.35f))
+            support=(p.deck+(p.source?.035f*p.sy:0))*clampf(1-(q.z-room_front(p,false))/(p.source?p.sz:1.35f),0,1);
         if(support>-9999&&room_contains(p,upstairs,q,.02f)){
             float level=upstairs?p.upper_height:p.level;
             float max_y=deck+fmaxf(.35f,level-1.15f);

@@ -1,6 +1,7 @@
 #ifndef LEAF_INPUT_H
 #define LEAF_INPUT_H
 #include <stdbool.h>
+#include <stdint.h>
 typedef enum {
     KEY_UP,
     KEY_DOWN,
@@ -68,6 +69,9 @@ typedef struct {
     float mx, my, mouse_dx, mouse_dy;
     bool click, attack, cast, interact, dodge, mobile;
     float touch_x, touch_y, touch_turn;
+    float touch_origin_x,touch_origin_y;
+    uint32_t touch_buttons;
+    bool touch_stick;
     char text[128];
 } Input;
 #endif

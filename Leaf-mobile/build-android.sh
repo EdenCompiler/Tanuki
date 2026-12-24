@@ -3,7 +3,6 @@
 # Set ANDROID_NDK_HOME, ANDROID_BUILD_TOOLS, ANDROID_JAR and signing variables.
 set -eu
 cd "$(dirname "$0")/.."
-sh assets/prepare.sh
 : "${ANDROID_NDK_HOME:?Set path to Android NDK}"
 : "${ANDROID_BUILD_TOOLS:?Set path to Android SDK build-tools}"
 : "${ANDROID_JAR:?Set path to Android platform android.jar}"
@@ -31,7 +30,7 @@ if [ -f assets/reference-scenery-mobile.lsc ]; then cp assets/reference-scenery-
  -Wl,-u,ANativeActivity_onCreate -Wl,--gc-sections -Wl,-z,max-page-size=16384 -lEGL -lGLESv2 -lOpenSLES -landroid -llog -ldl -lm -o "$OUT/lib/arm64-v8a/libtanuki.so"
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/bin/llvm-strip" --strip-unneeded "$OUT/lib/arm64-v8a/libtanuki.so"
 "$ANDROID_BUILD_TOOLS/aapt2" compile --dir Leaf-mobile/res -o "$OUT/resources.zip"
-"$ANDROID_BUILD_TOOLS/aapt2" link -o "$OUT/unsigned.apk" -I "$ANDROID_JAR" --manifest Leaf-mobile/AndroidManifest.xml -A "$OUT/assets" --auto-add-overlay -R "$OUT/resources.zip"
+"$ANDROID_BUILD_TOOLS/aapt2" link -o "$OUT/unsigned.apk" -I "$ANDROID_JAR" --manifest "${ANDROID_MANIFEST:-Leaf-mobile/AndroidManifest.xml}" -A "$OUT/assets" --auto-add-overlay -R "$OUT/resources.zip"
 (cd "$OUT" && zip -q -0 unsigned.apk lib/arm64-v8a/libtanuki.so)
 "$ANDROID_BUILD_TOOLS/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$ANDROID_KEYSTORE" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out "$OUT/Tanuki-Native-C.apk" "$OUT/aligned.apk"

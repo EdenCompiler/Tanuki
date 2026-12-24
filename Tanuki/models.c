@@ -1289,6 +1289,7 @@ static void room_floor_contents(Mesh *m,const Building *b,ModelRoot root,int flo
         case ROOM_CRATE:room_box(r,x,.30f,z,a,.60f,c,r->plank);
             room_box(r,x,.32f,z+c*.51f,a,.09f,.045f,r->wood);break;
         case ROOM_SACK:room_egg(r,x,.32f,z,a*.5f,.34f,c*.5f,RGB(.84f,.71f,.47f));break;
+        case ROOM_STAIRS:break; /* dedicated stair mesh below */
         case ROOM_COUNCIL:
             room_table(r,x,z,a,c,.72f);for(int i=-1;i<=1;i++)room_egg(r,x+i*.48f,.82f,z,.12f,.04f,.09f,r->yellow);break;
         }
@@ -1500,7 +1501,7 @@ void model_building_view(Mesh *m, const Building *b, int floor) {
     RoofStyle style=plan.roof;
     static const float rises[] = {1.62f, 1.90f, 2.10f, 1.82f, .77f,
                                   1.65f, 1.64f, 1.64f, 1.64f, 1.64f, 1.64f};
-    float rise = 1.23f * (style == ROOF_GABLE && b->town == 2 ? 2.56f : rises[style]);
+    float rise = 1.23f * (style == ROOF_GABLE && b->town == 2 ? 2.56f : rises[style])*(plan.source?plan.sy:1);
     if (b->hp <= 0) {
         for (int i = 0; i < 12; i++) {
             float x = (leaf_unit(leaf_hash(b->seed + i)) - .5f) * b->width,

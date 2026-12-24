@@ -84,8 +84,9 @@ static bool rail_clear(const Railway *rail,Vec3 p,float r){
 }
 static bool choose_lot(Game *g,int town,int d,int slot,Building *out,Vec3 *out_anchor){
     uint32_t seed=10000+g->city_serial+1;BuildingKind role=role_of(town,d);
-    Vec3 dims=village_blueprint(role,(seed%2)==0,seed);
-    Building base={.width=dims.x,.length=dims.z,.height=dims.y,.role=role,.town=town,.seed=seed,
+    Vec3 dims=village_blueprint(role,!g->terrain->reference_grid&&(seed%2)==0,seed);
+    if(g->terrain->reference_grid&&role==HALL){Vec3 raw=village_blueprint(HALL,false,80u+(unsigned)town%4u);dims=V3(raw.x*1.22f,raw.y*1.12f,raw.z*1.12f);}
+    Building base={.width=dims.x,.length=dims.z,.height=dims.y,.role=role,.town=town,.seed=seed,.source_room=g->terrain->reference_grid&&role!=FARM&&role!=SHRINE?0xA7:0,
         .hp=role==HALL?40:role==FARM?18:28,.max_hp=role==HALL?40:role==FARM?18:28};
     float r=radius(&base),best=1e9f;Vec3 center=town_defs[town].pos;
     enum { ANCHORS=64 };Vec3 anchors[ANCHORS];int count=0;

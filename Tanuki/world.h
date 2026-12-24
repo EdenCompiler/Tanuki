@@ -140,6 +140,7 @@ typedef struct {
     uint8_t town, role;
     uint32_t seed;
     bool built;
+    uint8_t source_room,source_cottage; /* use former tail padding; 0xA7 marks an R39 room */
 } Building;
 typedef struct {Vec3 anchor;uint8_t district;bool assigned;} CityLot;
 typedef struct {Building building;Vec3 anchor;uint16_t slot,builder;uint8_t district,work,required;bool active;} CityProject;

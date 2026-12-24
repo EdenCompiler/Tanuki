@@ -332,7 +332,15 @@ void android_main(struct android_app *os) {
         Input in=touch_frame(&m.touch),step_input;float dt;
         double sim_begin=now();
         leaf_fixed_offer(&m.step,&in,elapsed);
-        while(leaf_fixed_take(&m.step,&step_input,&dt))app_update(m.app,&step_input,dt);
+        while(leaf_fixed_take(&m.step,&step_input,&dt)){
+            Screen previous=m.app->screen;
+            app_update(m.app,&step_input,dt);
+            if((previous==PLAY)!=(m.app->screen==PLAY)){
+                /* A finger captured before opening a modal must never steer
+                   the hero after that modal has closed. */
+                touch_init(&m.touch);leaf_fixed_reset(&m.step);break;
+            }
+        }
         m.app->frame_sim_ms=(float)((now()-sim_begin)*1000);
         if(elapsed>0){float fps=(float)(1/elapsed);m.app->fps=m.app->present_fps>0?.86f*m.app->present_fps+.14f*fps:fps;m.app->present_fps=m.app->fps;}
         if(m.app->quit){ANativeActivity_finish(os->activity);break;}

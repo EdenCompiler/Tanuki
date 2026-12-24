@@ -114,6 +114,7 @@ typedef struct {
     float dialogue_reveal, dialogue_pause;
     char dialogue[256];
     bool debug, low_end, cheap_shadows, ptbr, show_keyboard, mobile, scene_ready, quit, editing;
+    Input mobile_input; /* Last sampled touch state, used only for visual feedback. */
     float cast_motion, apparatus_clock, hero_idle, hero_hurt, hero_landing, hero_air, hero_glide, hero_talk_age;
     PokoContacts poko_contacts;
     ActorMotion actor_motion[MAX_CREATURES];

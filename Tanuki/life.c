@@ -551,7 +551,7 @@ float life_reference_delta(float distance,bool critical,float elapsed,float dt,u
     return elapsed>=cadence||elapsed>=.75f+.12f*(id%4)?fminf(elapsed,1.2f):0;
 }
 static Vec3 door_point(const Game *g,int slot,float offset){
-    const Building *b=&g->buildings[slot-1];Vec3 q=room_world(b,V3(0,0,room_front(room_plan(b),false)+offset));
+    const Building *b=&g->buildings[slot-1];RoomPlan p=room_plan(b);Vec3 q=room_world(b,V3(0,0,room_front(p,false)+offset*(p.source?p.sz:1)));
     q.y=terrain_height(g->terrain,q.x,q.z);return q;
 }
 static bool inside(const Game *g,int slot,Vec3 p){
@@ -566,18 +566,20 @@ Vec3 life_route(Game *g,Creature *c,Vec3 goal,int activity){
     if(!valid_room(g,l->room))l->room=0;
     if(l->room&&l->room!=target){
         int old=l->room;l->door=old;
-        return door_point(g,old,1.2f);
+        return door_point(g,old,room_is_source(&g->buildings[old-1])?1.05f:1.2f);
     }
     if(!target){l->door=0;return goal;}
-    Vec3 outside=door_point(g,target,1.12f);
+    bool source=room_is_source(&g->buildings[target-1]);Vec3 outside=door_point(g,target,source?1.05f:1.12f);
     if(l->room==target||l->door==target||xzdist(outside,c->body.pos)<.7f||inside(g,target,c->body.pos)){
         l->door=target;
         if(room_door_angle(g,&g->buildings[target-1])<1.20f&&
             room_door_angle(g,&g->buildings[target-1])> -1.20f&&!inside(g,target,c->body.pos))return outside;
         const Building *b=&g->buildings[target-1];RoomPlan p=room_plan(b);
-        Vec3 q=room_world(b,V3((int)(l->id%3)-1,0,room_front(p,false)-2.0f));
-        if(!inside(g,target,c->body.pos))q=room_world(b,V3(0,0,room_front(p,false)-2.0f));
-        q.y=b->pos.y+p.deck;
+        float ix=source?.32f*((int)(resident_reference_id(c,l)%5)-2)*p.sx:(int)(l->id%3)-1;
+        float iz=room_front(p,false)-2.0f*(source?p.sz:1);
+        Vec3 q=room_world(b,V3(ix,0,iz));
+        if(!source&&!inside(g,target,c->body.pos))q=room_world(b,V3(0,0,iz));
+        q.y=b->pos.y+p.deck+(p.source?.035f*p.sy:0);
         if(xzdist(c->body.pos,q)<.45f&&inside(g,target,c->body.pos))l->door=0;
         return q;
     }

@@ -6,6 +6,7 @@ static void add(RoomContents *r,RoomFurniture k,float x,float z,float w,float d)
 RoomContents room_contents(const Building *b,int floor){
     RoomContents r={0};RoomPlan p=room_plan(b);
     float scale=room_scale(p,floor==1),w=b->width*scale,d=b->length*scale;
+    if(p.source){w/=p.sx;d/=p.sz;}
     float x=w*(p.round?.20f:.26f),front=d*.14f,back=d*(p.round?-.20f:-.27f);
     BuildingKind role=floor==1?HOME:b->role;
     switch(role){
@@ -18,8 +19,14 @@ RoomContents room_contents(const Building *b,int floor){
         break;
     case SHOP:
         add(&r,ROOM_COUNTER,0,back,w*.60f,.64f);
-        for(int i=-1;i<=1;i+=2){add(&r,ROOM_GOODS,i*x,back-.85f,1.45f,.48f);add(&r,ROOM_DISPLAY,i*x,0,1.10f,.68f);}
-        add(&r,ROOM_SHELF,-x,front,1.25f,.45f);add(&r,ROOM_CHEST,x,front,1.15f,.55f);break;
+        if(p.source){
+            add(&r,ROOM_GOODS,-x,back-.85f,1.45f,.48f);add(&r,ROOM_GOODS,x,back-.85f,1.45f,.48f);
+            add(&r,ROOM_SHELF,-x,front,1.25f,.45f);add(&r,ROOM_CHEST,x,front,1.15f,.55f);
+            add(&r,ROOM_DISPLAY,x,0,1.10f,.68f);add(&r,ROOM_DISPLAY,-x,0,1.10f,.68f);
+        }else{
+            for(int i=-1;i<=1;i+=2){add(&r,ROOM_GOODS,i*x,back-.85f,1.45f,.48f);add(&r,ROOM_DISPLAY,i*x,0,1.10f,.68f);}
+            add(&r,ROOM_SHELF,-x,front,1.25f,.45f);add(&r,ROOM_CHEST,x,front,1.15f,.55f);}
+        break;
     case WORKSHOP:
         add(&r,ROOM_WORKBENCH,-x,back,1.25f,.75f);add(&r,ROOM_ANVIL,x,back,.80f,.60f);
         add(&r,ROOM_SHELF,-x,front,.72f,.38f);add(&r,ROOM_CHEST,x,front,.75f,.48f);break;
@@ -34,7 +41,22 @@ RoomContents room_contents(const Building *b,int floor){
         add(&r,ROOM_SHELF,-x,back-.72f,.66f,.30f);break;
     default:break;
     }
+    if(p.source){
+        if(p.upper){float upper=room_scale(p,true);
+            add(&r,ROOM_STAIRS,-.27f*b->width*upper/p.sx,.04f*b->length*upper/p.sz,
+                floor?.82f:.95f,floor?.82f:2.05f);}
+        for(size_t i=0;i<r.count;i++){RoomSlot *q=&r.slots[i];q->x*=p.sx;q->z*=p.sz;q->width*=p.sx;q->depth*=p.sz;}
+    }
     return r;
+}
+static float source_slot_distance(RoomPlan p,RoomSlot s,Vec3 q){
+    float w=s.width/p.sx,d=s.depth/p.sz;int n=(int)fmaxf(1,ceilf(fmaxf(w,d)/.58f));
+    float best=1e20f,r=.45f*fminf(w,d)*fmaxf(p.sx,p.sz);
+    for(int i=0;i<n;i++){float u=(i+.5f)/n-.5f;
+        float x=s.x+(w>d?u*s.width:0),z=s.z+(w>d?0:u*s.depth);
+        best=fminf(best,hypotf(q.x-x,q.z-z)-r);
+    }
+    return best;
 }
 static float slot_distance(RoomSlot s,Vec3 p){
     /* Exact rounded rectangle, rather than a giant circle around a bench.
@@ -45,7 +67,7 @@ static float slot_distance(RoomSlot s,Vec3 p){
 }
 bool room_furniture_blocks(const Building *b,int floor,Vec3 local,float radius){
     RoomContents r=room_contents(b,floor);
-    for(size_t i=0;i<r.count;i++)if(slot_distance(r.slots[i],local)<radius)return true;
+    RoomPlan p=room_plan(b);for(size_t i=0;i<r.count;i++)if((p.source?source_slot_distance(p,r.slots[i],local):slot_distance(r.slots[i],local))<radius)return true;
     return false;
 }
 bool room_furniture_occludes(const Building *b,int floor,Vec3 eye,Vec3 target){
@@ -66,7 +88,7 @@ bool room_furniture_crossed(const Building *b,int floor,Vec3 before,Vec3 after,f
     RoomContents r=room_contents(b,floor);
     for(size_t i=0;i<r.count;i++){
         RoomSlot s=r.slots[i];
-        float d0=slot_distance(s,before),d1=slot_distance(s,after);
+        RoomPlan p=room_plan(b);float d0=p.source?source_slot_distance(p,s,before):slot_distance(s,before),d1=p.source?source_slot_distance(p,s,after):slot_distance(s,after);
         /* Allow an already-overlapping spawn to leave, but not walk farther
            into a solid. Collision is evaluated per slot, not per whole room. */
         if(d1<radius&&d0>=radius)return true;

@@ -1,9 +1,11 @@
 #ifndef LEAF_MOBILE_TOUCH_H
 #define LEAF_MOBILE_TOUCH_H
 #include "../Leaf/input.h"
+#include "touch_layout.h"
 typedef struct {
     int joystick, look;
-    float origin_x, origin_y, last_x;
+    float origin_x, origin_y, last_x, last_y;
+    int buttons[TOUCH_COUNT];
     Input input;
 } Touch;
 void touch_init(Touch *t);

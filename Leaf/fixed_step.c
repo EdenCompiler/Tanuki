@@ -11,6 +11,8 @@ static void merge(Input *p,const Input *i){
     p->mx=i->mx;p->my=i->my;
     p->mouse_dx+=i->mouse_dx;p->mouse_dy+=i->mouse_dy;
     p->touch_x=i->touch_x;p->touch_y=i->touch_y;p->touch_turn+=i->touch_turn;
+    p->touch_origin_x=i->touch_origin_x;p->touch_origin_y=i->touch_origin_y;
+    p->touch_buttons=i->touch_buttons;p->touch_stick=i->touch_stick;
     size_t old=0;while(old<sizeof p->text-1&&p->text[old])old++;
     size_t n=0;while(n<sizeof i->text&&i->text[n]&&old+n<sizeof p->text-1)n++;
     memcpy(p->text+old,i->text,n);p->text[old+n]=0;

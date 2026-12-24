@@ -28,6 +28,7 @@
 #include "room_plan.h"
 #include "dungeons.h"
 #include "app.h"
+#include "../Leaf-mobile/touch_layout.h"
 #include "../Leaf/vfx.h"
 #include "hero_models.h"
 #include "gear.h"
@@ -1116,14 +1117,14 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             screen(a, WITNESS_CHOICE);
             return;
         }
-        if (g->mode == TRAINING && a->training.finished && accept) {
+        if (g->mode == TRAINING && a->training.finished && (accept||(a->mobile&&i->interact))) {
             if (a->training.lesson + 1 < TRAINING_LESSON_COUNT)
                 training_start(&a->training, g, a->training.lesson + 1, false);
             else if (!restore_side_session(a))
                 screen(a, TRAINING_MENU);
             return;
         }
-        if (trial_finished(g) && (i->pressed[KEY_ENTER] || i->pressed[KEY_R])) {
+        if (trial_finished(g) && (i->pressed[KEY_ENTER] || i->pressed[KEY_R] || (a->mobile&&i->attack))) {
             Hero previous=g->hero;
             trial_start(g, (TrialKind)g->trial.kind, (TrialDifficulty)g->trial.difficulty,
                         g->trial.preset);
@@ -1208,7 +1209,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 return;
             }
         }
-        if ((i->pressed[KEY_F1] && !i->down[KEY_SHIFT])||(trial_active(g)&&i->pressed[KEY_E])) {
+        if ((i->pressed[KEY_F1] && (a->mobile||!i->down[KEY_SHIFT]))||(trial_active(g)&&i->pressed[KEY_E])) {
             screen(a, GRIMOIRE);
             return;
         }
@@ -1279,15 +1280,15 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             load_slot(a, 0);
         for (int n = 0; n < 6; n++)
             if (i->pressed[KEY_1 + n]) {
-                if (n < 5 && g->hero.spell_slots[n][0] && !i->down[KEY_SHIFT]) {
+                if (n < 5 && g->hero.spell_slots[n][0] && (a->mobile||!i->down[KEY_SHIFT])) {
                     a->editor_school = (School)g->hero.spell_slot_school[n];
                     g->hero.school = a->editor_school;
                     snprintf(a->source, sizeof a->source, "%s", g->hero.spell_slots[n]);
                     a->caret = strlen(a->source);
                     a->book_cast_selected = true;
                     a->training_events |= TRAIN_SLOT;
-                    if(trial_active(g)||source_keys){cast(a);continue;}
-                } else if(source_keys&&n<5&&!i->down[KEY_SHIFT]){game_notice(g,"Unwritten spell slot.");continue;}
+                    if(trial_active(g)||source_keys||a->mobile){cast(a);continue;}
+                } else if((source_keys||a->mobile)&&n<5&&(a->mobile||!i->down[KEY_SHIFT])){game_notice(g,"Unwritten spell slot.");continue;}
                 else set_recipe(a,n);
                 game_notice(g,"Prepared recipe selected.");
             }
@@ -2516,6 +2517,15 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         screen(a, a->screen == MODS ? TITLE : PLAY);
 }
 void app_update(App *a, const Input *input, float dt) {
+    Input mobile_adjusted;
+    if(a->mobile){
+        a->mobile_input=*input;
+        if(a->screen!=PLAY&&a->screen!=TITLE&&input->click&&a->renderer.width>0&&a->renderer.height>0&&
+           touch_contains(touch_back_target(),input->mx*1280/a->renderer.width,input->my*720/a->renderer.height)){
+            mobile_adjusted=*input;mobile_adjusted.click=false;mobile_adjusted.pressed[KEY_ESC]=true;
+            input=&mobile_adjusted;
+        }
+    }
     EditorSnapshot before;
     Screen old_screen = a->screen;
     bool record = old_screen == GRIMOIRE || old_screen == SPELL_ARCHIVE || old_screen == PATTERNS;
@@ -5308,7 +5318,133 @@ static void arena_hud(App *a){
     arena_card(a,232,682,817,23,cream,5);
     arena_center(a,232,686,817,1.4f,"WASD Move  |  F Claws  |  Ctrl Dodge  |  G Drum  |  1-5 Cast",arena_dim);
 }
+/* Mobile controls share their hit targets with Leaf-mobile/touch.c. No desktop
+   keyboard bar, small touch regions, or per-frame texture uploads. */
+static TouchTarget mobile_target(App *a,TouchAction action){
+    return touch_target(action,a->renderer.width,a->renderer.height);
+}
+static void mobile_stroke(App *a,float x,float y,float dx,float dy,float w,Color c){
+    float len=hypotf(dx,dy),k=touch_aspect(a->renderer.width,a->renderer.height);
+    if(len<.01f)return;
+    float px=-dy*w*.5f/len,py=dx*w*.5f/len;
+    float ax=x+px*k,ay=y+py,bx=x-px*k,by=y-py,cx=x+(dx+px)*k,cy=y+dy+py,ex=x+(dx-px)*k,ey=y+dy-py;
+    ui_solid_triangle(&a->renderer,sx(a,ax),sy(a,ay),sx(a,bx),sy(a,by),sx(a,cx),sy(a,cy),c);
+    ui_solid_triangle(&a->renderer,sx(a,bx),sy(a,by),sx(a,cx),sy(a,cy),sx(a,ex),sy(a,ey),c);
+}
+static void mobile_icon(App *a,TouchAction action,float x,float y){
+    float k=touch_aspect(a->renderer.width,a->renderer.height);Color c=cream;
+#define ST(X,Y,DX,DY) mobile_stroke(a,x+(X)*k,y+(Y),DX,DY,2.8f,c)
+#define CHIP(X,Y,W,H,R) rounded(a,x+(X)*k,y+(Y),W*k,H,R,c)
+    switch(action){
+    case TOUCH_ATTACK: for(int i=-1;i<=1;i++){ST(i*7-5,9,10,-18);}break;
+    case TOUCH_CAST: ST(-12,0,24,0);ST(0,-12,0,24);ST(-7,-7,14,14);ST(7,-7,-14,14);break;
+    case TOUCH_DODGE: for(int i=0;i<2;i++){ST(-12+i*10,-8,8,8);ST(-4+i*10,0,-8,8);}break;
+    case TOUCH_JUMP: ST(0,10,0,-22);ST(-9,-3,9,-9);ST(0,-12,9,9);break;
+    case TOUCH_DRUM: CHIP(-12,-8,24,7,3);ST(-10,-2,2,11);ST(10,-2,-2,11);CHIP(-8,8,16,4,2);break;
+    case TOUCH_INTERACT: for(int i=-1;i<=1;i++)CHIP(i*9-2.5f,-2.5f,5,5,2.5f);break;
+    case TOUCH_INVENTORY: CHIP(-11,-7,22,18,3);ST(-5,-8,0,-5);ST(-5,-13,10,0);ST(5,-13,0,5);break;
+    case TOUCH_JOURNAL: ST(-10,-10,20,0);ST(-10,-10,0,22);ST(-10,12,20,0);ST(10,-10,0,22);ST(-5,-4,10,0);ST(-5,2,10,0);break;
+    case TOUCH_BOOK: ST(0,-7,0,19);ST(-12,-12,12,5);ST(0,-7,12,-5);ST(-12,-12,0,19);ST(12,-12,0,19);ST(-12,7,12,5);ST(0,12,12,-5);break;
+    case TOUCH_DRAW: ST(-9,10,19,-19);ST(5,-10,5,5);ST(-10,10,8,0);break;
+    case TOUCH_PAUSE: CHIP(-8,-10,5,20,2);CHIP(3,-10,5,20,2);break;
+    case TOUCH_RICE: case TOUCH_INK: ST(-10,0,20,0);ST(0,-10,0,20);break;
+    default: story_center(a,x-15*k,y-12,30*k,23,"?",c,true);break;
+    }
+#undef CHIP
+#undef ST
+}
+static void mobile_control(App *a,TouchAction action,const char *icon,const char *label,Color accent,bool enabled){
+    TouchTarget t=mobile_target(a,action);
+    bool held=(a->mobile_input.touch_buttons&(1u<<action))!=0;
+    float r=t.round?t.h*.5f:13;
+    rounded(a,t.x,t.y+3,t.w,t.h,r,RGBA(.06f,.035f,.09f,.45f));
+    rounded(a,t.x,t.y,t.w,t.h,r,held?cream:RGBA(accent.r,accent.g,accent.b,enabled?.90f:.48f));
+    float pad=held?5:3,k=touch_aspect(a->renderer.width,a->renderer.height);
+    rounded(a,t.x+pad*k,t.y+pad,t.w-2*pad*k,t.h-2*pad,r-pad,
+            held?RGBA(.35f,.23f,.30f,.88f):RGBA(.10f,.08f,.17f,enabled?.80f:.55f));
+    if(icon&&*icon){
+        if(action>=TOUCH_SLOT1&&action<=TOUCH_SLOT5)story_center(a,t.x+4*k,t.y+t.h*.13f,t.w-8*k,22,icon,cream,true);
+        else mobile_icon(a,action,t.x+t.w*.5f,t.y+t.h*.33f);
+    }
+    story_center(a,t.x+4*k,t.y+t.h*(icon&&*icon?.61f:.36f),t.w-8*k,t.round?16:14,label,enabled?cream:RGBA(.96f,.86f,.71f,.60f),false);
+}
+static void mobile_hud(App *a){
+    Game *g=&a->game;Hero *h=&g->hero;char b[128];
+    float k=touch_aspect(a->renderer.width,a->renderer.height);
+    const Color hp=RGB(.92f,.31f,.39f),inkc=RGB(.36f,.68f,.94f),edge=RGB(.85f,.73f,.54f);
+    rounded(a,16,14,276,86,16,RGBA(.13f,.08f,.17f,.80f));
+    stamp(a,40,40,18,h->species==SERPENT);
+    snprintf(b,sizeof b,"%s  R%d",h->species==SERPENT?"Serpent":"Poko",h->rank);
+    story_fit(a,68,24,210,18,b,cream,true);
+    int health,cap;hud_health(g,&health,&cap);
+    float maxhp=trial_active(g)?fmaxf(1,g->trial.health_limit):100;
+    rounded(a,68,49,153,11,5,RGBA(.99f,.8f,.8f,.20f));
+    rounded(a,68,49,153*clampf(h->hp/maxhp,0,1),11,5,hp);
+    if(trial_active(g))snprintf(b,sizeof b,"%.0f/%.0f",h->hp,maxhp);
+    else snprintf(b,sizeof b,"%d/%d",health,cap);
+    story_fit(a,228,47,56,13,b,cream,false);
+    rounded(a,68,73,153,9,4,RGBA(.70f,.85f,1,.20f));
+    rounded(a,68,73,153*clampf(h->ink/fmaxf(1,h->max_ink),0,1),9,4,inkc);
+    snprintf(b,sizeof b,"%.0f/%.0f",h->ink,h->max_ink);
+    story_fit(a,228,68,56,13,b,cream,false);
+    TouchTarget mt=mobile_target(a,TOUCH_MAP);
+    rounded(a,mt.x,mt.y,mt.w,mt.h,14,RGBA(.13f,.08f,.17f,.78f));
+    story_center(a,mt.x+8,mt.y+6,mt.w-16,15,valley_regions[g->exploration.current].name,cream,true);
+    int day,hour,min;hud_life_clock(g->time,&day,&hour,&min);
+    snprintf(b,sizeof b,"%s D%d  %02d:%02d",season_name(season_at(g->time)),day,hour,min);
+    story_center(a,mt.x+8,mt.y+27,mt.w-16,12,b,cream,false);
+    if(a->settings.minimap)map(a,mt.x+mt.w*.5f-65*k,mt.y+44,130*k,130,false);
+    story_center(a,mt.x+6,mt.y+174,mt.w-12,13,"World map",cream,false);
+    mobile_control(a,TOUCH_INVENTORY,"[]","Satchel",edge,true);
+    mobile_control(a,TOUCH_JOURNAL,"=","Journal",edge,true);
+    mobile_control(a,TOUCH_BOOK,"<>","Grimoire",edge,true);
+    mobile_control(a,TOUCH_DRAW,"+","Draw",edge,true);
+    mobile_control(a,TOUCH_HINT,"?","Guide",edge,true);
+    mobile_control(a,TOUCH_PAUSE,"II","Pause",edge,true);
+    snprintf(b,sizeof b,"Rice %d",h->rice);
+    mobile_control(a,TOUCH_RICE,"+",b,RGB(.50f,.78f,.49f),true);
+    snprintf(b,sizeof b,"Ink %d",h->pots);
+    mobile_control(a,TOUCH_INK,"+",b,inkc,true);
+    float jx=a->mobile_input.touch_stick?a->mobile_input.touch_origin_x:155*k;
+    float jy=a->mobile_input.touch_stick?a->mobile_input.touch_origin_y:552;
+    bool running=a->mobile_input.down[KEY_SHIFT];
+    rounded(a,jx-72*k,jy-72,144*k,144,72,RGBA(.10f,.07f,.15f,.48f));
+    rounded(a,jx-69*k,jy-69,138*k,138,69,running?RGBA(.95f,.75f,.37f,.72f):RGBA(.98f,.89f,.75f,.44f));
+    rounded(a,jx-65*k,jy-65,130*k,130,65,RGBA(.12f,.08f,.17f,.61f));
+    float nx=jx+a->mobile_input.touch_x*46*k,ny=jy-a->mobile_input.touch_y*46;
+    rounded(a,nx-25*k,ny-25,50*k,50,25,RGBA(.99f,.89f,.70f,.91f));
+    rounded(a,nx-17*k,ny-17,34*k,34,17,RGBA(.44f,.29f,.34f,.75f));
+    story_center(a,jx-70*k,jy+81,140*k,14,running?"Sprint":"Move",cream,false);
+    const char *interact=room_door_hint(g);
+    if(!interact)interact=game_room_stairs_hint(g);
+    BuildingKind role;if(!interact&&room_service_at(g,&role))interact=room_service_hint(role);
+    if(!interact)interact=dungeon_prompt(g);
+    if(!interact)interact=resources_hint(g);
+    if(!interact&&named_folk_near(g)>=0)interact="Talk";
+    mobile_control(a,TOUCH_INTERACT,"...",g->mode==TRAINING&&a->training.finished?"Next":"Interact",edge,true);
+    if(interact)story_center(a,854,362,330,16,interact,cream,false);
+    mobile_control(a,TOUCH_ATTACK,"///",trial_finished(g)?"Retry":"Claw",RGB(.90f,.51f,.46f),true);
+    mobile_control(a,TOUCH_CAST,"*","Cast",inkc,!a->cast_pending&&a->cast_recovery<=0);
+    mobile_control(a,TOUCH_DODGE,">>","Dodge",edge,true);
+    mobile_control(a,TOUCH_JUMP,"^","Jump",edge,true);
+    mobile_control(a,TOUCH_DRUM,"o","Drum",RGB(.92f,.65f,.33f),true);
+    if(trial_active(g))arena_foes(a,true);
+    for(int n=0;n<5;n++){
+        TouchAction action=(TouchAction)(TOUCH_SLOT1+n);
+        School school;const char *src=hud_slot_source(a,n,&school);
+        bool has=src&&*src;char label[32];hud_spell_label(g,n,label);
+        snprintf(b,sizeof b,"%d",n+1);
+        mobile_control(a,action,b,has?label:"Empty",school==LOOM?petal:frost,has&&!a->cast_pending&&a->cast_recovery<=0);
+    }
+    if(a->debug||a->settings.hud_detail==1){
+        snprintf(b,sizeof b,"%.0f FPS  SIM %.0f  BUILD %.0f  GPU %.0f  SWAP %.0f",a->fps,a->frame_sim_ms,a->frame_build_ms,a->renderer.gpu_time_ms,a->frame_swap_ms);
+        rounded(a,308,86,652,28,8,RGBA(.08f,.06f,.14f,.77f));
+        story_center(a,312,91,644,14,b,cream,false);
+    }
+    hud_toast(a,false);
+}
 static void hud(App *a) {
+    if(a->mobile){mobile_hud(a);return;}
     Game *g = &a->game;
     Hero *h = &g->hero;
     char b[160];
@@ -6344,7 +6480,7 @@ void app_render(App *a, int width, int height) {
                 snprintf(buf,sizeof buf,"Hearts lost %.1f  |  Spells cast %u",g->duel_stats.taken/10,g->duel_stats.casts);
                 story_center(a,350,375,580,20,buf,brush_ink,false);
                 story_center(a,350,420,580,20,g->trial.phase==TRIAL_WON?(g->trial.flawless?"Flawless: not a single heart lost.":"The Moon Dojo applauds."):"Every round is a lesson.",teal,false);
-                story_center(a,350,475,580,18,"Enter / R Rematch    Esc Menu",brush_ink,false);
+                story_center(a,350,475,580,18,a->mobile?"Tap Retry or Pause":"Enter / R Rematch    Esc Menu",brush_ink,false);
             }else{
             painted_sheet(a,350,220,580,300,cream,15,SKIN_CHARM,false);
             story_center(a,350,236,580,32,"ARENA RESULTS",brush_ink,true);
@@ -6359,7 +6495,7 @@ void app_render(App *a, int width, int height) {
             unsigned best=records.data[g->trial.kind][g->trial.difficulty].best_score;
             snprintf(buf,sizeof buf,"Personal best: %u points",best>(unsigned)g->trial.score?best:(unsigned)g->trial.score);
             story_center(a,350,438,580,18,buf,brush_ink,false);
-            story_center(a,350,481,580,17,"Enter / R Rematch   Esc Menu",brush_ink,false);
+            story_center(a,350,481,580,17,a->mobile?"Tap Retry or Pause":"Enter / R Rematch   Esc Menu",brush_ink,false);
             }
         }
     } else if (a->screen == TITLE) {
@@ -6377,7 +6513,7 @@ void app_render(App *a, int width, int height) {
             menu_row(a, 70, 242 + k * 48, 470, 48, rows[k], k >= 2 && k <= 5 ? ">" : NULL,
                      k == a->selection);
         wrap(a, 70, 607, 19, 41, hints[a->selection % 7], brush_ink, 2);
-        txt(a, 70, 690, 17, "CLICK / ENTER select", brush_ink);
+        txt(a, 70, 690, 17, a->mobile?"Tap an option":"CLICK / ENTER select", brush_ink);
         if (a->status[0])
             wrap(a, 70, 650, 16, 45, a->status, brush_ink, 1);
     } else if (a->screen == EXTRAS || a->screen == TRAINING_MENU || a->screen == TRIAL_SELECT) {
@@ -6397,7 +6533,7 @@ void app_render(App *a, int width, int height) {
             for (int k = 0; k < 10; k++)
                 menu_row(a, 70, 260 + k * 35, 470, 35, names[k], k == 0 || k == 4 ? ">" : NULL,
                          k == a->selection);
-            txt(a, 70, 690, 17, "CLICK / ENTER select    ESC back", brush_ink);
+            txt(a, 70, 690, 17, a->mobile?"Tap an option":"CLICK / ENTER select    ESC back", brush_ink);
         } else if (a->screen == TRAINING_MENU) {
             panel(a, 170, 60, 940, 600);
             txt(a, 450, 110, 43, "Training", teal);
@@ -7389,6 +7525,12 @@ void app_render(App *a, int width, int height) {
         txt(a, 130, 600, 19, buf, brush_ink);
         txt(a, 130, 637, 18, "UP/DOWN browse   LEFT/RIGHT page   ENTER toggle", brush_ink);
         button(a, 1010, 625, 180, 50, "ESC Back", false);
+    }
+    if(a->mobile&&a->screen!=PLAY&&a->screen!=TITLE){
+        TouchTarget t=touch_back_target();
+        rounded(a,t.x,t.y+3,t.w,t.h,15,RGBA(.06f,.035f,.09f,.52f));
+        rounded(a,t.x,t.y,t.w,t.h,15,RGBA(.16f,.10f,.20f,.94f));
+        story_center(a,t.x+5,t.y+18,t.w-10,18,"< Back",cream,true);
     }
     renderer_ui_end(&a->renderer);
     a->frame_hud_ms=(float)(render_clock_ms()-hud_begin);

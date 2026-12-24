@@ -6,7 +6,7 @@
    use these local metre coordinates. Slots never change with the camera. */
 typedef enum { ROOM_BED,ROOM_TABLE,ROOM_STOOL,ROOM_SHELF,ROOM_CHEST,ROOM_HEARTH,ROOM_BENCH,
     ROOM_COUNTER,ROOM_GOODS,ROOM_DISPLAY,ROOM_WORKBENCH,ROOM_ANVIL,ROOM_CRATE,ROOM_SACK,
-    ROOM_COUNCIL,ROOM_PARTITION } RoomFurniture;
+    ROOM_COUNCIL,ROOM_PARTITION,ROOM_STAIRS } RoomFurniture;
 typedef struct {RoomFurniture kind;float x,z,width,depth;} RoomSlot;
 typedef struct {RoomSlot slots[16];size_t count;} RoomContents;
 RoomContents room_contents(const Building *b,int floor);
