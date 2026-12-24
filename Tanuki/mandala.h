@@ -12,6 +12,8 @@ typedef struct {
 } MandalaLowered;
 bool mandala_legacy(const char *source);
 bool mandala_lower(const char *source,MandalaLowered *out,SpellError *error);
+bool loom_program_source(const char *source);
+bool loom_program_lower(const char *source,MandalaLowered *out,SpellError *error);
 void mandala_remap_error(const char *source,const MandalaLowered *lowered,SpellError *error);
 size_t mandala_lowered_caret(const MandalaLowered *lowered,size_t source_caret);
 /* Reference-like semantic ring tree, derived from the authored phrases.

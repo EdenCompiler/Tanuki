@@ -347,7 +347,7 @@ static int32_t input(struct android_app *os, AInputEvent *event) {
               y = AMotionEvent_getY(event, i) * m->height / fmaxf(1, m->input_h);
         if (i == index &&
             (kind == AMOTION_EVENT_ACTION_DOWN || kind == AMOTION_EVENT_ACTION_POINTER_DOWN))
-            touch_press(&m->touch, id, x, y, m->width, m->height, m->app->screen == PLAY);
+            touch_press(&m->touch, id, x, y, m->width, m->height, m->app->screen == PLAY&&!m->app->recovering_spell);
         else if (kind == AMOTION_EVENT_ACTION_MOVE)
             touch_motion(&m->touch, id, x, y, m->width, m->height);
         else if (kind == AMOTION_EVENT_ACTION_CANCEL ||

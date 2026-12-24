@@ -163,6 +163,11 @@ typedef struct {
     float cast_wait,cast_wait_total,cast_recovery;
     School queued_school;
     char queued_source[SPELL_MAX_SOURCE];
+    bool recovering_spell;
+    SpellRecovery spell_recovery;
+    School recovery_school;
+    float recovery_number;
+    char recovery_source[SPELL_MAX_SOURCE];
     PhotoMode photo;
     /* R38 retained vector atlas. The screen-space vertices are invalidated by
        exact layout, viewport, terrain/road revisions and discovery bitset. */

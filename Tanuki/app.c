@@ -422,8 +422,18 @@ static void cast_execute(App *a, School school, const char *source) {
     }
     Spell spell;
     SpellError err = {0};
+    bool resuming=a->recovering_spell;
+    if(!resuming){memset(&a->spell_recovery,0,sizeof a->spell_recovery);a->recovery_number=0;
+        a->recovery_school=school;snprintf(a->recovery_source,sizeof a->recovery_source,"%s",source);}
     snprintf(a->training_cast_source, sizeof a->training_cast_source, "%s", source);
     if (!spell_compile_with_library(&a->game.hero,school, source, &spell, &err)) {
+        a->recovering_spell=false;
+        char repaired[SPELL_MAX_SOURCE];
+        if(a->screen==GRIMOIRE&&!strcmp(source,a->source)&&spell_repair_source(school,source,repaired)){
+            app_editor_paste(a,school,repaired);a->editor_check_cached=false;
+            snprintf(a->status,sizeof a->status,"Ink blot: structural repair applied. Review and cast again.");
+            game_notice(&a->game,a->status);a->training_events|=TRAIN_CAST_FAILED;return;
+        }
         snprintf(a->status, sizeof a->status, "L%d:%d %.125s", err.line, err.column, err.message);
         a->training_events |= TRAIN_CAST_FAILED;
         game_notice(&a->game, a->status);
@@ -433,15 +443,17 @@ static void cast_execute(App *a, School school, const char *source) {
     rewind_capture(&previous, &a->game);
     uint8_t old_practice[2][3];memcpy(old_practice,a->game.hero.skill_practice,sizeof old_practice);
     char old_notice[sizeof a->game.notice];memcpy(old_notice,a->game.notice,sizeof old_notice);
-    if (!spell_cast(&a->game, &spell, &err)) {
+    if (!spell_cast_recoverable(&a->game,&spell,&a->spell_recovery,&err)) {
         a->training_events |= TRAIN_CAST_FAILED;
-        snprintf(a->status, sizeof a->status, "%.150s", err.message);
+        a->recovering_spell=a->spell_recovery.recoverable;
+        snprintf(a->status, sizeof a->status, "Ink blot: %.140s", err.message);
         game_notice(&a->game, a->status);
         return;
     }
+    a->recovering_spell=false;
     a->rewind = previous;
     snprintf(a->status, sizeof a->status, "Cast %s successfully.", spell.name);
-    if(school==MANDALA&&spell_is_library(&spell)&&a->game.mode!=TRAINING){
+    if(spell_is_library(&spell)&&a->game.mode!=TRAINING){
         char name[25];snprintf(name,sizeof name,"%.24s",spell.name);
         int page=spell_page_put(&a->game.hero,name,school,source,false,&err);
         if(page>=0){snprintf(a->status,sizeof a->status,"Archived definition %s. Import it by name.",name);a->editor_check_cached=false;
@@ -461,7 +473,7 @@ static void cast_execute(App *a, School school, const char *source) {
     }else game_notice(&a->game,a->status);
 }
 static void cast_program(App *a,School school,const char *source) {
-    if (a->cast_pending || magic_cooldown_remaining(&a->game)>0)
+    if (a->recovering_spell||a->cast_pending || magic_cooldown_remaining(&a->game)>0)
         return;
     float windup = magic_cast_windup_for(&a->game,school);
     if (windup <= 0) {
@@ -865,6 +877,24 @@ static void open_tree(App *a) {
 }
 static void app_update_inner(App *a, const Input *i, float dt) {
     Game *g = &a->game;
+    if(a->recovering_spell){
+        if(i->quit){a->quit=true;return;}
+        if(i->pressed[KEY_ESC]||click_at(a,i,510,500,260,55)){
+            a->recovering_spell=false;memset(&a->spell_recovery,0,sizeof a->spell_recovery);
+            if(g->mode==TRAINING)a->training_events|=TRAIN_CAST_FAILED;
+            game_notice(g,"Spell dismissed; no staged effects or Ink committed.");return;
+        }
+        if(i->pressed[KEY_LEFT]||click_at(a,i,462,375,80,42))a->recovery_number=fmaxf(-10000,a->recovery_number-1);
+        if(i->pressed[KEY_RIGHT]||click_at(a,i,738,375,80,42))a->recovery_number=fminf(10000,a->recovery_number+1);
+        int choice=-1;
+        if(i->pressed[KEY_R]||click_at(a,i,215,432,200,55))choice=SPELL_RETRY;
+        else if(i->pressed[KEY_S]||click_at(a,i,432,432,200,55))choice=SPELL_SKIP;
+        else if(a->spell_recovery.expression&&(i->pressed[KEY_U]||click_at(a,i,649,432,200,55)))choice=SPELL_SUBSTITUTE_NUMBER;
+        else if(a->spell_recovery.expression&&(i->pressed[KEY_B]||click_at(a,i,866,432,200,55)))choice=SPELL_SUBSTITUTE_SELF;
+        if(choice>=0&&spell_recovery_choose(&a->spell_recovery,(SpellRestart)choice,a->recovery_number))
+            cast_execute(a,a->recovery_school,a->recovery_source);
+        return;
+    }
     snprintf(g->hero.drafts[a->editor_school], GAME_SPELL_SOURCE, "%s", a->source);
     bool accept = i->pressed[KEY_ENTER];
     int row = a->selection;
@@ -890,6 +920,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             }
         }
     }
+    if(a->recovering_spell)return;
     a->fps = a->fps > 0 ? a->fps * .94f + .06f / fmaxf(.001f, dt) : 1 / fmaxf(.001f, dt);
     if (a->screen == TITLE) {
         if (choose_row(a, i, 7, 70, 242, 470, 48, &row))
@@ -1486,6 +1517,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         float fall=g->hero.body.velocity.y;
         uint8_t old_ruin[3];memcpy(old_ruin,g->ruin_state,sizeof old_ruin);
         uint8_t old_travel=g->hero.travel_found;
+        if(a->recovering_spell)return;
         game_step(g, m, dt);
         if(g->terrain->reference_grid&&g->mode==STORY){
             if(old_travel!=g->hero.travel_found)game_save(g,a->save_path);
@@ -2656,7 +2688,7 @@ void app_update(App *a, const Input *input, float dt) {
     if (record && !a->history_replaying &&
         editor_history_record(&a->spell_history, &before, a->editor_school, a->source))
         a->book_cast_selected = false;
-    if (a->game.mode == TRAINING) {
+    if (a->game.mode == TRAINING&&!a->recovering_spell) {
         TrainingView view = a->screen == PLAY       ? TRAIN_PLAY
                             : a->screen == GRIMOIRE ? TRAIN_DRAW
                             : a->screen == JOURNAL  ? TRAIN_JOURNAL
@@ -7690,6 +7722,22 @@ void app_render(App *a, int width, int height) {
         rounded(a,t.x,t.y+3,t.w,t.h,15,RGBA(.06f,.035f,.09f,.52f));
         rounded(a,t.x,t.y,t.w,t.h,15,RGBA(.16f,.10f,.20f,.94f));
         story_center(a,t.x+5,t.y+18,t.w-10,18,"< Back",cream,true);
+    }
+    if(a->recovering_spell){
+        rect(a,0,0,1280,720,RGBA(.08f,.04f,.13f,.78f));
+        rounded(a,180,152,920,428,20,RGBA(.98f,.9f,.72f,.99f));
+        story_center(a,205,184,870,30,"INK BLOT / RESTART",vermilion,true);
+        wrap(a,215,240,21,72,a->spell_recovery.message,brush_ink,5);
+        snprintf(buf,sizeof buf,"Staged Ink: %.1f   |   Recovery %u / 32",a->spell_recovery.pending_ink,a->spell_recovery.attempts);
+        story_center(a,205,330,870,18,buf,brush_ink,false);
+        if(a->spell_recovery.expression){
+            button(a,462,375,80,42,"-1",false);button(a,738,375,80,42,"+1",false);
+            snprintf(buf,sizeof buf,"Value %.0f",a->recovery_number);story_center(a,545,385,190,20,buf,brush_ink,false);
+        }
+        button(a,215,432,200,55,"R / Retry",true);
+        button(a,432,432,200,55,"S / Skip",false);
+        if(a->spell_recovery.expression){button(a,649,432,200,55,"U / Substitute",false);button(a,866,432,200,55,"B / Self",false);}
+        button(a,510,500,260,55,"ESC / Dismiss spell",false);
     }
     renderer_ui_end(&a->renderer);
     a->frame_hud_ms=(float)(render_clock_ms()-hud_begin);

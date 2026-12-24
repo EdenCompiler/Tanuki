@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "mandala.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -261,6 +262,25 @@ static const GlyphEntry covenant[] = {
     NUM("0"),NUM("1"),NUM("2"),NUM("3"),NUM("5")
 };
 static const GlyphEntry loom[] = {
+    FORM("weave","Start a programmable Loom page: weave Name"),
+    FORM("define","Declare a reusable function."),FORM("lambda","Create a lexical closure."),
+    FORM("remember","Store a typed value."),FORM("change","Change a stored value."),
+    FORM("when","Conditionally execute a weave."),FORM("otherwise","Alternative branch."),
+    FORM("while","Bounded conditional loop."),FORM("for","Iterate a collection."),FORM("each","Visit each value."),
+    FORM("from","Read an immutable collection."),FORM("word","Declare a reusable weave."),FORM("invoke","Invoke a weave."),
+    FORM("import","Reuse an archived definition page."),FORM("say","Report a value."),
+    FORM("range","Generate whole numbers."),FORM("list","Construct a collection."),
+    FORM("map","Apply a callable."),FORM("filter","Select matching values."),FORM("fold","Reduce a collection."),
+    FORM("find","First matching value."),FORM("any","Test whether any matches."),FORM("all","Test every value."),
+    FORM("sort-by","Order by a callable."),FORM("function-value","Capture a callable."),FORM("call","Invoke a callable."),
+    FORM("value-of","Read a field property."),FORM("if-value","Lazy conditional."),FORM("page-value","Prepare a weave page."),FORM("effect-value","Reference a weave word."),FORM("perform","Execute prepared page."),
+    FORM("length","Collection length."),FORM("first","First value."),FORM("nth","Value at index."),FORM("sum","Sum a collection."),
+    FORM("as","Name a value."),FORM("to","Set a value."),NOUN("air","Local atmosphere."),
+    FORM("on","Select a captured field instead of the nearest one."),
+    FORM("nearest-field","Return a live field reference."),
+    FORM("last-field","Return the most recently woven field."),
+    NOUN("field-count","Number of active ordinary fields."),
+    NOUN("field-radius","Field radius."),NOUN("field-power","Force power."),NOUN("field-life","Remaining lifetime."),NOUN("field-height","Volume height."),NOUN("field-speed","Travel speed."),NOUN("field-yaw","Field heading."),NOUN("field-element","Active material."),NOUN("field-energy","Energy source."),NOUN("field-shape","Volume shape."),NOUN("field-flow","Flow mode."),
     VERB("repeat","Repeat a complete bound sequence, 1–12 times.",1),
     VERB("end","Close a Loom repeat block.",0),
     VERB("warp","Anchor a volume: distance, radius, height.",3),
@@ -354,7 +374,7 @@ static const char *covenant_choices(const char *source,size_t caret) {
 int editor_palette(School school,PaletteTab tab,const char *source,size_t caret,
                    const char *query,const GlyphEntry **out,int capacity) {
     size_t n;const GlyphEntry *e=entries(school,&n);
-    unsigned given=0;const GlyphEntry *op=school==LOOM&&tab==PALETTE_ALL&&!*query?loom_context(source,caret,&given):NULL;
+    unsigned given=0;const GlyphEntry *op=school==LOOM&&!loom_program_source(source)&&tab==PALETTE_ALL&&!*query?loom_context(source,caret,&given):NULL;
     const char *choices=school==MANDALA&&tab==PALETTE_ALL&&!*query?covenant_choices(source,caret):NULL;
     if(op) {
         if(!strcmp(op->name,"thread")||(!strcmp(op->name,"dye")&&!given))choices="wind ink";

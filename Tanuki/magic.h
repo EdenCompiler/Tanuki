@@ -33,7 +33,8 @@ typedef enum {
     OP_LET,
     OP_REPEAT,
     OP_END_REPEAT,
-    OP_CONJURE_BOULDER, OP_EACH, OP_END_EACH, OP_WHILE, OP_END_WHILE, OP_JUMP, OP_REPORT, OP_DRAW_WATER, OP_HUM, OP_CAPTURE_REF, OP_CAPTURE_VALUE, OP_EACH_VALUE, OP_END_EACH_VALUE, OP_PERFORM
+    OP_CONJURE_BOULDER, OP_EACH, OP_END_EACH, OP_WHILE, OP_END_WHILE, OP_JUMP, OP_REPORT, OP_DRAW_WATER, OP_HUM, OP_CAPTURE_REF, OP_CAPTURE_VALUE, OP_EACH_VALUE, OP_END_EACH_VALUE, OP_PERFORM,
+    OP_WARP_BEGIN, OP_WARP_THREAD, OP_WARP_FORM, OP_WARP_FLOW, OP_WARP_HOLD, OP_WARP_SLIDE, OP_WARP_BIND
 } SpellOp;
 typedef enum {
     SUB_SELF,
@@ -91,7 +92,8 @@ typedef enum {
     PROP_VORTEX_ACTIVE, PROP_WATER_DEPTH, PROP_CURRENT_SPEED, PROP_WATER_NEAR, PROP_SIDE_MOMENTUM, PROP_BUOYANCY, PROP_INTEGRITY, PROP_TEMPEST, PROP_MONSOON, PROP_GUARD_STATE, PROP_PIERCING, PROP_CHAIN, PROP_FLARE,
     PROP_GRAVITY_PERCENT, PROP_MASS_PERCENT, PROP_FRICTION_PERCENT,
     PROP_HUMIDITY_PERCENT, PROP_AMBIENT_HUMIDITY_PERCENT, PROP_AIR_PRESSURE,
-    PROP_AIR_TEMPERATURE, PROP_AIR_SHEAR, PROP_RADIAL_MOMENTUM, PROP_LIFT_MOMENTUM
+    PROP_AIR_TEMPERATURE, PROP_AIR_SHEAR, PROP_RADIAL_MOMENTUM, PROP_LIFT_MOMENTUM,
+    PROP_FIELD_COUNT, PROP_FIELD_RADIUS, PROP_FIELD_HEIGHT, PROP_FIELD_POWER, PROP_FIELD_LIFE, PROP_FIELD_SPEED, PROP_FIELD_YAW, PROP_FIELD_ELEMENT, PROP_FIELD_ENERGY, PROP_FIELD_SHAPE, PROP_FIELD_FLOW
 } Property;
 typedef enum { TRAVEL_TIDEWALK, TRAVEL_WINDSTEP, TRAVEL_SEEKPATH } TravelSpell;
 #define TRAVEL_CACHE_COUNT 7
@@ -126,7 +128,7 @@ typedef enum {
     EX_REVERSE, EX_APPEND, EX_CONS, EX_EMPTY, EX_MEMBER, EX_SUM, EX_MAP, EX_FILTER,
     EX_FIND, EX_ANY, EX_ALL, EX_FOLD, EX_SORT, EX_FN_VALUE, EX_INVOKE, EX_NOTHING,
     EX_SUBJECTS, EX_REF_VALUE, EX_VALUE_OF, EX_NOT, EX_EVEN, EX_ODD, EX_ZERO,
-    EX_BRANCH_FALSE, EX_EXPR_JUMP, EX_CLOSURE, EX_FREE, EX_EFFECT_VALUE, EX_MAKE_PAGE, EX_HAS_FIELD, EX_IS_KIND
+    EX_BRANCH_FALSE, EX_EXPR_JUMP, EX_CLOSURE, EX_FREE, EX_EFFECT_VALUE, EX_MAKE_PAGE, EX_HAS_FIELD, EX_IS_KIND, EX_NEAREST_FIELD, EX_LAST_FIELD
 } ExpressionOp;
 typedef struct {
     uint8_t op, subject, property, local;
@@ -145,7 +147,7 @@ typedef struct {
     Comparison compare;
     float args[3];
     int skip;
-    Expression expressions[2];
+    Expression expressions[3];
 } Instruction;
 typedef struct {
     char name[24], params[FUNCTION_PARAMS][24];
@@ -171,6 +173,7 @@ typedef struct {
     int word_entry[SPELL_WORDS];
     uint8_t word_parameter[SPELL_WORDS], word_arity[SPELL_WORDS];
     uint8_t function_count, function_building;
+    bool programmable_loom;
     NumericFunction functions[SPELL_FUNCTIONS];
 } Spell;
 typedef struct {
@@ -227,6 +230,19 @@ bool spell_compile(School school, const char *source, Spell *out, SpellError *er
 bool spell_is_library(const Spell *spell);
 bool spell_compile_with_library(const Hero *hero,School school,const char *source,Spell *out,SpellError *err);
 bool spell_cast(Game *game, const Spell *spell, SpellError *err);
+typedef enum { SPELL_RETRY, SPELL_SKIP, SPELL_SUBSTITUTE_NUMBER, SPELL_SUBSTITUTE_SELF } SpellRestart;
+typedef struct {uint32_t event;uint8_t choice;float value;} SpellRestartDecision;
+typedef struct {
+    SpellRestartDecision decisions[32];
+    uint32_t fault_event;
+    uint8_t count,attempts,fault_op;
+    bool expression,recoverable;
+    float pending_ink;
+    char message[144];
+} SpellRecovery;
+bool spell_cast_recoverable(Game *game,const Spell *spell,SpellRecovery *state,SpellError *err);
+bool spell_recovery_choose(SpellRecovery *state,SpellRestart choice,float value);
+bool spell_repair_source(School school,const char *source,char repaired[SPELL_MAX_SOURCE]);
 typedef struct {
     float ink_cost;
     int paid_words;

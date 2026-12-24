@@ -7,7 +7,7 @@
    All execution and balance remain in magic.c. No string is ever evaluated
    as host C, Lisp, or interpreted outside the existing bounded VM. */
 typedef struct {const char *p;size_t n,offset;} Word;
-typedef struct {const char *source;MandalaLowered *out;SpellError *error;size_t at;} Lower;
+typedef struct {const char *source;MandalaLowered *out;SpellError *error;size_t at;bool loom;} Lower;
 typedef enum {BLOCK_WHEN,BLOCK_OTHERWISE,BLOCK_BODY,BLOCK_FILTER} Block;
 enum { MAX_WORDS = 256, MAX_DEPTH = 6 };
 static bool eq(Word w,const char *s) {
@@ -102,6 +102,25 @@ static int find_word(const Word *w,int n,const char *s,int start) {
 }
 static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
     size_t at=w[0].offset; l->at=at;
+    if(l->loom){
+        const char *op=NULL;int on=find_word(w,n,"on",1),end=on<0?n:on;
+        if(eq(w[0],"warp"))op="loom-warp";else if(eq(w[0],"thread"))op="loom-thread";
+        else if(eq(w[0],"form"))op="loom-form";else if(eq(w[0],"flow"))op="loom-flow";
+        else if(eq(w[0],"hold"))op="loom-hold";else if(eq(w[0],"slide"))op="loom-slide";
+        else if(eq(w[0],"bind")&&n==1)op="loom-bind";else if(eq(w[0],"dye"))op="loom-dye";
+        else if(eq(w[0],"shift"))op="loom-shift";else if(eq(w[0],"turn"))op="loom-turn";
+        else if(eq(w[0],"cast-off"))op="loom-launch";else if(eq(w[0],"cut"))op="loom-cut";
+        else if(eq(w[0],"seal")&&n==1)op="loom-seal";
+        if(op){
+            if(!lit(l,op,at))return false;
+            /* Flat constant operands remain valid. Parenthesized expressions
+               carry their own separators; lower them without changing the DSL. */
+            if(end>1&&(!space(l,at)||!expr(l,w+1,end-1)))return false;
+            if(on>=0&&(!lit(l," on (",w[on].offset)||!expr(l,w+on+1,n-on-1)||!lit(l,")",at)))return false;
+            return lit(l,";",w[n-1].offset);
+        }
+    }
+
     if(eq(w[0],"end")) {
         if(n!=1||!*depth)return bad(l,at,"END closes one open clause");
         bool filter=blocks[*depth-1]==BLOCK_FILTER;--*depth;return lit(l,filter?"} }":"}",at);
@@ -195,10 +214,10 @@ static bool statement(Lower *l,Word *w,int n,Block *blocks,int *depth) {
     }
     return lit(l,";",w[n-1].offset);
 }
-bool mandala_lower(const char *source,MandalaLowered *out,SpellError *error) {
+static bool program_lower(const char *source,MandalaLowered *out,SpellError *error,bool loom) {
     memset(out,0,sizeof *out);*error=(SpellError){0};
     if(!source||strlen(source)>=SPELL_MAX_SOURCE){snprintf(error->message,sizeof error->message,"Inscription exceeds source limit");return false;}
-    Lower l={source,out,error,0};Block blocks[MAX_DEPTH];int depth=0;
+    Lower l={source,out,error,0,loom};Block blocks[MAX_DEPTH];int depth=0;
     bool header=false,body=false;size_t start=0,n=strlen(source);
     while(start<n) {
         size_t end=start;while(end<n&&source[end]!='\n')++end;
@@ -207,12 +226,12 @@ bool mandala_lower(const char *source,MandalaLowered *out,SpellError *error) {
         for(int k=0;k<count;++k)if(eq(w[k],"{")||eq(w[k],"}")||eq(w[k],";"))
             return bad(&l,w[k].offset,"Use a new line and END instead of braces or semicolons");
         if(count) {
-            if(eq(w[0],"inscribe")) {
+            if(eq(w[0],loom?"weave":"inscribe")) {
                 if(header||body||count!=2||!ident(w[1])||w[1].n>=48)return bad(&l,w[0].offset,"Begin with INSCRIBE and one name");
                 if(!lit(&l,"seal ",w[0].offset)||!token(&l,w[1])||!lit(&l," {",w[1].offset))return false;
                 header=true;
             } else {
-                if(!header){if(!lit(&l,"seal Mandala { ",w[0].offset))return false;header=true;}
+                if(!header){if(!lit(&l,loom?"seal Loom { ":"seal Mandala { ",w[0].offset))return false;header=true;}
                 if(!statement(&l,w,count,blocks,&depth))return false;
                 body=true;
             }
@@ -223,6 +242,14 @@ bool mandala_lower(const char *source,MandalaLowered *out,SpellError *error) {
     if(depth)return bad(&l,n,"This clause is still open; finish it with END");
     if(!body)return bad(&l,n,"The inscription is empty");
     return lit(&l,"}",n);
+}
+bool mandala_lower(const char *source,MandalaLowered *out,SpellError *error){return program_lower(source,out,error,false);}
+bool loom_program_lower(const char *source,MandalaLowered *out,SpellError *error){return program_lower(source,out,error,true);}
+bool loom_program_source(const char *source){
+    if(!source)return false;
+    while(isspace((unsigned char)*source))source++;
+    Word word={source,0,0};while(isalpha((unsigned char)source[word.n]))word.n++;
+    return eq(word,"weave");
 }
 void mandala_remap_error(const char *source,const MandalaLowered *lowered,SpellError *error) {
     if(error->line<1||error->column<1)return;
