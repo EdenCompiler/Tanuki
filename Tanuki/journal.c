@@ -27,6 +27,9 @@ int journal_count(const Game *g, const ModRegistry *mods, int tab) {
     int count = 0;
     switch (tab) {
     case JOURNAL_QUESTS:
+        if(g->terrain->reference_grid&&g->mode==STORY&&(!g->pilgrimage.enabled||g->pilgrimage.witness)){
+            size_t n;landmarks_source_quests(&n);return (int)n+3+(mods?mods->quest_count:0);
+        }
         return 1 + 3 + SHRINE_COUNT + (mods ? mods->quest_count : 0);
     case JOURNAL_LORE:
         count=landmarks_lore_count(g);
@@ -54,13 +57,43 @@ int journal_count(const Game *g, const ModRegistry *mods, int tab) {
         return 0;
     }
 }
-static int nth_lore(const Game *g, int n) {
-    for (int k = 0; k < LORE_COUNT; k++)
-        if (g->lore_found & (1u << k)) {
-            if (!n--)
-                return k;
-        }
-    return -1;
+static bool source_quest_done(const Game *g,int k){
+    switch(k){
+    case 0:{int n=0;for(int j=0;j<g->object_count;j++)if(g->objects[j].kind==OBJECT_WITHERED){
+        n++;if(!g->objects[j].active||g->objects[j].growth<1.f)return false;}return n>0;}
+    case 1:return landmarks_lore_count(g)>=10;
+    case 2:return (g->ring_cleared&(1u<<1))!=0;
+    case 3:return (g->ring_cleared&(1u<<3))!=0;
+    case 4:return (g->ring_cleared&(1u<<4))!=0;
+    case 5:return (g->ring_cleared&(1u<<5))!=0;
+    case 6:{uint32_t mask=0;for(int j=REGION_COMMA;j<=REGION_BARRENS;j++)mask|=1u<<j;return (g->exploration.visited&mask)==mask;}
+    case 7:return (g->ring_cleared&0x7f80u)==0x7f80u;
+    case 8:return (g->lore_found&0x0fffc000u)==0x0fffc000u;
+    case 9:return (g->source_village_mask&63u)==63u;
+    default:return g->pilgrimage.witness&&(g->pilgrimage.finished||g->pilgrimage.stage>k-10);
+    }
+}
+static bool source_quest_entry(const Game *g,const ModRegistry *mods,int i,JournalEntry *out){
+    size_t n;const SourceQuest *q=landmarks_source_quests(&n);
+    if(i<(int)n){
+        out->complete=source_quest_done(g,i);
+        snprintf(out->title,sizeof out->title,"%s (optional)",q[i].title);
+        snprintf(out->detail,sizeof out->detail,"%s",q[i].text);
+        return true;
+    }
+    i-=(int)n;
+    if(i<3){
+        bool done=dungeon_done(g,i),secret=dungeon_secret_found(g,i);
+        snprintf(out->title,sizeof out->title,"%s: %s",done?"[x]":"[ ]",ruin_defs[i].name);
+        snprintf(out->detail,sizeof out->detail,"Entrance: %.0f, %.0f. %s. %s\nRelic: %s. Hidden cache: %s.",
+           ruin_defs[i].pos.x,ruin_defs[i].pos.z+22,dungeon_objective(g,i),
+           done||secret?dungeon_lore(i):"Explore the ruins to uncover their history.",ruin_defs[i].relic,secret?"found":"undiscovered");
+        out->complete=done;return true;
+    }
+    i-=3;if(!mods||i>=mods->quest_count)return false;
+    snprintf(out->title,sizeof out->title,"%s",mods->quests[i].name);
+    snprintf(out->detail,sizeof out->detail,"%s",mods->quests[i].description);
+    out->complete=mod_quest_complete(g,mods->quests+i);return true;
 }
 bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, JournalEntry *out) {
     if (!out || index < 0 || index >= journal_count(g, mods, tab))
@@ -68,6 +101,8 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
     *out = (JournalEntry){0};
     if(tab==JOURNAL_HISTORY)return journal_history_entry(g,0,index,out);
     if (tab == JOURNAL_QUESTS) {
+        if(g->terrain->reference_grid&&g->mode==STORY&&(!g->pilgrimage.enabled||g->pilgrimage.witness))
+            return source_quest_entry(g,mods,index,out);
         if (index == 0) {
             const PilgrimageStage *p = pilgrimage_current(&g->pilgrimage);
             snprintf(out->title, sizeof out->title, "%s", p ? p->title : "Write your own history");
@@ -100,9 +135,11 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
         return true;
     }
     if (tab == JOURNAL_LORE) {
-        int n = nth_lore(g,index);
+        bool source=g->terrain->reference_grid;
+        int heritage_count=0;if(source)for(int k=0;k<HERITAGE_COUNT;k++)heritage_count+=(g->heritage_seen&(1u<<k))!=0;
+        int n=source?(index<heritage_count?-1:landmarks_lore_nth(g,index-heritage_count)):landmarks_lore_nth(g,index);
         if(n<0) {
-            index-=landmarks_lore_count(g);
+            if(!source)index-=landmarks_lore_count(g);
             for(int k=0;k<HERITAGE_COUNT;k++)if(g->heritage_seen&(1u<<k)) {
                 if(index--)continue;
                 snprintf(out->title,sizeof out->title,"%s",heritage_title(k));
@@ -117,8 +154,9 @@ bool journal_entry(const Game *g, const ModRegistry *mods, int tab, int index, J
             }
             return false;
         }
-        snprintf(out->title, sizeof out->title, "%s", lore_pages[n].title);
-        snprintf(out->detail, sizeof out->detail, "%s", lore_pages[n].text);
+        LorePage p=landmarks_lore_page(g,n);
+        snprintf(out->title, sizeof out->title, "%s", p.title);
+        snprintf(out->detail, sizeof out->detail, "%s", p.text);
         out->complete = true;
         return true;
     }

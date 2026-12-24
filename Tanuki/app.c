@@ -794,24 +794,7 @@ static void dialogue_progress(App *a, const char *line, float dt) {
     }
 }
 enum { ATLAS_X = 146, ATLAS_Y = 139, ATLAS_SPAN = 452, ATLAS_ROWS = 10 };
-typedef struct {
-    const char *name;
-    Vec3 pos;
-} Waystone;
-static int atlas_waystones(const Game *g, Waystone *out) {
-    int count = 0;
-    out[count++] = (Waystone){"The Stone Circle", V3(0, 0, -3)};
-    for (int k = 0; k < SHRINE_COUNT; ++k)
-        if (g->shrine_solved & (1u << k))
-            out[count++] =
-                (Waystone){shrine_defs[k].title, V3(shrine_defs[k].x, 0, shrine_defs[k].z)};
-    for (int k = 0; k < TOWN_COUNT; ++k) {
-        Vec3 p = town_defs[k].pos;
-        if (!g->towns[k].destroyed && deeds_chart_seen(g, p.x, p.z))
-            out[count++] = (Waystone){town_defs[k].name, p};
-    }
-    return count;
-}
+static int atlas_waystones(const Game *g, Waystone *out) {return landmarks_waystones(g,out);}
 static int atlas_row_start(int selected, int count) {
     return (int)clampf(selected - 4, 0, fmaxf(0, count - ATLAS_ROWS));
 }
@@ -1368,7 +1351,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 screen(a, FRONT_MENU);
                 return;
             }
-            int page = landmarks_collect(g, 3.2f);
+            int page = landmarks_collect(g,g->terrain->reference_grid?1.7f:3.2f);
             if (page >= 0) {
                 a->lore_selection = page;
                 screen(a, LORE_VIEW);
@@ -1493,6 +1476,10 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             return;
         }
         if (accept || click_at(a, i, 657, 540, 484, 34)) {
+            if(g->terrain->reference_grid){
+                if(landmarks_waystone_travel(g,a->selection))screen(a,PLAY);
+                return;
+            }
             if (g->mode == STORY && game_nearest_foe(g, 16)) {
                 game_notice(g, "You cannot use a waystone while foes are nearby.");
                 return;
@@ -1853,9 +1840,9 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             screen(a, PLAY);
         if (i->pressed[KEY_LEFT] || i->pressed[KEY_RIGHT]) {
             int dir = i->pressed[KEY_LEFT] ? -1 : 1;
-            for (int q = 1; q <= LORE_COUNT; q++) {
-                int k = (a->lore_selection + LORE_COUNT + dir * q) % LORE_COUNT;
-                if (g->lore_found & (1u << k)) {
+            for (int q = 1; q <= landmarks_lore_total(g); q++) {
+                int k = (a->lore_selection + landmarks_lore_total(g) + dir * q) % landmarks_lore_total(g);
+                if (landmarks_lore_found(g,k)) {
                     a->lore_selection = k;
                     break;
                 }
@@ -5944,7 +5931,7 @@ static void collect_scene_lights(App *a, Vec3 focus) {
                 intensity=clampf(g->objects[i-1].radiance/.65f,0,1.5f);
             if(p.y>.9f&&intensity>.001f)renderer_add_light(r,p,8.5f,RGBA(.82f*intensity,.51f*intensity,.28f*intensity,0));
         }
-        for(int k=0;k<LORE_COUNT;k++){
+        for(int k=0;k<landmarks_lore_total(g);k++){
             Vec3 p;
             if(landmark_fragment_light(g,k,&p)&&xzdist(focus,p)<32.f)
                 renderer_add_light(r,p,5.f,RGBA(1,.9f,.5f,0));
@@ -7430,12 +7417,12 @@ void app_render(App *a, int width, int height) {
         button(a, 1030, 620, 160, 48, "Back", true);
     } else if (a->screen == LORE_VIEW) {
         panel(a, 65, 40, 1150, 650);
-        const LorePage *page = &lore_pages[a->lore_selection];
+        LorePage page = landmarks_lore_page(g,a->lore_selection);
         txt(a, 105, 65, 32, "Fragments of the Moon Scribe", teal);
-        txt(a, 105, 140, 40, page->title, ink);
-        wrap(a, 105, 225, 27, 70, page->text, ink, 11);
+        txt(a, 105, 140, 40, page.title, ink);
+        wrap(a, 105, 225, 27, 70, page.text, ink, 11);
         snprintf(buf, sizeof buf, "%d / %d fragments discovered", landmarks_lore_count(g),
-                 LORE_COUNT);
+                 landmarks_lore_total(g));
         txt(a, 105, 590, 22, buf, teal);
         txt(a, 105, 630, 19, "Left / Right turn page    Esc close", ink);
         button(a, 1020, 625, 170, 55, "Close", true);

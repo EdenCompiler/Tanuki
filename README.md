@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.126 R39 civic construction blueprint parity)
+# Tanuki and the Quoted Moon — Leaf native C port (0.127 R39 lore, objectives and waystones)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -556,3 +556,7 @@ See [R39 city lot parity](docs/R39-CITY-LOT-PARITY.md) for original obstacle dat
 ## 0.126 — Authored civic construction
 
 See [R39 civic construction parity](docs/R39-CONSTRUCTION-PARITY.md) for the exact authored blueprint catalogue, source growth priorities, and persisted streetscape construction.
+
+## 0.127 — Lore and discovery
+
+See [R39 discovery parity](docs/R39-DISCOVERY-PARITY.md) for source registry fragments, optional objectives, discovery order, and waystones.

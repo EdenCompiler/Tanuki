@@ -3,6 +3,8 @@
 #include "landmarks.h"
 #include "deeds.h"
 #include "bestiary.h"
+#include "story.h"
+#include "r39_discovery.h"
 #include "../Leaf/fxgeo.h"
 #include "../Leaf/surface.h"
 #include <stdio.h>
@@ -111,14 +113,93 @@ void landmarks_init(Game *g){
         if(p.kind==OBJECT_WATER){if(!g->seed||g->terrain->reference_grid)o->body.pos.y=WATER_LEVEL;o->element=WATER;o->element_time=1e6f;}
     }
 }
-int landmarks_lore_count(const Game *g){int count=0;for(int i=0;i<LORE_COUNT;i++)count+=(g->lore_found>>i)&1u;return count;}
+const SourceQuest *landmarks_source_quests(size_t *count){
+    if(count)*count=sizeof source_quests/sizeof *source_quests;
+    return source_quests;
+}
+int landmarks_lore_total(const Game *g){return g->terrain->reference_grid?SOURCE_LORE_COUNT:LORE_COUNT;}
+bool landmarks_lore_found(const Game *g,int index){
+    if(index<0||index>=landmarks_lore_total(g))return false;
+    return index<LORE_COUNT?(g->lore_found&(1u<<index))!=0:(g->source_lore_extra&(1u<<(index-LORE_COUNT)))!=0;
+}
+LorePage landmarks_lore_page(const Game *g,int i){
+    if(i<0||i>=landmarks_lore_total(g))return (LorePage){0};
+    if(!g->terrain->reference_grid)return lore_pages[i];
+    const SourceLore *p=source_lore+i;
+    return (LorePage){p->title,p->text,p->x,p->z};
+}
+int landmarks_lore_count(const Game *g){
+    int count=0;for(int i=0;i<landmarks_lore_total(g);i++)count+=landmarks_lore_found(g,i);return count;
+}
+int landmarks_lore_nth(const Game *g,int n){
+    if(n<0)return -1;
+    uint64_t seen=0;
+    if(g->terrain->reference_grid)for(int j=0;j<g->source_lore_length&&j<SOURCE_LORE_COUNT;j++){
+        int k=g->source_lore_order[j];
+        if(k>=SOURCE_LORE_COUNT||!landmarks_lore_found(g,k)||(seen&(UINT64_C(1)<<k)))continue;
+        seen|=UINT64_C(1)<<k;if(n--==0)return k;
+    }
+    for(int k=0;k<landmarks_lore_total(g);k++)if(landmarks_lore_found(g,k)&&!(seen&(UINT64_C(1)<<k))&&n--==0)return k;
+    return -1;
+}
 int landmarks_collect(Game *g,float reach){
     if(g->mode!=STORY&&g->mode!=SANDBOX)return -1;
-    int best=-1;for(int i=0;i<LORE_COUNT;i++)if(!(g->lore_found&(1u<<i))){
-        float d=xzdist(g->hero.body.pos,V3(lore_pages[i].x,0,lore_pages[i].z));if(d<reach){reach=d;best=i;}
+    bool source=g->terrain->reference_grid;int best=-1;
+    for(int i=0;i<landmarks_lore_total(g);i++)if(!landmarks_lore_found(g,i)){
+        LorePage p=landmarks_lore_page(g,i);
+        float x=g->hero.body.pos.x-p.x,z=g->hero.body.pos.z-p.z;
+        float d=source?sqrtf(x*x+z*z):hypotf(x,z);
+        if(d<reach||(source&&best<0&&d<=reach)){reach=d;best=i;}
     }
-    if(best>=0){g->lore_found|=1u<<best;deeds_note(g,DEED_EVENT_LORE,best);g->hero.xp+=2;chronicle_player(g,-1,100+best,lore_pages[best].title);game_history(g,lore_pages[best].title);game_notice(g,"A page has been added to the chronicle.");}
+    if(best>=0){
+        if(best<LORE_COUNT)g->lore_found|=1u<<best;else g->source_lore_extra|=1u<<(best-LORE_COUNT);
+        LorePage p=landmarks_lore_page(g,best);
+        if(source&&g->source_lore_length<SOURCE_LORE_COUNT)g->source_lore_order[g->source_lore_length++]=(uint8_t)best;
+        deeds_note(g,DEED_EVENT_LORE,best);
+        if(!source)g->hero.xp+=2;
+        char message[256];snprintf(message,sizeof message,"The Wanderer discovered the record %s.",p.title);
+        chronicle_player(g,-1,100+best,source?message:p.title);game_history(g,p.title);
+        if(source){snprintf(message,sizeof message,"%s: %s (+1 praise)",p.title,p.text);game_notice_for(g,message,10);}
+        else game_notice(g,"A page has been added to the chronicle.");
+    }
     return best;
+}
+void landmarks_discovery_step(Game *g){
+    if(!g->terrain->reference_grid||g->mode!=STORY)return;
+    /* R39 gather-fragment automatically collects within 1.7m, without
+       interrupting movement or opening a blocking desktop-style modal. */
+    landmarks_collect(g,1.7f);
+    for(int i=0;i<TOWN_COUNT;i++)if(!(g->source_village_mask&(1u<<i))&&
+        xzdist(town_defs[i].pos,g->hero.body.pos)<86.f){
+        g->source_village_mask|=1u<<i;
+        char text[96];snprintf(text,sizeof text,"%s discovered! Waystone unlocked.",town_defs[i].name);
+        game_notice(g,text);
+        snprintf(text,sizeof text,"The Wanderer discovered %s.",town_defs[i].name);
+        chronicle_player(g,i,400+i,text);game_history(g,text);
+    }
+}
+int landmarks_waystones(const Game *g,Waystone *out){
+    bool source=g->terrain->reference_grid;int n=0;
+    out[n++]=(Waystone){"The Stone Circle",V3(0,0,source?8:-3)};
+    for(int k=0;k<SHRINE_COUNT;k++)if(g->shrine_solved&(1u<<k))
+        out[n++]=(Waystone){shrine_defs[k].title,V3(shrine_defs[k].x,0,shrine_defs[k].z)};
+    for(int k=0;k<TOWN_COUNT;k++){
+        Vec3 p=town_defs[k].pos;
+        if(source?(g->source_village_mask&(1u<<k))!=0:!g->towns[k].destroyed&&deeds_chart_seen(g,p.x,p.z))
+            out[n++]=(Waystone){town_defs[k].name,p};
+    }
+    return n;
+}
+bool landmarks_waystone_travel(Game *g,int index){
+    Waystone stops[1+SHRINE_COUNT+TOWN_COUNT];int n=landmarks_waystones(g,stops);
+    if(index<0||index>=n||!g->terrain->reference_grid||(g->mode!=STORY&&g->mode!=SANDBOX))return false;
+    if((g->ring_started&~g->ring_cleared)||g->pilgrimage.count){game_notice_for(g,"The ink ring holds you here.",3);return false;}
+    Vec3 p=stops[index].pos;if(index)p.z+=3;
+    p.y=terrain_height(g->terrain,p.x,p.z);
+    g->hero.body.pos=p;g->hero.body.velocity=V3(0,0,0);g->hero.body.grounded=true;
+    g->hero_drive=(BodyDrive){0};
+    char message[96];snprintf(message,sizeof message,"You glide to %s.",stops[index].name);game_notice_for(g,message,3);
+    return true;
 }
 static bool shrine_done(Game const *g,int idx){
     int n=0;
@@ -175,14 +256,14 @@ void landmarks_tick(Game *g){
    spherical additive halo. The same discovery bit controls body, halo
    and light, so collection cannot leave a ghost light behind. */
 bool landmark_fragment_light(const Game *g,int index,Vec3 *position){
-    if(index<0||index>=LORE_COUNT||(g->lore_found&(1u<<index))||
+    if(index<0||index>=landmarks_lore_total(g)||landmarks_lore_found(g,index)||
        (g->mode!=STORY&&g->mode!=SANDBOX))return false;
-    const LorePage *l=&lore_pages[index];
-    *position=V3(l->x,terrain_height(g->terrain,l->x,l->z)+1.f,l->z);
+    LorePage l=landmarks_lore_page(g,index);
+    *position=V3(l.x,terrain_height(g->terrain,l.x,l.z)+1.f,l.z);
     return true;
 }
 void landmark_fragment_glow(Mesh *mesh,const Game *g,Vec3 focus,float reach){
-    for(int i=0;i<LORE_COUNT;i++){
+    for(int i=0;i<landmarks_lore_total(g);i++){
         Vec3 p;if(!landmark_fragment_light(g,i,&p)||xzdist(focus,p)>reach)continue;
         p.y-=.2f-.12f*sinf(g->time*2);
         size_t first=mesh->count;
@@ -194,7 +275,7 @@ void landmark_fragment_glow(Mesh *mesh,const Game *g,Vec3 focus,float reach){
 }
 void landmarks_draw(Mesh *m,const Game *g,Vec3 focus,float reach){
     if(g->mode!=STORY&&g->mode!=SANDBOX)return;
-    for(int i=0;i<LORE_COUNT;i++){
+    for(int i=0;i<landmarks_lore_total(g);i++){
         Vec3 p;if(!landmark_fragment_light(g,i,&p)||xzdist(focus,p)>reach)continue;
         p.y-=.2f-.12f*sinf(g->time*2);
         float turn=g->time*1.1f;Vec3 side=vmul(V3(sinf(turn),0,cosf(turn)),.34f);

@@ -84,7 +84,7 @@ void deeds_refresh(Game *g) {
              awake = 0;
     for (int i = 0; i < g->object_count && i < MAX_OBJECTS; i++) {
         const WorldObject *o = &g->objects[i];
-        if (o->kind == OBJECT_SPROUT) {
+        if (o->kind == (g->terrain->reference_grid?OBJECT_WITHERED:OBJECT_SPROUT)) {
             shrubs++;
             awake += o->active && o->growth >= .9f;
         }
@@ -94,9 +94,9 @@ void deeds_refresh(Game *g) {
     award(g, DEED_DO_DRUM, d->drums >= 15, &recent);
     award(g, DEED_RING_BREAKER, rings >= 3, &recent);
     award(g, DEED_MARGIN_MASTER, rings >= INK_RING_COUNT, &recent);
-    award(g, DEED_RESTORER, bit_count(g->shrine_solved & 15u) >= 4, &recent);
+    award(g, DEED_RESTORER, g->terrain->reference_grid?bit_count(g->shrine_solved&255u)>=8:bit_count(g->shrine_solved & 15u) >= 4, &recent);
     award(g, DEED_GREEN_PAW, shrubs > 0 && awake == shrubs, &recent);
-    award(g, DEED_BOOKWORM, landmarks_lore_count(g) >= LORE_COUNT, &recent);
+    award(g, DEED_BOOKWORM, landmarks_lore_count(g) >= landmarks_lore_total(g), &recent);
     award(g, DEED_CARTOGRAPHER, deeds_chart_fraction(g) >= .5f, &recent);
     award(g, DEED_CUSTOMER, d->purchases >= 5, &recent);
     award(g, DEED_TURN_BACK, d->rewinds >= 3, &recent);
@@ -147,7 +147,7 @@ void deeds_note(Game *g, DeedEvent event, int value) {
         d->foe_kinds |= guide_bit(value);
         break;
     case DEED_EVENT_LORE:
-        if ((unsigned)value < LORE_COUNT && d->praise < UINT16_MAX)
+        if (value>=0&&value<landmarks_lore_total(g) && d->praise < UINT16_MAX)
             d->praise++;
         break;
     case DEED_EVENT_HEARTS:

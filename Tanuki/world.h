@@ -513,6 +513,8 @@ typedef struct {
     uint16_t citizen_injury_count;
     _Alignas(8) ResidentRoute resident_routes[MAX_CREATURES];
     _Alignas(8) uint32_t civic_plot_mask[TOWN_COUNT]; /* built source streetscape blueprints */
+    _Alignas(8) uint32_t source_lore_extra;
+    uint8_t source_lore_order[41],source_lore_length,source_village_mask;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

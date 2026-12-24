@@ -1381,6 +1381,7 @@ void game_step(Game *g, MoveInput in, float dt) {
     if (g->mode != SANDBOX && g->mode != TRAINING) {
         dungeon_tick(g);
         landmarks_tick(g);
+        landmarks_discovery_step(g);
     }
     if (g->mode == SANDBOX)
         creative_tick(g);
@@ -1434,7 +1435,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 47 };
+enum { C_SAVE_VERSION = 48 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1459,6 +1460,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 47 && h.size == offsetof(Game,source_lore_extra)) ||
                (h.version == 46 && h.size == offsetof(Game,civic_plot_mask)) ||
                (h.version == 45 && h.size == offsetof(Game,resident_routes)) ||
                (h.version == 44 && h.size == offsetof(Game,wildlife_experience)) ||
@@ -1521,6 +1523,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     if(h.version<39)for(int i=0;i<tmp.creature_count;i++)tmp.creatures[i].name_key=0;
     for(int i=0;i<TRADE_ROUTE_COUNT;i++)if(tmp.civic_pending[i]>trade_routes[i].quota+3)return false;
     for(int i=0;i<TOWN_COUNT;i++)if(tmp.civic_stalls[i]>1)return false;
+    if(tmp.source_lore_length>SOURCE_LORE_COUNT||(tmp.source_lore_extra>>13)||(tmp.source_village_mask>>TOWN_COUNT))return false;
     if(tmp.cold_count>COLD_CITIZEN_LIMIT)return false;
     for(int i=0;i<tmp.cold_count;i++){const ColdCitizen *p=&tmp.cold_people[i];if(!p->life.live)continue;
         if(p->town>=TOWN_COUNT||(p->species>AMPERSAND&&p->species!=FROG)||p->role>=96||p->life.stage>LIFE_ELDER||!p->life.id||
@@ -1610,6 +1613,10 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         tmp.hero.body.pos.y = fmaxf(tmp.hero.body.pos.y, ruin_floor);
     *g = tmp;
     g->terrain = terrain;
+    if(h.version<48){
+        for(int j=0;j<LORE_COUNT;j++)if(g->lore_found&(1u<<j))g->source_lore_order[g->source_lore_length++]=j;
+        for(int j=0;j<TOWN_COUNT;j++)if(deeds_chart_seen(g,town_defs[j].pos.x,town_defs[j].pos.z))g->source_village_mask|=1u<<j;
+    }
     if(h.version<47){
         size_t n;const SourceCivicPlot *p=civic_source_plots(&n);
         for(size_t j=0;j<n;j++)if((p[j].role==CIVIC_PLOT_STALL&&p[j].bit==0&&g->civic_stalls[p[j].town])||

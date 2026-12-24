@@ -1,0 +1,9 @@
+# R39 discovery parity (0.127)
+
+The original living-world registry contains 41 real fragments, rather than the previous 28 C pages. Added all six settlement tales, four Covenant/Margin records and three witness records, with their original text and positions. The initial 28 retain their save identities; new fragments extend a compact persisted bitset and an ordered journal list. The native update automatically gathers one nearest previously-uncollected fragment within 1.7 m, matching R39, without opening a modal. Source collection grants one praise and a chronicle entry, not extra XP. Bookworm now requires the full registry.
+
+The ordinary living-world objectives tab uses the original sixteen optional quests, their source names and descriptions, and three ruin rows with completion, relic and secret status. Current completion checks use the native ring, realm, village, lore, tree and witness state. Village discovery uses the original 86 m distance and unlocks waystones. The original stone circle is at (0, 8), other waystone arrivals offset three metres, and sealed rings block travel. Source town visits persist.
+
+Save v48 migrates v47 and earlier supported files, reconstructing prior fragment order where only a bitmask existed and retaining previously charted towns. Older gameplay retained a different manual lore interaction in the non-reference fallback. Source focused campaign and exact ruin dialogue/progression remain separate from the living-world objective list.
+
+The Lisp exporter executes original gather-fragment at 164 positions including duplicates and near/far attempts, traverses all 41 pages, and exports original quest metadata. The native test verifies identity, discovery order, correct praise, journal rows, save/reload, and waystone use. Full integrated campaign and visual equivalence remain to be verified.

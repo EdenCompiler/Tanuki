@@ -1,3 +1,4 @@
+#include "landmarks.h"
 #include "gear.h"
 #include "combat.h"
 #include "soundscape.h"
@@ -822,7 +823,7 @@ const GlyphRank *magic_rank_data(int rank){return &glyph_ranks[(int)clampf(rank,
 static const GlyphRank *glyph_rank(const Game *game){return magic_rank_data(spell_rank(game));}
 static unsigned count_bits(uint32_t bits){unsigned n=0;while(bits){bits&=bits-1;n++;}return n;}
 unsigned magic_progression_score(const Game *g){
-    unsigned score=3*count_bits(g->shrine_solved)+count_bits(g->lore_found)+g->deeds.foes/3;
+    unsigned score=3*count_bits(g->shrine_solved)+landmarks_lore_count(g)+g->deeds.foes/3;
     for(int i=0;i<TOWN_COUNT;i++)score+=g->towns[i].trust>=25;
     return score;
 }
