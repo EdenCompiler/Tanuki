@@ -237,7 +237,7 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
                               (make-site :x x :z z :radius 5.0 :ramp 2.0 :height crown)))
                  (:stamp (list (make-site :x x :z z :radius 2.5 :ramp 5.0 :height base))))))
 
-(defun mesh-height-sampler (mesh size cells)
+(defun mesh-height-sampler-generic (mesh size cells)
   "Sample the actual triangle planes: renderer and physics use the same
    diagonal (b--c), not bilinear interpolation or the analytical noise."
   (let ((vertices (mesh-data-vertices mesh))
@@ -256,6 +256,44 @@ Hollow a plateau stands as high as its region's lift, so a ring in the peaks is 
         (if (<= (+ u v) 1f0)
             (+ ha (* u (- hb ha)) (* v (- hc ha)))
             (+ hd (* (- 1f0 u) (- hc hd)) (* (- 1f0 v) (- hb hd))))))))
+
+(defun mesh-height-sampler-fast (mesh size cells)
+  "Exact collision plane sampler with typed vertex and coordinate math."
+  (let* ((vertices (mesh-data-vertices mesh))
+         (stride (1+ cells)) (half (* .5f0 (float size 1f0)))
+         (end (float cells 1f0)) (scale (/ end (float size 1f0))))
+    (declare (type (simple-array single-float (*)) vertices)
+             (type fixnum stride cells) (type single-float half end scale))
+    (lambda (x z)
+      (let* ((x (float x 1f0)) (z (float z 1f0))
+             (gx (max 0f0 (min end (* (+ x half) scale))))
+             (gz (max 0f0 (min end (* (+ z half) scale))))
+             (i (min (1- cells) (floor gx))) (j (min (1- cells) (floor gz)))
+             (u (- gx (float i 1f0))) (v (- gz (float j 1f0)))
+             (a (* +vertex-floats+ (+ i (* j stride))))
+             (b (+ a +vertex-floats+)) (c (+ a (* stride +vertex-floats+)))
+             (d (+ c +vertex-floats+))
+             (ha (aref vertices (1+ a))) (hb (aref vertices (1+ b)))
+             (hc (aref vertices (1+ c))) (hd (aref vertices (1+ d))))
+        (declare (type fixnum i j a b c d) (type single-float x z gx gz u v ha hb hc hd))
+        (if (<= (+ u v) 1f0)
+            (+ ha (* u (- hb ha)) (* v (- hc ha)))
+            (+ hd (* (- 1f0 u) (- hc hd)) (* (- 1f0 v) (- hb hd))))))))
+
+(defun mesh-height-sampler (mesh size cells)
+  "Stock queries use the exact typed plane kernel. The mobile path retains
+   its established float coercion, while desktop nonstandard calls retain the
+   previous generic function's behavior."
+  (cond ((member :leaf-mobile-build *features*)
+         (mesh-height-sampler-fast mesh size cells))
+        ((and (typep size 'single-float) (typep cells 'fixnum))
+         (let ((fast (mesh-height-sampler-fast mesh size cells))
+               (generic (mesh-height-sampler-generic mesh size cells)))
+           (lambda (x z)
+             (if (and (typep x 'single-float) (typep z 'single-float))
+                 (funcall fast x z)
+                 (funcall generic x z)))))
+        (t (mesh-height-sampler-generic mesh size cells))))
 
 (defun world-grid-mesh (height-fn size cells ground)
   "Build once; finite-difference normals reuse cached elevations."

@@ -1,53 +1,9 @@
-;;;; Per-item native HUD mesh cache; no visual simplification.
+;;;; Per-item native HUD mesh cache; uses the shared typed UI tessellator.
 (in-package :leaf-gl)
-(defun tessellate-ui-items (items)
-  "Pure batching of text, rectangular cards and generated vector shapes."
-  (let ((out (make-array (if (cdr items) 65536 512) :element-type 'single-float :adjustable t :fill-pointer 0)))
-    (labels ((vertex (x y u v color)
-               (with-v4 (r g b a) color
-                 (vector-push-extend (float x 1f0) out) (vector-push-extend (float y 1f0) out)
-                 (vector-push-extend (float u 1f0) out) (vector-push-extend (float v 1f0) out)
-                 (vector-push-extend r out) (vector-push-extend g out)
-                 (vector-push-extend b out) (vector-push-extend a out)))
-             (quad (x y w h uv color)
-               (destructuring-bind (u0 v0 u1 v1) uv
-                 (let ((x1 (+ x w)) (y1 (+ y h)))
-                   (vertex x y u0 v0 color) (vertex x1 y u1 v0 color) (vertex x y1 u0 v1 color)
-                   (vertex x1 y u1 v0 color) (vertex x1 y1 u1 v1 color) (vertex x y1 u0 v1 color))))
-             (polygon (points color)
-               (when (>= (length points) 3)
-                 (destructuring-bind (u v &rest ignored) (solid-uv)
-                   (declare (ignore ignored))
-                   (if (ui-convex-p points)
-                       (loop for (b c) on (rest points) while c
-                             do (vertex (caar points) (cadar points) u v color)
-                                (vertex (first b) (second b) u v color)
-                                (vertex (first c) (second c) u v color))
-                       (let* ((outline (shape-ccw points)) (vec (coerce outline 'vector)))
-                         (dolist (triangle (shape-triangulate outline))
-                           (dolist (idx triangle)
-                             (let ((p (aref vec idx))) (vertex (first p) (second p) u v color))))))))))
-      (dolist (item items)
-        (ecase (first item)
-          (:rect (destructuring-bind (x y w h color) (rest item) (quad x y w h (solid-uv) color)))
-          (:round (destructuring-bind (x y w h r color) (rest item) (polygon (round-points x y w h r) color)))
-          (:disc (destructuring-bind (x y r color) (rest item)
-                   (let ((segments (min 80 (max 12 (ceiling (* 7.1 (sqrt (max 0.0 r))))))))
-                     (polygon (loop for i below segments for a = (* 6.2831853 (/ (float i 1f0) segments))
-                                    collect (list (+ x (* r (cos a))) (+ y (* r (sin a))))) color))))
-          (:poly (destructuring-bind (points color) (rest item) (polygon points color)))
-          (:gradient-triangle
-           (destructuring-bind (points colors) (rest item)
-             (destructuring-bind (u v &rest ignored) (solid-uv)
-               (declare (ignore ignored))
-               (loop for p in points for c in colors
-                     do (vertex (first p) (second p) u v c)))))
-          (:text (destructuring-bind (x y scale string color) (rest item)
-                   (loop for char across string for i from 0
-                         unless (char= char #\Space)
-                           do (quad (+ x (* i 6 scale) (- scale)) y (* 8 scale) (* 8 scale) (glyph-uv char (>= scale 2.4)) color)))))))
-    (coerce out '(simple-array single-float (*)))))
-
+;; An older portable manifest may be used during incremental builds.
+;; The shared font module in a current build supplies this explicitly.
+(unless (fboundp (quote tessellate-ui-items))
+  (setf (symbol-function (quote tessellate-ui-items)) (symbol-function (quote ui-vertices))))
 (defvar *r12-ui-cache* (make-hash-table :test #'equalp))
 (defvar *r12-ui-cache-bytes* 0)
 (defvar *r12-ui-hits* 0)

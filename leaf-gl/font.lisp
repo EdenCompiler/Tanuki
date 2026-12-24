@@ -49,15 +49,26 @@
                   (when (and (not (zerop sign)) (/= turn sign)) (return-from ui-convex-p nil))
                   (setf sign turn))))))))))
 
-(defun ui-vertices (items)
-  "Pure batching of text, rectangular cards and generated vector shapes."
-  (let ((out (make-array 65536 :element-type 'single-float :adjustable t :fill-pointer 0)))
+(defun tessellate-ui-items (items)
+  "Pack identical ordered UI triangles into a typed contiguous buffer. Reserve eight floats at a time instead of eight adjustable-vector pushes."
+  (let ((out (make-array (if (cdr items) 65536 512) :element-type 'single-float))
+        (cursor 0))
+    (declare (type (simple-array single-float (*)) out) (type fixnum cursor))
     (labels ((vertex (x y u v color)
+               (when (> (+ cursor 8) (length out))
+                 (let ((new (make-array (* 2 (length out)) :element-type 'single-float)))
+                   (replace new out :end2 cursor)
+                   (setf out new)))
                (with-v4 (r g b a) color
-                 (vector-push-extend (float x 1f0) out) (vector-push-extend (float y 1f0) out)
-                 (vector-push-extend (float u 1f0) out) (vector-push-extend (float v 1f0) out)
-                 (vector-push-extend r out) (vector-push-extend g out)
-                 (vector-push-extend b out) (vector-push-extend a out)))
+                 (setf (aref out cursor) (float x 1f0)
+                       (aref out (+ cursor 1)) (float y 1f0)
+                       (aref out (+ cursor 2)) (float u 1f0)
+                       (aref out (+ cursor 3)) (float v 1f0)
+                       (aref out (+ cursor 4)) r
+                       (aref out (+ cursor 5)) g
+                       (aref out (+ cursor 6)) b
+                       (aref out (+ cursor 7)) a)
+                 (incf cursor 8)))
              (quad (x y w h uv color)
                (destructuring-bind (u0 v0 u1 v1) uv
                  (let ((x1 (+ x w)) (y1 (+ y h)))
@@ -95,4 +106,8 @@
                    (loop for char across string for i from 0
                          unless (char= char #\Space)
                            do (quad (+ x (* i 6 scale) (- scale)) y (* 8 scale) (* 8 scale) (glyph-uv char (>= scale 2.4)) color)))))))
-    (coerce out '(simple-array single-float (*)))))
+    (if (= cursor (length out)) out (subseq out 0 cursor))))
+
+
+(defun ui-vertices (items)
+  (tessellate-ui-items items))

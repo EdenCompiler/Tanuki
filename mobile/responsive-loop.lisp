@@ -28,10 +28,10 @@
 (defvar *r38-hud-source* nil)
 (defvar *r38-hud-pack-ms* 0f0)
 (defun combine-mobile-ui (hud overlay)
+  (setf *r38-hud-pack-ms* 0f0)
   (if (and (eq hud *r12-combined-hud*) (eq overlay *r12-combined-touch*))
       *r12-combined-ui*
       (let ((base hud))
-        (setf *r38-hud-pack-ms* 0f0)
         (when (and *playing* hud leaf-gl::*gles*)
           (unless (eq hud *r38-hud-source*)
             (let ((start (get-internal-real-time)))

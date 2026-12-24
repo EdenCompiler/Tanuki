@@ -3,52 +3,15 @@
 (in-package :leaf)
 
 (in-package :tanuki)
-(defun world-of-kind (world kind)
-  "Cache ordered kind queries per immutable entity snapshot, never expose shared list spines."
-  (if (not *world-query-cache*)
-      (remove-if-not (lambda (e) (eq (entity-kind e) kind)) (world-entity-list world))
-      (let* ((entities (world-entities world))
-             (index (or (gethash :r13-kind-index *world-query-cache*)
-                        (setf (gethash :r13-kind-index *world-query-cache*) (make-hash-table :test #'eq))))
-             (kinds (or (gethash entities index)
-                        (let ((table (make-hash-table :test #'eq)))
-                          (dolist (e (world-entity-list world))
-                            (push e (gethash (entity-kind e) table)))
-                          (maphash (lambda (k v) (setf (gethash k table) (nreverse v))) table)
-                          (setf (gethash entities index) table)))))
-        (copy-list (gethash kind kinds)))))
+;; WORLD-OF-KIND and WORLD-PUT are owned by the base world module and
+;; performance-r16's incremental snapshot index. Reinstalling R13's older
+;; whole-map versions here (loaded last on Android) disabled delta tracking.
 
 (defun world-set-flag (world key value)
   ;; The same immutable value already installed requires no trie allocation.
   (multiple-value-bind (old present) (pmap-get (world-flags world) key)
     (if (and present (eql old value)) world
         (world-with world :flags (pmap-put (world-flags world) key value)))))
-
-(defun world-put (world entity)
-  (if (eq entity (world-entity world (entity-id entity))) world
-      (world-with world :entities (pmap-put (world-entities world) (entity-id entity) entity))))
-
-(defun mesh-height-sampler (mesh size cells)
-  "Exact collision plane sampler with typed vertex and coordinate math."
-  (let* ((vertices (mesh-data-vertices mesh))
-         (stride (1+ cells)) (half (* .5f0 (float size 1f0)))
-         (end (float cells 1f0)) (scale (/ end (float size 1f0))))
-    (declare (type (simple-array single-float (*)) vertices)
-             (type fixnum stride cells) (type single-float half end scale))
-    (lambda (x z)
-      (let* ((gx (max 0f0 (min end (* (+ (float x 1f0) half) scale))))
-             (gz (max 0f0 (min end (* (+ (float z 1f0) half) scale))))
-             (i (min (1- cells) (floor gx))) (j (min (1- cells) (floor gz)))
-             (u (- gx (float i 1f0))) (v (- gz (float j 1f0)))
-             (a (* +vertex-floats+ (+ i (* j stride))))
-             (b (+ a +vertex-floats+)) (c (+ a (* stride +vertex-floats+)))
-             (d (+ c +vertex-floats+))
-             (ha (aref vertices (1+ a))) (hb (aref vertices (1+ b)))
-             (hc (aref vertices (1+ c))) (hd (aref vertices (1+ d))))
-        (declare (type fixnum i j a b c d) (type single-float gx gz u v ha hb hc hd))
-        (if (<= (+ u v) 1f0)
-            (+ ha (* u (- hb ha)) (* v (- hc ha)))
-            (+ hd (* (- 1f0 u) (- hc hd)) (* (- 1f0 v) (- hb hd))))))))
 
 (in-package :leaf-gl)
 (defvar *r13-uniform-context* nil)
