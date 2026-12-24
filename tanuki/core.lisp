@@ -123,8 +123,14 @@ so a spell that is rewound and cast again cannot farm praise."
 (defparameter +core-mod+
   (define-mod core (:author "Dev" :version "1.0" :doc "The verbs, nouns and effects of the base game.")
     ;; effects: how the world changes
-    (add-effect :set-prop (lambda (world fx) (destructuring-bind (id key value) (rest fx)
-                                               (world-update world id (lambda (e) (entity-with-prop (entity-with-prop e key value) :changed (world-time world)))))))
+    (add-effect :set-prop
+                (lambda (world fx)
+                  (destructuring-bind (id key value) (rest fx)
+                    (let* ((before (world-entity world id))
+                           (next (world-update world id (lambda (e) (entity-with-prop (entity-with-prop e key value) :changed (world-time world))))))
+                      (if (and before (eq key :lit) value (not (entity-prop before :lit)))
+                          (lantern-pigment next (world-entity next id))
+                          next)))))
     (add-effect :move     (lambda (world fx) (destructuring-bind (id pos) (rest fx)
                                                (world-update world id (lambda (e)
                                                  (let ((distance (xz-distance pos (entity-pos e))))
@@ -145,7 +151,7 @@ so a spell that is rewound and cast again cannot farm praise."
     (add-effect :story    #'handle-story)
 
     ;; verbs that act on the world
-    (affect-word :light :lantern :lit "(LIGHT lantern) lights a lantern within reach.")
+    (affect-word :light :lantern :lit "(LIGHT lantern) lights a lantern within reach and restores its surroundings.")
     (affect-word :bloom '(:sprout :withered) :bloom "(BLOOM thing) wakes a sprout or a withered tree; living color spreads around it. A tree's thanks is PRAISE."
                  :extra-effects (lambda (e)
                                   (if (eq (entity-kind e) :withered)

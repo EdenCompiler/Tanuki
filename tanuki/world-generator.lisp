@@ -925,6 +925,7 @@
     (setf base (world-set-flag (world-set-flag (world-set-flag base :campaign-atlas-region id)
                                               :campaign-atlas-snapshots snapshots)
                                 (list :campaign-atlas-visited id) t))
+    (when saved (setf base (repair-lantern-pigment base)))
     (let* ((position (or (getf saved :last-position) (v3 0f0 0f0 8f0)))
            (x (v3-x position)) (z (v3-z position)) (ground (terrain-height (game-terrain g) x z)))
       (game-with g :world (reveal-around (physics-clear-player base) x z) :player (make-player :pos (v3 x ground z) :yaw 2.44f0)

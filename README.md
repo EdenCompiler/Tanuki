@@ -2,7 +2,11 @@
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R45 — Learned adventure (campaign preview)
+## R46 — Lantern restoration (campaign preview)
+
+Every lit lantern now restores its surroundings, and finishing an authored group restores one broad connected patch without bypassing shrine requirements. Older saves are repaired. See [R46 lantern restoration](docs/R46-LANTERN-RESTORATION.md).
+
+### R45 — Learned adventure
 
 Independent Mandala and Loom mastery, discoverable knowledge, real character attributes, authored equipment builds, adaptive enemies and a new illustrated character record. The quest journal links earned research, the world and player decisions. See the [R45 progression guide](docs/R45-INTEGRATED-PROGRESSION.md).
 

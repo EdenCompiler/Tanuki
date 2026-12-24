@@ -395,13 +395,61 @@ and saved world zones, not a screen filter or a global saturation slider."
          (old (campaign-color-state world region))
          (site (list :campaign-pigment region (float x 1f0) (float z 1f0) (float radius 1f0))))
     (if (and (world-flag world site) (or (not complete) (eq old :complete)))
-        world
+        (world-add-zone world x z radius)
         (let* ((w (world-set-flag (world-add-zone world x z radius) site t))
                (progress (if (or complete (eq old :complete)) :complete (1+ (if (integerp old) old 0))))
                (w (world-set-flag w key progress)))
           (world-flourish
            (world-flourish w :shock x z :size (min 30f0 (* .35f0 radius)) :hue :gold :life 2.5)
            :pillar x z :size 3f0 :hue :leaf :life 2.2)))))
+(defun lantern-pigment-group (e)
+  "A stable authored cluster. Grouping by tag, not proximity, keeps nearby
+separate puzzles independent and survives a saved/reloaded district."
+  (loop for key in '(:shrine :campaign-object :adventure-object :adventure-secret :pilgrim-site :pilgrim)
+        for tag = (entity-prop e key) when tag return (cons key tag)))
+(defun lantern-pigment-region (world)
+  (if (fboundp 'campaign-atlas-region-id) (campaign-atlas-region-id world) :quoted-valley))
+(defun lantern-pigment-site (world x z radius &key quiet)
+  "Use the same persistent spatial restoration as the story, not a second
+render-only color system. Repair old saves without replaying effects."
+  (if (not (campaign-chromatic-mode-p world)) world
+      (let* ((region (lantern-pigment-region world))
+             (old-zones (world-zones world))
+             (w (campaign-restore-color world region x z radius)))
+        (if (and quiet (not (eq old-zones (world-zones w))))
+            (world-with w :vfx (world-vfx world)
+                          :zones (cons (v4 (float x 1f0) (- (world-time w) 3f0)
+                                           (float z 1f0) (float radius 1f0))
+                                       (cdr (world-zones w))))
+            w))))
+(defun lantern-pigment (world lantern &key quiet)
+  "Every successfully lit lantern restores its immediate surroundings. All
+lamps of one authored cluster restore a larger connected district patch.
+This never grants the shrine's solved flag, rank, reward or prerequisite."
+  (unless (and (campaign-chromatic-mode-p world) lantern
+               (eq (entity-kind lantern) :lantern) (entity-prop lantern :lit))
+    (return-from lantern-pigment world))
+  (let* ((p (entity-pos lantern)) (group (lantern-pigment-group lantern))
+         (w (lantern-pigment-site world (v3-x p) (v3-z p) 12f0 :quiet quiet)))
+    (when group
+      (let ((members (remove-if-not (lambda (e) (equal group (lantern-pigment-group e)))
+                                     (world-of-kind w :lantern))))
+        (when (and (>= (length members) 2) (every (lambda (e) (entity-prop e :lit)) members))
+          (let* ((n (float (length members) 1f0))
+                 (x (/ (reduce #'+ members :key (lambda (e) (v3-x (entity-pos e)))) n))
+                 (z (/ (reduce #'+ members :key (lambda (e) (v3-z (entity-pos e)))) n))
+                 (center (v3 x 0f0 z))
+                 (radius (+ 17f0 (reduce #'max members :key (lambda (e) (xz-distance center (entity-pos e)))))))
+            (setf w (lantern-pigment-site w x z radius :quiet quiet))))))
+    w))
+(defun repair-lantern-pigment (world)
+  "Migration for already-lit R42–R45 saves and lazily loaded atlas snapshots.
+Stable coordinates and deduplicated sites make repeated loads idempotent."
+  (if (campaign-chromatic-mode-p world)
+      (reduce (lambda (w e) (lantern-pigment w e :quiet t))
+              (world-of-kind world :lantern) :initial-value world)
+      world))
+
 (defun campaign-chromatic-mode-p (world)
   (or (world-flag world :campaign) (world-flag world :campaign-active)
       (world-flag world :campaign-atlas-region)

@@ -246,6 +246,6 @@
           (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))
         (c:build-shared-library output :lisp-files (nreverse objects) :init-name "init_leaf_r12"))))
 (when (and *cross-target* (not (uiop:getenv "LEAF_R12_OUTPUT")))
-  (with-open-file (out "dist/android/leaf_r12-r45.ok" :direction :output :if-exists :supersede) (write-line "R45" out)))
+  (with-open-file (out "dist/android/leaf_r12-r46.ok" :direction :output :if-exists :supersede) (write-line "R46" out)))
 (format t "~&R12 native runtime ready.~%")
 (ext:quit)

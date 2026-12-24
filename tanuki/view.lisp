@@ -886,12 +886,23 @@ It is the same world region and height used by live field collision."
   (- (sqrt (+ (expt (- x (v4-x zone)) 2) (expt (- z (v4-z zone)) 2))) (v4-w zone)))
 
 (defun game-zones (g)
-  "At most eight zones (the shader loop's actual limit): the ones nearest the tanuki, since a restored patch far away is lost in the haze
-anyway. Each grows over two seconds."
+  "Eight actual shader slots. Select effective (growing) radii nearest the
+camera/player, omitting small zones fully covered by a selected broader
+one. Thus a completed lantern cluster or shrine consumes one slot, not
+one per lamp; its old smaller patches stay visible while it expands."
   (let* ((time (game-time g)) (pos (player-pos (game-player g)))
-         (zones (sort (copy-list (world-zones (game-world g))) #'< :key (lambda (z) (zone-gap z (v3-x pos) (v3-z pos))))))
-    (mapcar (lambda (z) (v4 (v4-x z) 0.0 (v4-z z) (* (v4-w z) (smoothstep 0.0 2.5 (- time (v4-y z))))))
-            (subseq zones 0 (min 8 (length zones))))))
+         (zones (loop for z in (world-zones (game-world g))
+                      for radius = (* (v4-w z) (smoothstep 0f0 2.5f0 (- time (v4-y z))))
+                      when (> radius .0001f0) collect (v4 (v4-x z) 0f0 (v4-z z) radius)))
+         (zones (stable-sort zones #'< :key (lambda (z) (zone-gap z (v3-x pos) (v3-z pos)))))
+         (selected nil))
+    (dolist (zone zones (nreverse selected))
+      (unless (some (lambda (large)
+                      (<= (+ (v4-w zone) (sqrt (+ (expt (- (v4-x zone) (v4-x large)) 2)
+                                                   (expt (- (v4-z zone) (v4-z large)) 2))))
+                          (v4-w large))) selected)
+        (push zone selected)
+        (when (= (length selected) 8) (return (nreverse selected)))))))
 
 (defun clock->time (g clock-stamp)
   "The frame time (game time) at which a world-clock stamp happened, so emitters can start on cue."
