@@ -13,12 +13,27 @@ static const ResidentMind *read_mind(const Game *g,const Creature *c){
     const ResidentLife *l=life_record(g,c);if(!l)return NULL;
     const ResidentMind *m=&g->resident_minds[c-g->creatures];return m->id==l->id?m:NULL;
 }
+void resident_mind_observe_activity(Game *g,Creature *c){
+    if(!g->terrain->reference_grid)return;
+    ResidentMind *m=mind(g,c);if(!m)return;
+    m->activity=(uint8_t)resident_reference_activity(g,c,life_record(g,c));m->activity_valid=1;
+}
+int resident_mind_activity(const Game *g,const Creature *c,const ResidentLife *l){
+    const ResidentMind *m=read_mind(g,c);
+    return m&&m->activity_valid==1&&m->activity<=3?m->activity:resident_reference_activity(g,c,l);
+}
 static const Creature *by_id(const Game *g,uint32_t id,int town){
     if(!id)return NULL;
     for(int i=0;i<g->creature_count;i++){
         const Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
         if(l&&l->id==id&&c->town==town)return c;
     }
+    return NULL;
+}
+static const ColdCitizen *cold_by_id(const Game *g,uint32_t id,int town){
+    if(!id)return NULL;
+    for(int i=0;i<g->cold_count;i++){const ColdCitizen *p=&g->cold_people[i];
+        if(p->life.live&&!p->journey&&p->town==town&&p->life.id==id)return p;}
     return NULL;
 }
 static bool same_space(const Game *g,const Creature *a,const Creature *b){
@@ -42,15 +57,16 @@ const Creature *resident_friend(const Game *g,const Creature *c){
     if(!m)return NULL;
     for(int k=0;k<5;k++){
         const ResidentContact *q=&m->contacts[k];
-        if(q->strength<=value)continue;
+        if(g->terrain->reference_grid?q->strength<2:q->strength<=value)continue;
         const Creature *p=by_id(g,q->id,c->town);
-        if(p){best=p;value=q->strength;}
+        if(p){best=p;value=q->strength;if(g->terrain->reference_grid)return best;}
+        if(g->terrain->reference_grid&&cold_by_id(g,q->id,c->town))return NULL;
     }
     return best;
 }
 unsigned resident_friend_count(const Game *g,const Creature *c){
     const ResidentMind *m=read_mind(g,c);unsigned count=0;if(!m)return 0;
-    for(int k=0;k<5;k++)if(m->contacts[k].strength>=2&&by_id(g,m->contacts[k].id,c->town))count++;
+    for(int k=0;k<5;k++)if(m->contacts[k].strength>=2&&(by_id(g,m->contacts[k].id,c->town)||(g->terrain->reference_grid&&cold_by_id(g,m->contacts[k].id,c->town))))count++;
     return count;
 }
 unsigned resident_danger_count(const Game *g,const Creature *c){
@@ -89,8 +105,53 @@ void resident_mind_threat(Game *g,Creature *c,Vec3 point){
         remember(g,q,point,false); /* no relay */
     }
 }
+/* In the source, a meeting moves that contact to the head of a bounded list.
+   Reciprocal meetings are processed in stable entity order, once per civic turn. */
+static void source_meet(ResidentMind *m,uint32_t id,float now){
+    ResidentContact next[5]={0};unsigned count=1,strength=0;
+    for(int k=0;k<5;k++){
+        ResidentContact q=m->contacts[k];if(q.id==id){strength=q.strength;continue;}
+        if(q.id&&count<5)next[count++]=q;
+    }
+    next[0]=(ResidentContact){id,now,(uint8_t)fminf(10,strength+1)};
+    memcpy(m->contacts,next,sizeof next);
+}
+typedef struct {uint32_t id,order;Vec3 pos;uint16_t home;uint8_t activity;ResidentMind *mind;} SocialPerson;
+static void social_insert(SocialPerson *list,unsigned *n,SocialPerson p){
+    unsigned i=(*n)++;while(i&&list[i-1].order>p.order){list[i]=list[i-1];i--;}list[i]=p;
+}
+void resident_reference_minds_tick(Game *g){
+    for(int town=0;town<TOWN_COUNT;town++){
+        SocialPerson people[MAX_CREATURES+COLD_CITIZEN_LIMIT];unsigned n=0;
+        for(int i=0;i<g->creature_count;i++){
+            Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
+            if(!l||c->town!=town)continue;
+            ResidentMind *m=mind(g,c);
+            social_insert(people,&n,(SocialPerson){l->id,resident_reference_id(c,l),c->body.pos,g->households[i].home,
+                (uint8_t)resident_mind_activity(g,c,l),m});
+        }
+        for(int i=0;i<g->cold_count;i++){
+            ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey||p->town!=town)continue;
+            ResidentMind *m=&p->mind;if(m->id!=p->life.id){*m=(ResidentMind){0};m->id=p->life.id;m->last_alarm=-100;}
+            Creature c={.citizen=true,.seed=p->life.seed,.name_key=p->name_key,.town=p->town,.role=p->role,.temperament=p->temperament};
+            uint8_t activity=m->activity_valid==1&&m->activity<=3?m->activity:resident_reference_activity(g,&c,&p->life);
+            social_insert(people,&n,(SocialPerson){p->life.id,resident_reference_id(&c,&p->life),p->pos,p->home,activity,m});
+        }
+        for(unsigned i=0;i<n;i++){
+            SocialPerson *a=&people[i];
+            if(a->activity!=2&&!a->home)continue;
+            for(unsigned j=0;j<n;j++){
+                SocialPerson *b=&people[j];if(i==j||(a->activity!=2&&a->home!=b->home))continue;
+                float dx=a->pos.x-b->pos.x,dz=a->pos.z-b->pos.z;
+                if(dx*dx+dz*dz>=3.2f*3.2f)continue;
+                source_meet(a->mind,b->id,g->time);source_meet(b->mind,a->id,g->time);break;
+            }
+        }
+    }
+}
 void resident_minds_tick(Game *g){
     if(g->mode!=STORY&&g->mode!=SANDBOX)return;
+    if(g->terrain->reference_grid)return; /* civic phase drives source contacts */
     if(g->time<g->resident_social_next)return;
     g->resident_social_next=g->time+2;
     for(int i=0;i<g->creature_count;i++){
@@ -176,6 +237,14 @@ Vec3 resident_mind_goal(Game *g,Creature *c,Vec3 target,int activity){
             if(xzdist(p,f->body.pos)<2.2f)target=p;
             else if(a->id>b->id||resident_schedule_kind(g,f)!=2)
                 target=vadd(f->body.pos,vmul(vunit(d),1.55f));
+        }else if(!f&&g->terrain->reference_grid){
+            for(int k=0;k<5;k++){
+                const ResidentContact *q=&m->contacts[k];if(q->strength<2)continue;
+                const ColdCitizen *cold=cold_by_id(g,q->id,c->town);if(!cold)continue;
+                Vec3 d=vsub(p,cold->pos);d.y=0;float dist=xzdist(p,cold->pos);
+                if(!cold->life.room&&dist<30)target=dist<2.2f?p:vadd(cold->pos,vmul(vunit(d),1.55f));
+                break;
+            }
         }
     }
     if(m->panic_until<=g->time)for(int k=0;k<3;k++){

@@ -3,6 +3,7 @@
 #include "world.h"
 
 void ecology_init(Game *g);
+void ecology_reference_decide(Game *g,Creature *c,bool near);
 void ecology_tick(Game *g, float dt);
 bool ecology_move(Game *g, Creature *c, float dt);
 const char *ecology_habitat_name(unsigned index);

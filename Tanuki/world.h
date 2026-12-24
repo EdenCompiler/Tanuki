@@ -190,6 +190,7 @@ typedef struct {
     Vec3 panic_goal,nav_goal,nav_waypoint;
     float panic_until,direct_until,last_alarm,nav_until;
     bool derived,detour;
+    uint8_t activity,activity_valid; /* previously unused tail padding */
 } ResidentMind;
 /* Population identity is independent of the finite active-actor pool.
  * Cold residents retain their social memory, household and life data. */
@@ -351,7 +352,7 @@ typedef struct {
     float edited_at, pressure, humidity, temperature, wind;
     bool active;
 } AirCell;
-typedef enum { WILD_DANGER=1, WILD_ALARM, WILD_HUNT_SITE, WILD_FAILED_HUNT } WildlifeMemoryKind;
+typedef enum { WILD_DANGER=1, WILD_ALARM, WILD_HUNT_SITE, WILD_FAILED_HUNT, WILD_FOOD_SITE, WILD_WATER_SITE, WILD_ATTACK } WildlifeMemoryKind;
 typedef struct {
     Vec3 point;
     float confidence, expires;
@@ -363,6 +364,8 @@ typedef struct {
     float alarm_until;
     WildlifeMemory memories[6];
     uint8_t social;
+    uint8_t source_reserved;
+    uint16_t source_id; /* initial registry ID, fits old tail padding */
 } WildlifeMind;
 typedef struct {uint32_t seed;float angle;int8_t side;bool target_open,initialized;} RoomDoorState;
 enum { TRADE_ROUTE_COUNT=10 };

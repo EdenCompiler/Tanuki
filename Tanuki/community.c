@@ -325,20 +325,22 @@ void community_found(Game *g) {
             community_spawn_resident(g, i, j);
     }
 }
+int resident_reference_activity(const Game *g,const Creature *c,const ResidentLife *l){
+    unsigned id=resident_reference_id(c,l);
+    float phase=fmodf(g->time+.8f*(id%7),120.f)/120.f;
+    if(phase>.82f||phase<.22f||(l&&l->fatigue>=9))return 0;
+    if((l&&l->hunger>=6)||(phase>.48f&&phase<.56f))return 3; /* meal */
+    if((l&&l->stage==LIFE_CHILD)||phase>.72f||
+       (phase>.62f&&resident_culture_sociability(c)>.75f))return 2;
+    return 1;
+}
 int resident_schedule_kind(const Game *g,const Creature *c) {
     if(c->town<0||c->town>=TOWN_COUNT)return 2;
     if(c->soldier)return 1;
     int town,role;
     if(source_identity(c,&town,&role)||(g->terrain->reference_grid&&life_record(g,c))){
-        /* R39 life-activity uses the original registry ID, not slot number. */
-        unsigned id=resident_reference_id(c,life_record(g,c));
-        float phase=fmodf(g->time+.8f*(id%7),120.f)/120.f;
-        const ResidentLife *l=life_record(g,c);
-        if(phase>.82f||phase<.22f||(l&&l->fatigue>=9))return 0;
-        if((l&&l->hunger>=6)||(phase>.48f&&phase<.56f))return 2;
-        if((l&&l->stage==LIFE_CHILD)||phase>.72f||
-           (phase>.62f&&resident_culture_sociability(c)>.75f))return 2;
-        return 1;
+        int activity=resident_reference_activity(g,c,life_record(g,c));
+        return activity==3?2:activity;
     }
     const LocalCulture *local=&local_cultures[c->town];
     float day=fmodf(g->time,local->cycle)/local->cycle;

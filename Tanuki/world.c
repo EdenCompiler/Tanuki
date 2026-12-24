@@ -529,7 +529,7 @@ void game_economy(Game *g) {
     community_tick(g);
     if(source)city_households(g);
     life_needs_tick(g);
-    if(source)ecology_tick(g,20.f);
+    if(source){resident_reference_minds_tick(g);ecology_tick(g,20.f);}
     if(!source)city_households(g);
     if(source)civic_roads_tick(g);
     chronicle_tick(g);
@@ -986,6 +986,7 @@ static void step_creatures(Game *g, float dt) {
                 speed = c->species == GUARDIAN ? 2.2f : 3.5f;
             }
         } else if (c->citizen && c->town >= 0) {
+            resident_mind_observe_activity(g,c);
             Vec3 dest = resident_destination(g, c);
             dest=life_route(g,c,dest,resident_schedule_kind(g,c));
             dest=resident_mind_goal(g,c,dest,resident_schedule_kind(g,c));

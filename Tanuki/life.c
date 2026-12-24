@@ -4,6 +4,7 @@
 #include "community.h"
 #include "economy.h"
 #include "roads.h"
+#include "resident_mind.h"
 #include "village_plan.h"
 #include "room_doors.h"
 #include <stdio.h>
@@ -440,19 +441,12 @@ static uint16_t reference_work(const LifeWorkList list[TOWN_COUNT][4],const Crea
     if(kind<0)return 0;
     const LifeWorkList *a=&list[c->town][kind];return a->count?a->sites[resident_reference_id(c,l)%a->count].slot:0;
 }
-static int reference_cold_activity(const Game *g,const Creature *c,const ResidentLife *l){
-    float phase=fmodf(g->time+.8f*(resident_reference_id(c,l)%7),120.f)/120.f;
-    if(phase>.82f||phase<.22f||l->fatigue>=9)return 0;
-    if(l->hunger>=6||(phase>.48f&&phase<.56f)||l->stage==LIFE_CHILD||phase>.72f||
-       (phase>.62f&&resident_culture_sociability(c)>.75f))return 2;
-    return 1;
-}
 static void reference_needs_tick(Game *g){
     LifeWorkList list[TOWN_COUNT][4]={0};reference_work_index(g,list);
     for(int i=0;i<g->creature_count;i++){
         Creature *c=&g->creatures[i];if(!life_record(g,c))continue;
         ResidentLife *l=&g->life[i];int prev=l->stage;
-        reference_needs(l,g->time,g->civic_status[c->town],reference_cold_activity(g,c,l),reference_born(l,c));
+        reference_needs(l,g->time,g->civic_status[c->town],resident_mind_activity(g,c,l),reference_born(l,c));
         if(prev==LIFE_CHILD&&l->stage!=LIFE_CHILD){c->body.radius/=.68f;c->body.mass/=.65f;}
         if(prev!=LIFE_ELDER&&l->stage==LIFE_ELDER)g->life_census[c->town].elders++;
         l->work=reference_work(list,c,l);
@@ -460,7 +454,9 @@ static void reference_needs_tick(Game *g){
     for(int i=0;i<g->cold_count;i++){
         ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
         Creature c={0};cold_apply(p,&c);ResidentLife *l=&p->life;int prev=l->stage;
-        reference_needs(l,g->time,g->civic_status[p->town],reference_cold_activity(g,&c,l),reference_born(l,&c));
+        if(p->mind.id!=l->id){p->mind=(ResidentMind){0};p->mind.id=l->id;p->mind.last_alarm=-100;}
+        p->mind.activity=(uint8_t)resident_reference_activity(g,&c,l);p->mind.activity_valid=1;
+        reference_needs(l,g->time,g->civic_status[p->town],p->mind.activity,reference_born(l,&c));
         if(prev!=LIFE_ELDER&&l->stage==LIFE_ELDER)g->life_census[p->town].elders++;
         l->work=reference_work(list,&c,l);
     }
