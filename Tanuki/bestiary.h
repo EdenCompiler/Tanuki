@@ -28,6 +28,9 @@ typedef struct {
  * timeline; spit transitions directly from warning to recovery. */
 typedef struct {float aggro,reach,windup,strike,recover,lunge,radius,track,beat;bool charger;} BeastMove;
 BeastMove beast_source_move(Species species);
+typedef struct{Species species;uint8_t stage;AttackKind attack;float windup,strike,recover,radius,range;} SourceBeastAttack;
+const SourceBeastAttack *beast_source_profile(Species species,int stage,AttackKind attack);
+bool beast_source_impact_hits(const SourceBeastAttack *a,Vec3 origin,Vec3 tele,Vec3 aim,Vec3 target);
 bool beast_kinematic(const Game *g,const Creature *c);
 int beast_tactical_role(const Creature *c);
 float beast_ready_utility(const Game *g,const Creature *c);

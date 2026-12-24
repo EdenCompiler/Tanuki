@@ -63,12 +63,12 @@ float combat_hit_flash(const Game *g,const Creature *foe){
     }
     return t;
 }
-bool combat_receive(Game *g,Creature *attacker,Vec3 source,float power){
+static bool receive(Game *g,Creature *attacker,Vec3 source,float power,bool hearts){
     if(!combat_vulnerable(g)||magic_protect_at(g,attacker,source,attacker?1.7f:.95f))return false;
     Hero *h=&g->hero;CombatRuntime *c=&g->combat;
     float hurt=fmaxf(1,power-gear_stats(h).guard);
     bool source_mode=g->terrain&&g->terrain->reference_grid&&g->mode==STORY;
-    bool source_hit=source_mode&&attacker&&source_foe_hit_hearts(g,attacker->species)>0;
+    bool source_hit=source_mode&&(hearts||(attacker&&source_foe_hit_hearts(g,attacker->species)>0));
     if(source_hit)
         hurt=100.f*fmaxf(1,roundf(power*.1f)-gear_stats(h).guard)/source_hero_hearts(g);
     /* Purchased hearts increase actual survival, not just the displayed cap. */
@@ -85,6 +85,8 @@ bool combat_receive(Game *g,Creature *attacker,Vec3 source,float power){
     game_burst(g,vadd(h->body.pos,V3(0,.4f,0)),RGB(.91f,.22f,.17f),12);
     return true;
 }
+bool combat_receive(Game *g,Creature *attacker,Vec3 source,float power){return receive(g,attacker,source,power,false);}
+bool combat_receive_source_projectile(Game *g,Vec3 source,float hearts){return receive(g,NULL,source,hearts*10,true);}
 bool combat_freeze(Game *g,float dt){
     CombatRuntime *c=&g->combat;
     c->shake=fmaxf(0,c->shake-dt*3);

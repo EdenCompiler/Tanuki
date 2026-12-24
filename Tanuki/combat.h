@@ -13,6 +13,7 @@ float combat_roll_progress(const Game *g);
 float combat_action_yaw(const Game *g,float fallback);
 bool combat_vulnerable(const Game *g);
 bool combat_receive(Game *g,Creature *attacker,Vec3 source,float power);
+bool combat_receive_source_projectile(Game *g,Vec3 source,float hearts);
 typedef enum { WISH_NONE, WISH_DODGE, WISH_DRUM, WISH_CLAW, WISH_JUMP } CombatWish;
 void combat_queue_input(Game *g, MoveInput input);
 CombatWish combat_current_wish(Game *g);

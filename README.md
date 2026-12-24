@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon — Leaf native C port (0.136 R39 combat rewards)
+# Tanuki and the Quoted Moon — Leaf native C port (0.137 R39 beast phases)
 
 A native C11 migration of the supplied **Tanuki-World-History-Source-r2(1).zip**
 (Common Lisp), updated against the supplied Tanuki-main R38 snapshot. The Lisp source remains intact.
@@ -606,3 +606,9 @@ See [R39 combat parity](docs/R39-COMBAT-PARITY.md).
 Source enemy coins, ink and hearts become collectible drops with original
 deterministic reward rules and pickup timing. See
 [R39 reward parity](docs/R39-REWARD-PARITY.md).
+
+## 0.137 — Beast attack phases
+
+Eight Living Margins creatures now use the original phase-specific timing,
+warning shapes, contact windows, hit geometry and guardian transition delays.
+See [R39 beast phases](docs/R39-BEAST-PHASES.md).

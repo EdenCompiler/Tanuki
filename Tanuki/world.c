@@ -955,7 +955,18 @@ static void step_shots(Game *g,float dt){
         case SHOT_MONUMENT: chronicle_shot_apply(g,s,hit.index);break;
         case SHOT_OBJECT: if(!s->enemy)object_shot_apply(g,s,hit.index);break;
         case SHOT_FIELD: field_deposit_matter(g,&g->fields[hit.index],s->element,3);break;
-        case SHOT_HERO: outcome=foe_ai_outcome(g,combat_receive(g,NULL,vsub(s->pos,vunit(s->vel)),s->power));break;
+        case SHOT_HERO:{
+            Vec3 contact=vsub(s->pos,vunit(s->vel));bool source=false;
+            FoeShotOrigin o=g->foe_shot_origins[i];
+            if(g->terrain->reference_grid&&g->mode==STORY&&o.volley&&o.volley<=32){
+                const FoeVolley*v=g->foe_volleys+o.volley-1;
+                if(v->active&&v->token==o.token&&v->owner&&v->owner<=g->creature_count){
+                    const Creature*c=g->creatures+v->owner-1;
+                    source=c->seed==v->seed&&c->species>=LANTERN_MOTH&&c->species<=REDACTOR;
+                }
+            }
+            outcome=foe_ai_outcome(g,source?combat_receive_source_projectile(g,contact,s->power*.1f):combat_receive(g,NULL,contact,s->power));break;
+        }
         case SHOT_CREATURE:{
             Creature *c=&g->creatures[hit.index];float dealt=game_damage_status(g,c,s->power,DAMAGE_GUARD);if(dealt>0)world_apply_element(g,c,s->element,s->power);break;
         }
