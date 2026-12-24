@@ -1,7 +1,0 @@
-# R39 buried margins parity (0.130)
-
-All three ruins now take guard and boss health, position and collision radius from the actual loaded Lisp foe registry (not the earlier overridden design declaration). The native foe-life unit scale is three per source HP. This fixes the previously under-strength boss overrides. The Astronomer summons the original comma species. Unfinished chapter pilgrimage no longer spawns unrelated ruin encounters.
-
-Original wall, pillar and gate circles are ported from the source and applied in original order. The immutable table is partitioned by ruin so only local entries are searched. The C swept collision remains a safety fallback for large steps. All 54 small-contact circle resolution cases match the original. Cache/key/relic interaction now takes priority inside a ruin and saves automatically, matching the original request. Cache and relic rewards use source coins, praise, ink, gear materials and bounded gear XP, without inventing an additional colour or inventory reward.
-
-The source exporter executes all 42 original state transitions across Moss Archive, Sunken Script and Frost Observatory, including guards, cache, key, boss, altar, and repeat interactions. Tests compare all eleven authored guardian positions, HP/radius and the reward ledger, save/reload the opened gate, and match 54 source circle resolutions. Native visual assets and long-running boss combat still require integrated comparison. No save format change was needed for this iteration.

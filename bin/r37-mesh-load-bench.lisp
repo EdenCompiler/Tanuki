@@ -1,0 +1,17 @@
+;;;; Exact stock pack startup test with native bulk-copy path.
+(require :asdf)
+(load (merge-pathnames "../load.lisp" *load-truename*))
+(handler-bind ((style-warning #'muffle-warning)) (asdf:load-system :leaf))
+(in-package :leaf)
+(sb-alien:define-alien-routine ("memcpy" bench-memcpy) sb-alien:system-area-pointer
+  (dest sb-alien:system-area-pointer) (source sb-alien:system-area-pointer) (n sb-alien:unsigned-long))
+(setf *mobile-bulk-copy* (lambda (raw dest)
+  (sb-sys:with-pinned-objects (raw dest) (bench-memcpy (sb-sys:vector-sap dest) (sb-sys:vector-sap raw) (length raw))) dest))
+(dolist (p (uiop:command-line-arguments))
+  (let ((times nil))
+    (dotimes (i 5)
+      (sb-ext:gc :full t)
+      (let* ((start (get-internal-real-time)) (groups (read-mesh-cache p)))
+        (assert (plusp (hash-table-count groups)))
+        (push (* 1000d0 (/ (- (get-internal-real-time) start) internal-time-units-per-second)) times)))
+    (format t "~A: median ~,2F ms, samples ~S~%" p (nth 2 (sort (copy-list times) #'<)) (reverse times))))

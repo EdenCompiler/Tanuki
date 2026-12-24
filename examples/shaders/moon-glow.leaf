@@ -1,8 +1,0 @@
-effect {
-  // The compiler knows these inputs from Leaf's live additive geometry pass.
-  let pulse = 0.76 + 0.12 * sin(time * 2.5 + flow * 4);
-  let attenuation = exp(-distance * 0.007 * haze);
-  let energy = pulse * attenuation;
-  rgb = vec3(red * energy, green * energy, blue * energy);
-  alpha = opacity;
-}

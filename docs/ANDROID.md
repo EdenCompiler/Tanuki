@@ -1,34 +1,46 @@
-# Android C NativeActivity build
+# Android build: R40
 
-This preview uses only the C NDK runtime and platform NativeActivity. It uses
-EGL/GLES2 graphics and OpenSL ES audio, with a capped 1152-pixel-wide landscape
-surface on larger displays. No Lisp/ECL runtime, Gradle project or Java source
-is bundled.
+NativeActivity ARM64 application using Common Lisp ECL 26.5.5, portable Lisp
+FASC and ARM64 ECL ahead-of-time modules. OpenGL ES 3, minimum API 26,
+target 34, SDK platform 35. No Java/DEX application. The R40 preview package
+`org.leaf.tanuki.r40preview` uses a development certificate distinct from
+the earlier R39 release, so it installs alongside R39 without deleting saves.
 
-Build requirements:
-- Android NDK r27c or compatible C11 toolchain
-- Android platform 35 android.jar and Build Tools 35
-- your development or release signing key
+## Verified incremental build
 
-Set these environment variables in your shell:
-```sh
-export ANDROID_NDK_HOME=/path/to/android-ndk-r27c
-export ANDROID_BUILD_TOOLS=/path/to/build-tools/35.0.0
-export ANDROID_JAR=/path/to/platforms/android-35/android.jar
-export ANDROID_KEYSTORE=/path/to/developer-key.p12
-export ANDROID_KEY_ALIAS=yourAlias
-# Set ANDROID_KEYSTORE_PASSWORD securely in your local shell.
-./Leaf-mobile/build-android.sh
-```
+Requirements: host ECL 26.5.5 and SBCL, Android ARM64 ECL 26.5.5 SDK
+headers/target-info, NDK r27c, Android platform 35, Build Tools 35, JDK,
+zip/unzip, private development signing certificate. For the ECL cross
+build, use the official ecl 26.5.5 source tag and
+`src/util/android-arm64.cross_config` per ECL INSTALL, plus libffi 3.4.8.
 
-The resulting APK is `build/android/Tanuki-Native-C.apk`.
-ABI arm64-v8a, minimum Android 8.0 (API26), target 34. This is a preview build,
-not a production release or a substitute for device testing. The prior
-R9 APK remains installed under its own package name. The new APK is tiny
-because models, audio, shaders and terrain are generated from C and it
-contains no language VM or massive data packs.
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R39-Android-ARM64.apk --reuse-launcher
+    export HOME="$PWD/dist/android/runtime-home"
+    export LEAF_R40_CHANGED="leaf-gl/visibility.lisp leaf-gl/renderer.lisp tanuki/flora.lisp tanuki/low-end.lisp tanuki/view.lisp tanuki/cinematic.lisp tanuki/world-generator.lisp"
+    ecl -norc -shell mobile/recompile-r40-modules.lisp
+    # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
+    # Link to the verified runtime libecl.so and libffi.so; bundled GC/GMP
+    # have no separate Android shared library dependencies.
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    ecl -norc -shell mobile/compile-native-hot.lisp
+    ecl -norc -shell mobile/compile-native-runtime.lisp
+    # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
+    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R40-preview.xml sbcl --script build-android.lisp
+    sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
 
-The desktop Linux render/playtest and Android ARM64 CPU regression tests
-can be performed in the development environment. A real Android phone or
-full Android emulator is still necessary to verify EGL window events, actual
-GPU time, touch behaviour, audio output and thermal/memory performance.
+This route restores only verified R39 portable modules and prebaked stock assets,
+plus the original native ECL launcher/runtime libraries. The seven modified
+portable modules and both native AOT libraries are rebuilt from R40 source.
+Mobile policy overrides are bundled from current R40 source; no on-phone
+native compilation. Do not reuse a stale native game AOT library across releases.
+
+`LEAF_REUSE_HOT_UNITS` and `LEAF_REUSE_UNITS` may identify unchanged object
+groups when iterating inside the same release, after a full build of those
+groups. Never reuse cached objects if their source inputs or ABI changed.
+The builder requires R40 release markers and portable manifest. Normal full
+build remains available using the mobile precompile/bake scripts and the
+complete Android ECL target install using `ANDROID_ECL_LIB`.
+
+Device checks remain required: cross-compilation, host ECL portable tests,
+desktop GLES and package verification are not physical Moto G24 FPS results.
