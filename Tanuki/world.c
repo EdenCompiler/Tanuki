@@ -337,7 +337,7 @@ void game_init(Game *g, Terrain *t, uint32_t seed, Species s, PlayMode mode) {
         v->population = 4 + (i+variation)%3;
         v->food = 18 + variation;
         v->tools = 5;
-        v->trust = town_defs[i].human ? -8 : 12;
+        v->trust = t->reference_grid?(town_defs[i].human?-10:0):(town_defs[i].human?-8:12);
         v->wealth = 16;
         v->weapons = 2;
         v->armor = 0;
@@ -440,9 +440,13 @@ static void reference_growth(Game *g,int i){
     else if(pop>=20&&!count_buildings(g,i,STOREHOUSE))role=STOREHOUSE;
     else if(pop>=12&&!g->civic_stalls[i])role=-2; /* distinct market stall */
     else if(pop>=18&&!count_buildings(g,i,HALL))role=HALL;
-    /* Later workbench/garden/gate/lantern stages remain separate. */
+    else if(pop>=15&&town_defs[i].human&&g->civic_workbenches[i]==0)role=-3;
+    /* Later garden/gate/lantern stages remain separate. */
     int best=-1;float dmin=1e20f;
-    if(role==-2&&wood>=5&&stone>=3&&v->tools){
+    if(role==-3&&wood>=5&&stone>=3&&v->tools){
+        g->civic_workbenches[i]=1;wood-=5;stone-=3;v->tools--;
+        community_record(g,CIVIC_REPAIR,i,"A human artifact workbench was completed.");
+    }else if(role==-2&&wood>=5&&stone>=3&&v->tools){
         g->civic_stalls[i]=1;wood-=5;stone-=3;v->tools--;
         community_record(g,CIVIC_REPAIR,i,"The village completed its first market stall.");
     }else if(role>=0&&wood>=5&&stone>=3&&v->tools){
@@ -1338,7 +1342,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 41 };
+enum { C_SAVE_VERSION = 42 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1363,6 +1367,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 41 && h.size == offsetof(Game,military_pending)) ||
                (h.version == 40 && h.size == offsetof(Game,civic_pending)) ||
                (h.version == 39 && h.size == offsetof(Game,cold_people)) ||
                (h.version == 38 && h.size == offsetof(Game,life_journey)) ||
@@ -1448,8 +1453,12 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         if (b->phase > FRONT_TRUCE || b->tension > 100 || b->cargo > 2)
             return false;
     }
+    for(int i=0;i<6;i++)if(tmp.military_pending[i]>2)return false;
     for (int i = 0; i < TOWN_COUNT; ++i)
-        if (tmp.towns[i].artifacts.parts > 40 || tmp.towns[i].artifacts.seals > 40 ||
+        if ((h.version<42&&(tmp.towns[i].artifacts.parts>40||tmp.towns[i].artifacts.seals>40)) ||
+            tmp.civic_workbenches[i]>2 ||
+            (tmp.artifact_parts_overflow[i]&&tmp.towns[i].artifacts.parts!=255)||
+            (tmp.artifact_seals_overflow[i]&&tmp.towns[i].artifacts.seals!=255)||
             tmp.polity.research[i].project > 2 ||
             tmp.polity.research[i].tech[0].prototype > tmp.object_count ||
             tmp.polity.research[i].tech[1].prototype > tmp.object_count)

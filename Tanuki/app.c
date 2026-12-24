@@ -1300,7 +1300,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 a->visiting_town=service->town;
                 switch(service_role){
                 case SHOP:a->market_buy=true;screen(a,MARKET);break;
-                case WORKSHOP:screen(a,town_defs[service->town].human?ARTIFACT_MENU:CRAFT);break;
+                case WORKSHOP:screen(a,!g->terrain->reference_grid&&town_defs[service->town].human?ARTIFACT_MENU:CRAFT);break;
                 case HALL:screen(a,LEDGER);break;
                 case STOREHOUSE:{
                     char note[128];snprintf(note,sizeof note,"%s stores: %d food, %d tools.",town_defs[service->town].name,
@@ -1390,6 +1390,8 @@ static void app_update_inner(App *a, const Input *i, float dt) {
                 screen(a, RAIL_MENU);
                 return;
             }
+            int artifact=community_near_artifact(g,3.4f);
+            if(artifact>=0){a->visiting_town=artifact;screen(a,ARTIFACT_MENU);return;}
             int who = community_nearest_resident(g, 3.5f),
                 shop = community_near_building(g, SHOP, 3.4f),
                 shrine = community_near_building(g, SHRINE, 4.3f),
@@ -1418,7 +1420,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             }
             if (workshop >= 0) {
                 a->visiting_town = workshop;
-                screen(a, town_defs[workshop].human ? ARTIFACT_MENU : CRAFT);
+                screen(a, !g->terrain->reference_grid&&town_defs[workshop].human ? ARTIFACT_MENU : CRAFT);
                 return;
             }
         }
@@ -1645,15 +1647,17 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             screen(a, PLAY);
             return;
         }
-        if (choose_row(a, i, 4, 350, 285, 580, 65, &row)) {
+        int rows=g->terrain->reference_grid?5:4;
+        if (choose_row(a, i, rows, 350, 285, 580, 60, &row)) {
             if (row == 0)
                 community_front_aid(g, a->visiting_front, false);
             else if (row == 1)
                 community_front_aid(g, a->visiting_front, true);
             else if (row == 2)
                 community_front_negotiate(g, a->visiting_front);
-            else
-                screen(a, PLAY);
+            else if(row==3&&rows==5){
+                g->polity.allegiance=0;game_notice(g,"You chose to remain neutral.");
+            }else screen(a, PLAY);
         }
         return;
     }

@@ -482,6 +482,9 @@ typedef struct {
        Separate from physical market and military caravans. */
     _Alignas(8) uint16_t civic_pending[TRADE_ROUTE_COUNT];
     uint8_t civic_stalls[TOWN_COUNT]; /* first authored market stall */
+    _Alignas(8) uint8_t military_pending[6]; /* source equipment shipments */
+    uint8_t civic_workbenches[TOWN_COUNT]; /* 0 planned, 1 built, 2 destroyed */
+    uint32_t artifact_parts_overflow[TOWN_COUNT],artifact_seals_overflow[TOWN_COUNT];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

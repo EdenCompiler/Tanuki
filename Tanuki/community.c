@@ -1095,9 +1095,90 @@ static void military_tick(Game *g) {
         }
     }
 }
+/* Original military.lisp equipment shipments arrive one civic turn later.
+ * The roster is independent of the finite visible actor pool. */
+typedef struct {uint8_t from,to,armor,quota;} MilitaryRoute;
+static const MilitaryRoute military_routes[6]={
+    {5,4,0,2},{5,4,1,1},{5,3,0,2},{5,3,1,1},{2,0,1,1},{1,0,0,1}
+};
+static bool reference_closed(const Game *g,int town){
+    return g->towns[town].destroyed||g->towns[town].population<=0;
+}
+static void reference_military_tick(Game *g){
+    static const int output[]={1,2,2,1,1,4};
+    for(int i=0;i<6;i++){
+        const MilitaryRoute *r=&military_routes[i];Town *to=&g->towns[r->to];
+        if(!reference_closed(g,r->to)){
+            if(r->armor)to->armor+=g->military_pending[i];
+            else to->weapons+=g->military_pending[i];
+        }
+        g->military_pending[i]=0;
+    }
+    for(int i=0;i<TOWN_COUNT;i++){
+        Town *v=&g->towns[i];bool closed=reference_closed(g,i);
+        int capacity=v->population/4;if(capacity>20)capacity=20;
+        int upkeep=(v->army+6)/7;
+        bool hungry=closed||v->hunger>=12||v->food<upkeep;
+        int forged=hungry?0:(int)fminf(output[i],fmaxf(0,v->tools-2));
+        if(!closed)v->food=(int)clampf(v->food-upkeep,0,community_food_storage(g,i));
+        if(forged){
+            v->tools-=forged;v->weapons=(int)fminf(60,v->weapons+2*forged);
+            v->armor=(int)fminf(60,v->armor+forged);
+        }
+        if(hungry||v->army>capacity){
+            if(v->army>0){v->army-=(int)fminf(v->army,closed?3:1);v->desertions++;}
+        }else if(v->army<capacity&&v->army<v->weapons){
+            v->army++;v->recruits++;
+        }
+    }
+    for(int i=0;i<6;i++){
+        const MilitaryRoute *r=&military_routes[i];Town *v=&g->towns[r->from];
+        if(reference_closed(g,r->from)||reference_closed(g,r->to))continue;
+        int *stock=r->armor?&v->armor:&v->weapons;
+        int n=(int)clampf(*stock-v->army-2,0,r->quota);
+        *stock-=n;g->military_pending[i]=(uint8_t)n;
+    }
+}
+static void reference_soldiers(Game *g){
+    for(int t=0;t<TOWN_COUNT;t++){
+        Town *v=&g->towns[t];int count=reference_closed(g,t)?0:(int)clampf(v->army,0,10);
+        bool present[10]={0};
+        for(int i=0;i<g->creature_count;i++){
+            Creature *c=&g->creatures[i];
+            if(!c->alive||!c->soldier||c->town!=t)continue;
+            if(c->role<0||c->role>=count||present[c->role]){c->alive=false;continue;}
+            present[c->role]=true;c->armored=c->role<v->armor;
+        }
+        for(int role=0;role<count;role++)if(!present[role]){
+            float x=(role%2?1.f:-1.f)*(role<4?3.9f:8.5f);
+            float z=-47.f+3.4f*(role/2);
+            Creature *c=game_spawn(g,town_defs[t].human?HUMAN:FOX,
+                                   land(g,village_world(t,x,z)),false,true,t);
+            if(!c)break;
+            c->citizen=c->soldier=c->handborn=true;c->role=role;
+            c->weapon=t==5?2:t==2?1:0;c->armored=role<v->armor;
+            c->hp=c->max_hp=32;c->last_chat_day=c->last_gift_day=-1;
+        }
+    }
+}
+/* The historic byte fields stay at their original save offsets. Large
+ * imported stocks are continued in an appended ledger without truncation. */
+uint32_t community_artifact_stock(const Game *g,int t,bool seals){
+    if(t<0||t>=TOWN_COUNT)return 0;
+    const ArtifactWorkshop *a=&g->towns[t].artifacts;
+    return seals?(uint32_t)a->seals+g->artifact_seals_overflow[t]:
+                 (uint32_t)a->parts+g->artifact_parts_overflow[t];
+}
+static void reference_artifact_set(Game *g,int t,bool seals,uint32_t n){
+    ArtifactWorkshop *a=&g->towns[t].artifacts;
+    uint8_t *low=seals?&a->seals:&a->parts;
+    uint32_t *high=seals?&g->artifact_seals_overflow[t]:&g->artifact_parts_overflow[t];
+    *low=(uint8_t)(n>255?255:n);*high=n-*low;
+}
 static bool workshop_open(const Game *g, int t) {
     if (!community_town_ok(t) || g->towns[t].destroyed || g->towns[t].population <= 0)
         return false;
+    if(g->terrain->reference_grid)return town_defs[t].human&&g->civic_workbenches[t]==1;
     for (int i = 0; i < g->building_count; ++i) {
         const Building *b = &g->buildings[i];
         if (b->town == t && b->role == WORKSHOP && b->built && b->hp > 0)
@@ -1106,7 +1187,8 @@ static bool workshop_open(const Game *g, int t) {
     return false;
 }
 bool community_artifact_powered(const Game *g, int t) {
-    return workshop_open(g, t) && g->towns[t].artifacts.live_until > g->time;
+    return workshop_open(g,t)&&(g->towns[t].artifacts.live_until>g->time||
+           (g->terrain->reference_grid&&community_artifact_stock(g,t,true)>0));
 }
 /* Source frontier.lisp: a real sealed artifact on a cabinet, with
    driven gear, belt, spindle, charge core and three instrument lights.
@@ -1119,19 +1201,31 @@ static const Building *artifact_workshop(const Game *g,int town){
     return NULL;
 }
 Vec3 community_artifact_position(const Game *g,int town){
+    if(g->terrain->reference_grid)return workshop_open(g,town)?
+        land(g,village_world(town,13.f,3.8f)):V3(0,0,0);
     const Building *b=artifact_workshop(g,town);
     if(!b)return V3(0,0,0);
     ModelRoot r={b->pos,b->yaw,1};
     Vec3 p=model_point(r,V3(b->width*.31f,0,b->length*.5f+1.25f));
     p.y=terrain_height(g->terrain,p.x,p.z);return p;
 }
+int community_near_artifact(const Game *g,float reach){
+    int best=-1;
+    for(int i=0;i<TOWN_COUNT;i++){
+        if(!town_defs[i].human||!workshop_open(g,i))continue;
+        float d=xzdist(g->hero.body.pos,community_artifact_position(g,i));
+        if(d<reach){reach=d;best=i;}
+    }
+    return best;
+}
 void community_artifact_draw(Mesh *mesh,const Game *g,Vec3 focus,float range){
     for(int town=0;town<TOWN_COUNT;town++){
         if(!town_defs[town].human||g->towns[town].destroyed)continue;
-        const Building *b=artifact_workshop(g,town);if(!b)continue;
+        if(!workshop_open(g,town))continue;
+        const Building *b=artifact_workshop(g,town);
         Vec3 p=community_artifact_position(g,town);float distance=xzdist(p,focus);
         if(distance>range)continue;
-        ModelRoot root={p,b->yaw,1};
+        ModelRoot root={p,g->terrain->reference_grid?village_yaw(town):b->yaw,1};
         const Color wood=RGB(.50f,.31f,.18f),iron=RGB(.24f,.27f,.29f),brass=RGB(.72f,.54f,.30f);
         bool powered=community_artifact_powered(g,town);
         Color core=powered?RGB(.42f,.83f,.76f):RGB(.28f,.32f,.33f);
@@ -1162,6 +1256,14 @@ void community_artifact_draw(Mesh *mesh,const Game *g,Vec3 focus,float range){
     }
 }
 static bool artifact_operate(Game *g, int t) {
+    if(g->terrain->reference_grid){
+        if(!workshop_open(g,t)||!community_artifact_stock(g,t,true))return false;
+        ArtifactWorkshop *a=&g->towns[t].artifacts;
+        reference_artifact_set(g,t,true,community_artifact_stock(g,t,true)-1);
+        a->used++;
+        if(g->towns[t].tools<60)g->towns[t].tools++;
+        a->live_until=g->time+20.f;return true;
+    }
     if (!workshop_open(g, t) || !town_defs[t].human || g->towns[t].tools >= 60)
         return false;
     ArtifactWorkshop *a = &g->towns[t].artifacts;
@@ -1247,6 +1349,50 @@ static void artifact_tick(Game *g) {
         g->polity.fronts[i].cargo = (uint8_t)n;
     }
 }
+static void reference_artifact_tick(Game *g){
+    /* Paired cargo field already preserves both directions by corridor. */
+    for(int i=0;i<BORDER_FRONT_COUNT;i++){
+        const FrontDef *f=&fronts[i];int n=g->polity.fronts[i].cargo;
+        if(!n)continue;
+        if(!reference_closed(g,f->animal)){
+            reference_artifact_set(g,f->animal,false,community_artifact_stock(g,f->animal,false)+n);
+            g->towns[f->animal].artifacts.imported+=n;
+        }
+        if(!reference_closed(g,f->human)){
+            reference_artifact_set(g,f->human,true,community_artifact_stock(g,f->human,true)+n);
+            g->towns[f->human].artifacts.imported+=n;
+        }
+        g->polity.fronts[i].cargo=0;
+    }
+    for(int t=0;t<TOWN_COUNT;t++){
+        Town *v=&g->towns[t];ArtifactWorkshop *a=&v->artifacts;
+        uint32_t parts=community_artifact_stock(g,t,false),seals=community_artifact_stock(g,t,true);
+        if(reference_closed(g,t)){
+            reference_artifact_set(g,t,false,0);reference_artifact_set(g,t,true,0);
+        }else if(v->hunger<12){
+            if(town_defs[t].human){
+                unsigned n=parts<40?(40-parts<3?40-parts:3):0;
+                reference_artifact_set(g,t,false,parts+n);
+                artifact_operate(g,t);
+            }else{
+                unsigned n=seals<40?40-seals:0;if(n>2)n=2;if(n>parts)n=parts;
+                reference_artifact_set(g,t,false,parts-n);
+                reference_artifact_set(g,t,true,seals+n);a->made+=n;
+            }
+        }
+    }
+    for(int i=0;i<BORDER_FRONT_COUNT;i++){
+        const FrontDef *f=&fronts[i];int animal=f->animal,human=f->human;
+        if(reference_closed(g,animal)||reference_closed(g,human)||g->border_war[animal][human]||
+           g->polity.fronts[i].phase==FRONT_SKIRMISH)continue;
+        uint32_t seals=community_artifact_stock(g,animal,true),parts=community_artifact_stock(g,human,false);
+        if(seals<=1||parts<=1)continue;
+        unsigned n=2;if(n>seals-1)n=seals-1;if(n>parts-1)n=parts-1;
+        reference_artifact_set(g,animal,true,seals-n);reference_artifact_set(g,human,false,parts-n);
+        g->towns[animal].artifacts.exported+=n;g->towns[human].artifacts.exported+=n;
+        g->polity.fronts[i].cargo=(uint8_t)n;
+    }
+}
 const char *community_front_name(int i) {
     return front_def(i) ? fronts[i].name : "Unknown march";
 }
@@ -1300,14 +1446,17 @@ bool community_front_aid(Game *g, int i, bool human) {
     int target = human ? f->human : f->animal;
     int opposed = human ? f->animal : f->human;
     Town *v = &g->towns[target];
-    if (v->destroyed || g->hero.coins < 8) {
+    if (v->destroyed || (g->terrain->reference_grid&&!v->population)||g->hero.coins < 8) {
         game_notice(g, "Aid requires an inhabited camp and 8 mon.");
         return false;
     }
     g->hero.coins -= 8;
     v->food += 4;
+    if(g->terrain->reference_grid)v->food=(int)fminf(v->food,community_food_storage(g,target));
     v->weapons += 2;
-    trust(v, 5);
+    int before=v->trust;trust(v, 5);
+    if(g->terrain->reference_grid&&v->suspicion>0)
+        v->suspicion=(int)fmaxf(0,v->suspicion-2*(v->trust-before>0?v->trust-before:5));
     trust(&g->towns[opposed], -3);
     g->polity.allegiance = human ? 1 : -1;
     char text[96];
@@ -1321,12 +1470,13 @@ bool community_front_negotiate(Game *g, int i) {
     if (!world_has_fronts(g) || !f)
         return false;
     if (g->towns[f->animal].destroyed || g->towns[f->human].destroyed ||
+        (g->terrain->reference_grid&&(!g->towns[f->animal].population||!g->towns[f->human].population))||
         g->towns[f->animal].trust < 10 || g->towns[f->human].trust < 10 || g->hero.coins < 5) {
         game_notice(g, "An armistice needs 5 mon and at least +10 trust from both villages.");
         return false;
     }
     BorderFront *b = &g->polity.fronts[i];
-    if (b->truce >= 6) {
+    if(!g->terrain->reference_grid&&b->truce>=6){
         game_notice(g, "The companies have already accepted your armistice.");
         return false;
     }
@@ -1346,6 +1496,13 @@ static float supply_power(const Town *v) {
 static unsigned border_losses(Game *g, int t, unsigned count) {
     Town *v = &g->towns[t];
     unsigned lost = 0;
+    if(g->terrain->reference_grid){
+        unsigned actual=(unsigned)fminf(count,fmaxf(0,v->army));
+        v->army-=actual;v->population=(int)fmaxf(0,v->population-(int)actual);
+        v->casualties+=actual;g->economy[t].deaths+=actual;
+        life_remove_people(g,t,0,(int)actual);
+        return actual;
+    }
     for (int i = 0; i < g->creature_count && lost < count; ++i) {
         Creature *c = &g->creatures[i];
         if (c->alive && c->soldier && c->town == t) {
@@ -1366,28 +1523,31 @@ static void border_tick(Game *g) {
         Town *a = &g->towns[f->animal], *h = &g->towns[f->human];
         float ap = supply_power(a), hp = supply_power(h);
         ++b->turn;
-        if (a->destroyed || h->destroyed) {
+        bool ref=g->terrain->reference_grid;
+        if (a->destroyed || h->destroyed || (ref&&(!a->population||!h->population))) {
             border_phase(g, i, FRONT_WITHDRAWAL);
         } else if (b->truce) {
             --b->truce;
             b->tension = (uint8_t)fmaxf(12, (int)b->tension - 3);
             border_phase(g, i, FRONT_TRUCE);
-        } else if (!a->army || !h->army || ap < 4 || hp < 4) {
+        } else if ((!ref&&(!a->army||!h->army)) || ap < 4 || hp < 4) {
             b->tension = (uint8_t)fmaxf(12, (int)b->tension - 4);
             border_phase(g, i, FRONT_WITHDRAWAL);
         } else {
             int pressure = (a->food < 10 ? 2 : 0) + (h->food < 10 ? 2 : 0);
-            int accord = (a->accord + h->accord) / 6;
+            int accord = ref?0:(a->accord + h->accord) / 6;
             b->tension = (uint8_t)clampf(b->tension + pressure + 2 * (b->turn % 2 == 0) - accord, 12, 100);
             border_phase(g, i, b->tension >= 65 ? FRONT_SKIRMISH : FRONT_STANDOFF);
             if (b->phase == FRONT_SKIRMISH && b->turn % 3 == 0) {
-                unsigned al = border_losses(g, f->animal, ap < hp ? 2 : 1);
-                unsigned hl = border_losses(g, f->human, hp < ap ? 2 : 1);
-                a->food = (int)fmaxf(0, a->food - 2);
-                h->food = (int)fmaxf(0, h->food - 2);
+                unsigned requested_a=ap<hp?2:1,requested_h=ap>hp?2:1;
+                unsigned al=border_losses(g,f->animal,requested_a);
+                unsigned hl=border_losses(g,f->human,requested_h);
+                if(ref){al=requested_a;hl=requested_h;}
+                a->food = ref?(int)clampf(a->food-2,0,community_food_storage(g,f->animal)):(int)fmaxf(0,a->food-2);
+                h->food = ref?(int)clampf(h->food-2,0,community_food_storage(g,f->human)):(int)fmaxf(0,h->food-2);
                 b->animal_losses += al;
                 b->human_losses += hl;
-                b->control = (int8_t)clampf(b->control + (ap > hp) - (hp > ap), -3, 3);
+                b->control = (int8_t)clampf(b->control + (ref?(ap>hp?1:-1):(ap>hp)-(hp>ap)), -3, 3);
                 b->tension -= 8;
                 char text[96];
                 snprintf(text, sizeof text, "%s skirmish: %s lost %u; %s lost %u.",
@@ -1605,7 +1765,15 @@ static void research_tick(Game *g, int town) {
     community_record(g,CIVIC_DISCOVERY,town,event);
 }
 
+void community_reference_faction_turn(Game *g){
+    reference_military_tick(g);
+    reference_artifact_tick(g);
+    border_tick(g);
+    reference_soldiers(g);
+}
 void community_tick(Game *g) {
+    bool ref=g->terrain->reference_grid;
+    if(ref)community_reference_faction_turn(g);
     for (int t = 0; t < TOWN_COUNT; t++) {
         Town *v = &g->towns[t];
         life_reconcile_town(g,t);
@@ -1617,9 +1785,7 @@ void community_tick(Game *g) {
         research_tick(g, t);
         heritage_production_tick(g,t);
     }
-    border_tick(g);
-    military_tick(g);
-    artifact_tick(g);
+    if(!ref){border_tick(g);military_tick(g);artifact_tick(g);}
 
 }
 void community_step(Game *g, float dt) {
