@@ -1,3 +1,4 @@
+#include "mod_spell_ext.h"
 #include "source_vfx.h"
 #include "landmarks.h"
 #include "community.h"
@@ -1064,7 +1065,7 @@ static bool library_append(char out[SPELL_MAX_SOURCE],size_t *used,const char *p
     memcpy(out+*used,p,n);*used+=n;out[*used]=0;return true;
 }
 static bool library_expand(const Hero *hero,School school,const char *source,char out[SPELL_MAX_SOURCE],size_t *used,
-    unsigned active,unsigned *included,int depth,bool strip_header,SpellError *e){
+    unsigned active,unsigned *included,int depth,bool strip_header,SpellError *e,const ModSpellExtRegistry *mods,uint32_t mod_active,uint64_t *mod_included){
     if(depth>4)return library_error(e,"Library import nesting exceeds four");
     for(const char *p=source;*p;){
         const char *end=strchr(p,'\n');if(!end)end=p+strlen(p);
@@ -1073,18 +1074,28 @@ static bool library_expand(const Hero *hero,School school,const char *source,cha
         if(library_name_matches("import",a,word_end-a)){
             const char *name=word_end;while(name<end&&isspace((unsigned char)*name))name++;
             const char *tail=end;while(tail>name&&isspace((unsigned char)tail[-1]))tail--;
-            int slot=-1;for(int k=0;k<SPELL_PAGE_COUNT;k++)
+            if(memchr(name,'.',(size_t)(tail-name))){
+                int library=mod_spell_ext_find(mods,mod_active,school,name,(size_t)(tail-name));
+                if(library<0)return library_error(e,"Imported mod library is inactive, missing or uses the wrong school");
+                uint64_t bit=UINT64_C(1)<<library;
+                if(!(*mod_included&bit)){
+                    *mod_included|=bit;
+                    if(!library_expand(hero,school,mods->libraries[library].source,out,used,active,included,depth+1,true,e,mods,mod_active,mod_included))return false;
+                }
+                p=*end?end+1:end;continue;
+            }
+            int slot=-1;for(int k=0;hero&&k<SPELL_PAGE_COUNT;k++)
                 if(hero->spell_page_school[k]==school&&hero->spell_page_names[k][0]&&library_name_matches(hero->spell_page_names[k],name,tail-name)){slot=k;break;}
             if(slot<0)return library_error(e,"Imported archive page was not found");
             unsigned bit=1u<<slot;
             if(active&bit)return library_error(e,"Circular spell library import");
             if(!(*included&bit)){
-                char module[SPELL_MAX_SOURCE]={0};size_t m=0;unsigned nested=0;
-                if(!library_expand(hero,school,hero->spell_pages[slot],module,&m,active|bit,&nested,depth+1,false,e))return false;
+                char module[SPELL_MAX_SOURCE]={0};size_t m=0;unsigned nested=0;uint64_t nested_mod=0;
+                if(!library_expand(hero,school,hero->spell_pages[slot],module,&m,active|bit,&nested,depth+1,false,e,mods,mod_active,&nested_mod))return false;
                 Spell check;
                 if(!spell_compile(school,module,&check,e))return false;
                 if(!spell_is_library(&check))return library_error(e,"Imported archive pages may only define functions or effect words");
-                if(!library_expand(hero,school,hero->spell_pages[slot],out,used,active|bit,included,depth+1,true,e))return false;
+                if(!library_expand(hero,school,hero->spell_pages[slot],out,used,active|bit,included,depth+1,true,e,mods,mod_active,mod_included))return false;
                 *included|=bit;
             }
         }else if(!(strip_header&&library_name_matches(school==LOOM?"weave":"inscribe",a,word_end-a))){
@@ -1094,14 +1105,20 @@ static bool library_expand(const Hero *hero,School school,const char *source,cha
     }
     return true;
 }
-bool spell_compile_with_library(const Hero *hero,School school,const char *source,Spell *out,SpellError *e){
-    if(!hero||!source||mandala_legacy(source)||(school==LOOM&&!loom_program_source(source)))return spell_compile(school,source,out,e);
+static _Thread_local const ModSpellExtRegistry *spell_mod_registry;
+static _Thread_local uint32_t spell_mod_active;
+void spell_mod_library_context(const ModSpellExtRegistry *mods,uint32_t active){spell_mod_registry=mods;spell_mod_active=active;}
+bool spell_compile_with_mod_library(const Hero *hero,School school,const char *source,const ModSpellExtRegistry *mods,uint32_t mod_active,Spell *out,SpellError *e){
+    if(!source||mandala_legacy(source)||(school==LOOM&&!loom_program_source(source)))return spell_compile(school,source,out,e);
     bool imports=false;
     for(const char *p=source;*p;){while(*p&&isspace((unsigned char)*p))p++;const char *word=p;while(*word&&!isspace((unsigned char)*word))word++;if(library_name_matches("import",p,word-p)){imports=true;break;}const char *end=strchr(p,'\n');if(!end)break;p=end+1;}
     if(!imports)return spell_compile(school,source,out,e);
-    char expanded[SPELL_MAX_SOURCE]={0};size_t used=0;unsigned included=0;
-    if(!library_expand(hero,school,source,expanded,&used,0,&included,0,false,e))return false;
+    char expanded[SPELL_MAX_SOURCE]={0};size_t used=0;unsigned included=0;uint64_t mod_included=0;
+    if(!library_expand(hero,school,source,expanded,&used,0,&included,0,false,e,mods,mod_active,&mod_included))return false;
     return spell_compile(school,expanded,out,e);
+}
+bool spell_compile_with_library(const Hero *hero,School school,const char *source,Spell *out,SpellError *e){
+    return spell_compile_with_mod_library(hero,school,source,spell_mod_registry,spell_mod_active,out,e);
 }
 /* Native source repair corresponds to the original close-rings/drop-stray
    restarts. It only repairs structure, not an invalid or unaffordable effect. */

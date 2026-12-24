@@ -15,6 +15,10 @@ typedef struct AThermalManager AThermalManager;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <errno.h>
+#include <limits.h>
+#include <pthread.h>
 #include "../Tanuki/app.h"
 #include "touch.h"
 #include "../Leaf/mesh_bank.h"
@@ -34,6 +38,13 @@ typedef struct {
     MobileAudio *audio;
     LeafFixedStep step;
     bool resume_saved;
+    bool import_checked;
+    void *import_data;
+    size_t import_size;
+    int import_modal; /* 1=explicit confirmation, 2=result/error */
+    int import_touch, import_button;
+    char import_message[192];
+    char mods_path[PATH_MAX];
     unsigned slow_frames,fast_frames;float frame_cost;
     LeafMobileBudget budget;AThermalManager *thermal;double last_thermal,last_headroom;
     int thermal_status;float thermal_headroom;
@@ -45,6 +56,27 @@ typedef struct {
 
 
 } Mobile;
+/* NativeActivity cannot override onNewIntent without app Java code. A new
+   shared-file Activity gets its own initial Intent; serialize the process-
+   global mesh caches by finishing the old native instance first. */
+static pthread_mutex_t mobile_instance_lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t mobile_instance_done=PTHREAD_COND_INITIALIZER;
+static ANativeActivity *mobile_instance;
+static void mobile_instance_enter(ANativeActivity *activity){
+    pthread_mutex_lock(&mobile_instance_lock);
+    while(mobile_instance){
+        ANativeActivity_finish(mobile_instance);
+        pthread_cond_wait(&mobile_instance_done,&mobile_instance_lock);
+    }
+    mobile_instance=activity;
+    pthread_mutex_unlock(&mobile_instance_lock);
+}
+static void mobile_instance_leave(ANativeActivity *activity){
+    pthread_mutex_lock(&mobile_instance_lock);
+    if(mobile_instance==activity)mobile_instance=NULL;
+    pthread_cond_broadcast(&mobile_instance_done);
+    pthread_mutex_unlock(&mobile_instance_lock);
+}
 /* Only an explicit grimoire Copy/Paste requests OS clipboard access.
    NativeActivity gives the underlying Android Context; no Java app code. */
 static void mobile_spell_clipboard(Mobile *m){
@@ -93,6 +125,161 @@ finish:
     if((*e)->ExceptionCheck(e)){(*e)->ExceptionClear(e);ok=false;}
     if(!ok)snprintf(m->app->status,sizeof m->app->status,request==1?"Cannot copy this spell.":"Clipboard has no readable spell text.");
     if(attached)(*vm)->DetachCurrentThread(vm);
+}
+/* Android's system NativeActivity supplies the Intent and URI permission.
+   No Java source, file-system permission, or execution of imported code. */
+#define MOBILE_MOD_LIMIT (4u*1024u*1024u)
+static bool jni_failed(JNIEnv *e){return (*e)->ExceptionCheck(e)==JNI_TRUE;}
+static void mobile_import_message(Mobile *m,const char *text){
+    m->import_modal=2;
+    snprintf(m->import_message,sizeof m->import_message,"%s",text);
+}
+static void mobile_import_read(Mobile *m){
+    if(m->import_checked)return;
+    m->import_checked=true;
+    ANativeActivity *act=m->os->activity;JavaVM *vm=act->vm;JNIEnv *e=NULL;
+    jint env=(*vm)->GetEnv(vm,(void**)&e,JNI_VERSION_1_6);
+    bool attached=env==JNI_EDETACHED;
+    if(attached&&(*vm)->AttachCurrentThread(vm,&e,NULL)!=JNI_OK)e=NULL;
+    if(!e)return;
+    bool importing=false,good=false,frame=false;
+    jobject stream=NULL;jmethodID close_stream=NULL;
+    unsigned char *data=NULL;size_t used=0;
+    const char *why="Cannot read the shared package.";
+    if((*e)->PushLocalFrame(e,32)<0)goto finish;
+    frame=true;
+    jclass activity=(*e)->GetObjectClass(e,act->clazz);
+    jmethodID get_intent=(*e)->GetMethodID(e,activity,"getIntent","()Landroid/content/Intent;");
+    if(!get_intent||jni_failed(e))goto finish;
+    jobject intent=(*e)->CallObjectMethod(e,act->clazz,get_intent);
+    if(!intent||jni_failed(e))goto finish;
+    jclass ic=(*e)->GetObjectClass(e,intent);
+    jmethodID get_action=(*e)->GetMethodID(e,ic,"getAction","()Ljava/lang/String;");
+    if(!get_action||jni_failed(e))goto finish;
+    jstring action=(jstring)(*e)->CallObjectMethod(e,intent,get_action);
+    if(!action||jni_failed(e))goto finish;
+    const char *a=(*e)->GetStringUTFChars(e,action,NULL);
+    if(!a||jni_failed(e))goto finish;
+    bool send=!strcmp(a,"android.intent.action.SEND"),view=!strcmp(a,"android.intent.action.VIEW");
+    (*e)->ReleaseStringUTFChars(e,action,a);
+    if(!send&&!view)goto finish;
+    importing=true;
+    jobject uri=NULL;
+    if(send){
+        jmethodID extra=(*e)->GetMethodID(e,ic,"getParcelableExtra","(Ljava/lang/String;)Landroid/os/Parcelable;");
+        if(!extra||jni_failed(e))goto finish;
+        jstring key=(*e)->NewStringUTF(e,"android.intent.extra.STREAM");
+        if(!key||jni_failed(e))goto finish;
+        uri=(*e)->CallObjectMethod(e,intent,extra,key);
+    }else{
+        jmethodID get_data=(*e)->GetMethodID(e,ic,"getData","()Landroid/net/Uri;");
+        if(!get_data||jni_failed(e))goto finish;
+        uri=(*e)->CallObjectMethod(e,intent,get_data);
+    }
+    if(!uri||jni_failed(e))goto finish;
+    jclass uc=(*e)->FindClass(e,"android/net/Uri");
+    if(!uc||jni_failed(e)||!(*e)->IsInstanceOf(e,uri,uc))goto finish;
+    jmethodID scheme=(*e)->GetMethodID(e,uc,"getScheme","()Ljava/lang/String;");
+    if(!scheme||jni_failed(e))goto finish;
+    jstring sch=(jstring)(*e)->CallObjectMethod(e,uri,scheme);
+    if(!sch||jni_failed(e))goto finish;
+    const char *sc=(*e)->GetStringUTFChars(e,sch,NULL);
+    if(!sc||jni_failed(e))goto finish;
+    bool is_content=!strcmp(sc,"content");(*e)->ReleaseStringUTFChars(e,sch,sc);
+    if(!is_content){why="Open the package through Android Files or Share.";goto finish;}
+    jmethodID resolver=(*e)->GetMethodID(e,activity,"getContentResolver","()Landroid/content/ContentResolver;");
+    if(!resolver||jni_failed(e))goto finish;
+    jobject cr=(*e)->CallObjectMethod(e,act->clazz,resolver);
+    if(!cr||jni_failed(e))goto finish;
+    jclass cc=(*e)->GetObjectClass(e,cr);
+    jmethodID open=(*e)->GetMethodID(e,cc,"openInputStream","(Landroid/net/Uri;)Ljava/io/InputStream;");
+    if(!open||jni_failed(e))goto finish;
+    stream=(*e)->CallObjectMethod(e,cr,open,uri);
+    if(!stream||jni_failed(e))goto finish;
+    jclass stream_class=(*e)->GetObjectClass(e,stream);
+    close_stream=(*e)->GetMethodID(e,stream_class,"close","()V");
+    jmethodID read=(*e)->GetMethodID(e,stream_class,"read","([B)I");
+    if(!read||!close_stream||jni_failed(e))goto finish;
+    jbyteArray block=(*e)->NewByteArray(e,16384);
+    if(!block||jni_failed(e))goto finish;
+    data=malloc(MOBILE_MOD_LIMIT);
+    if(!data){why="Not enough memory to open this package.";goto finish;}
+    while(true){
+        jint n=(*e)->CallIntMethod(e,stream,read,block);
+        if(jni_failed(e)||n==0||n < -1||n>16384)goto finish;
+        if(n==-1)break;
+        if((size_t)n>MOBILE_MOD_LIMIT-used){why="Package exceeds the 4 MiB limit.";goto finish;}
+        (*e)->GetByteArrayRegion(e,block,0,n,(jbyte*)data+used);
+        if(jni_failed(e))goto finish;
+        used+=(size_t)n;
+        if(used>=12&&(memcmp(data,"TANUKIMC",8)||data[8]!=1||data[9]||data[10]||data[11])){
+            why="This is not a supported .tanukimod package.";goto finish;
+        }
+    }
+    if(used<12){why="This is not a supported .tanukimod package.";goto finish;}
+    good=true;
+finish:
+    if(jni_failed(e))(*e)->ExceptionClear(e);
+    if(stream&&close_stream){(*e)->CallVoidMethod(e,stream,close_stream);if(jni_failed(e))(*e)->ExceptionClear(e);}
+    if(frame)(*e)->PopLocalFrame(e,NULL);
+    if(attached)(*vm)->DetachCurrentThread(vm);
+    if(good){m->import_data=data;m->import_size=used;m->import_modal=1;}
+    else{free(data);if(importing)mobile_import_message(m,why);}
+}
+static void mobile_import_action(Mobile *m,bool accept){
+    if(m->import_modal==2){m->import_modal=0;return;}
+    if(m->import_modal!=1)return;
+    if(accept){
+        char error[160]={0};
+        if(!m->mods_path[0])mobile_import_message(m,"Private mod storage is not available.");
+        else if(mod_import_portable(m->app->mods,m->mods_path,m->import_data,m->import_size,error))
+            mobile_import_message(m,"Installed. Enter a new world to use the mod.");
+        else mobile_import_message(m,error[0]?error:"Import validation failed.");
+    }else m->import_modal=0;
+    free(m->import_data);m->import_data=NULL;m->import_size=0;
+    touch_init(&m->touch);leaf_fixed_reset(&m->step);
+}
+static void mobile_import_draw(Mobile *m){
+    if(!m->import_modal)return;
+    Renderer *r=&m->app->renderer;
+    float w=m->width,h=m->height,k=fminf(w/1280.f,h/720.f);
+    float pw=900*k,ph=378*k,x=(w-pw)*.5f,y=(h-ph)*.5f;
+    Color cream=RGB(.97f,.89f,.70f),muted=RGB(.82f,.73f,.59f);
+    renderer_ui_begin(r);
+    ui_rect(r,0,0,w,h,RGBA(.025f,.02f,.035f,.83f));
+    ui_round(r,x,y,pw,ph,20*k,RGB(.20f,.13f,.17f));
+    ui_round(r,x+4*k,y+4*k,pw-8*k,ph-8*k,17*k,RGB(.30f,.20f,.22f));
+    ui_text(r,x+32*k,y+26*k,36*k,m->import_modal==1?"Install a Tanuki mod?":"Mod import",cream);
+    if(m->import_modal==1){
+        char size[80];snprintf(size,sizeof size,"Portable package   |   %zu KiB",(m->import_size+1023)/1024);
+        ui_text(r,x+32*k,y+90*k,25*k,size,muted);
+        ui_text(r,x+32*k,y+135*k,25*k,"Mods change game content. Only install files you trust.",cream);
+        ui_text(r,x+32*k,y+175*k,25*k,"The package will be validated before it is saved.",cream);
+        ui_round(r,x+32*k,y+254*k,392*k,86*k,12*k,RGB(.43f,.31f,.31f));
+        ui_text(r,x+166*k,y+278*k,32*k,"Cancel",cream);
+        ui_round(r,x+476*k,y+254*k,392*k,86*k,12*k,RGB(.31f,.48f,.31f));
+        ui_text(r,x+603*k,y+278*k,32*k,"Install",cream);
+    }else{
+        char line[70];const char *p=m->import_message;
+        for(int row=0;row<4&&*p;row++){
+            size_t n=strlen(p);if(n>64){n=64;while(n>40&&p[n]!=' ')n--;}
+            memcpy(line,p,n);line[n]=0;ui_text(r,x+32*k,y+(95+38*row)*k,24*k,line,cream);
+            p+=n;while(*p==' ')p++;
+        }
+        ui_round(r,x+250*k,y+254*k,400*k,86*k,12*k,RGB(.43f,.31f,.31f));
+        ui_text(r,x+392*k,y+278*k,32*k,"Close",cream);
+    }
+    renderer_ui_end(r);
+}
+static int mobile_import_hit(Mobile *m,float px,float py){
+    float w=m->width,h=m->height,k=fminf(w/1280.f,h/720.f);
+    if(k<=0)return 0;
+    float x=(px-(w-900*k)*.5f)/k,y=(py-(h-378*k)*.5f)/k;
+    if(y<254||y>340)return 0;
+    if(m->import_modal==2)return x>=250&&x<=650?1:0;
+    if(x>=32&&x<=424)return 1;
+    if(x>=476&&x<=868)return 2;
+    return 0;
 }
 static double now(void) {
     struct timespec t;
@@ -274,6 +461,10 @@ static bool open_window(Mobile *m) {
     }
     renderer_reference_paint_load(&m->app->renderer,android_reference_paint_read,m->os->activity->assetManager);
     assets(m);
+    if(snprintf(m->mods_path,sizeof m->mods_path,"%s/mods",m->os->activity->internalDataPath)>=(int)sizeof m->mods_path ||
+       (mkdir(m->mods_path,0700)!=0&&errno!=EEXIST))m->mods_path[0]=0;
+    if(m->mods_path[0])mod_discover(m->app->mods,m->mods_path);
+    mobile_import_read(m);
     app_start(m->app, STORY, TANUKI, 0);
     m->app->screen = TITLE;
     if(m->resume_saved)app_resume_autosave(m->app);
@@ -307,6 +498,7 @@ static void command(struct android_app *os, int32_t cmd) {
         break;
     case APP_CMD_LOST_FOCUS:
         m->focused = false;
+        m->import_touch=-1;m->import_button=0;
         touch_init(&m->touch);leaf_fixed_reset(&m->step);
         if (m->audio)
             mobile_audio_pause(m->audio, true);
@@ -322,6 +514,28 @@ static int32_t input(struct android_app *os, AInputEvent *event) {
     if (!m->ready)
         return 0;
     int type = AInputEvent_getType(event);
+    if(m->import_modal){
+        if(type==AINPUT_EVENT_TYPE_KEY&&AKeyEvent_getAction(event)==AKEY_EVENT_ACTION_DOWN){
+            int key=AKeyEvent_getKeyCode(event);
+            if(key==AKEYCODE_BACK)mobile_import_action(m,false);
+            else if(key==AKEYCODE_ENTER&&m->import_modal==2)mobile_import_action(m,false);
+        }else if(type==AINPUT_EVENT_TYPE_MOTION){
+            int raw=AMotionEvent_getAction(event),kind=raw&AMOTION_EVENT_ACTION_MASK;
+            int index=(raw&AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)>>AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+            int id=AMotionEvent_getPointerId(event,index);
+            int button=mobile_import_hit(m,AMotionEvent_getX(event,index)*m->width/fmaxf(1,m->input_w),
+                                           AMotionEvent_getY(event,index)*m->height/fmaxf(1,m->input_h));
+            if(kind==AMOTION_EVENT_ACTION_DOWN){m->import_touch=id;m->import_button=button;}
+            else if(kind==AMOTION_EVENT_ACTION_CANCEL){m->import_touch=-1;m->import_button=0;}
+            else if(kind==AMOTION_EVENT_ACTION_UP||kind==AMOTION_EVENT_ACTION_POINTER_UP){
+                if(id==m->import_touch){
+                    int pressed=m->import_button;m->import_touch=-1;m->import_button=0;
+                    if(button&&button==pressed)mobile_import_action(m,button==2);
+                }
+            }
+        }
+        return 1;
+    }
     if (type == AINPUT_EVENT_TYPE_KEY && AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN) {
         int k = AKeyEvent_getKeyCode(event);
         if (k == AKEYCODE_BACK) {
@@ -366,7 +580,8 @@ static int32_t input(struct android_app *os, AInputEvent *event) {
     return 1;
 }
 void android_main(struct android_app *os) {
-    Mobile m = {.os = os, .focused = true};
+    mobile_instance_enter(os->activity);
+    Mobile m = {.os = os, .focused = true, .import_touch=-1};
     os->userData = &m;
     os->onAppCmd = command;
     os->onInputEvent = input;
@@ -388,7 +603,7 @@ void android_main(struct android_app *os) {
         double elapsed=fmin(.25,fmax(0,t-last));last=t;deadline=t+1.0/30.0;
         Input in=touch_frame(&m.touch),step_input;float dt;
         double sim_begin=now();
-        leaf_fixed_offer(&m.step,&in,elapsed);
+        if(!m.import_modal)leaf_fixed_offer(&m.step,&in,elapsed);
         while(leaf_fixed_take(&m.step,&step_input,&dt)){
             Screen previous=m.app->screen;
             app_update(m.app,&step_input,dt);
@@ -403,7 +618,7 @@ void android_main(struct android_app *os) {
         if(elapsed>0){float fps=(float)(1/elapsed);m.app->fps=m.app->present_fps>0?.86f*m.app->present_fps+.14f*fps:fps;m.app->present_fps=m.app->fps;}
         if(m.app->quit){ANativeActivity_finish(os->activity);break;}
         double render_begin=now();thermal_sample(&m,render_begin);
-        renderer_gpu_profile_begin(&m.app->renderer);app_render(m.app,m.width,m.height);renderer_gpu_profile_end(&m.app->renderer);
+        renderer_gpu_profile_begin(&m.app->renderer);app_render(m.app,m.width,m.height);mobile_import_draw(&m);renderer_gpu_profile_end(&m.app->renderer);
         m.app->frame_render_ms=(float)((now()-render_begin)*1000);
         double swap_begin=now();
         if(!eglSwapBuffers(m.display,m.surface)){LOG("EGL swap error");ANativeActivity_finish(os->activity);break;}
@@ -431,4 +646,6 @@ void android_main(struct android_app *os) {
         if(maximum&&m.app->screen==PLAY){double remain=1.0/30.0-(now()-sim_begin);if(remain>.001){struct timespec nap={.tv_sec=0,.tv_nsec=(long)(remain*1e9)};nanosleep(&nap,NULL);}}
     }
     close_window(&m);
+    free(m.import_data);
+    mobile_instance_leave(os->activity);
 }

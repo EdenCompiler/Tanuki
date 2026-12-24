@@ -13,6 +13,8 @@
 #include "story_state.h"
 #include "creative_state.h"
 #include "source_vfx_state.h"
+#include "mod_events.h"
+#include "mod_world_state.h"
 #define TERRAIN_CELLS 360
 #define TERRAIN_STRIDE 361
 #define TERRAIN_SIZE 3600.0f
@@ -590,6 +592,12 @@ typedef struct {
     float source_last_weaving_until;
     float source_claw_alarm[TOWN_COUNT];
     _Alignas(8) SourceVfxEvent source_vfx[SOURCE_VFX_CAPACITY];
+    _Alignas(8) ModWorldState mod_world;
+    ModEventState mod_event_state;
+    uint32_t mod_seen_drums,mod_seen_casts,mod_seen_foes;
+    uint16_t mod_seen_shrines;
+    bool mod_tracking;
+    char mod_seen_region[48];
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

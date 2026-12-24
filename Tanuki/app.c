@@ -73,6 +73,9 @@ struct SideSession {
     size_t caret;
     RewindSnapshot rewind;
 };
+static const char *mod_text(const App*a,const char*source){
+    return a->mods?mod_ext_translate(&a->mods->extension,mod_active_mask(a->mods),a->ptbr?"pt-br":"en",source):source;
+}
 static void keep_side_session(App *a) {
     if (a->side || a->game.mode != STORY || a->menu_back != PAUSE)
         return;
@@ -150,6 +153,7 @@ bool app_init_pipeline(App *a,GlProc proc,const char *save,bool mobile,LeafShade
     return true;
 }
 void app_destroy(App *a) {
+    spell_mod_library_context(NULL,0);mod_ext_cache_clear();
     reset_cache(a);
     mesh_free(&a->scratch);
     mesh_free(&a->dynamic);
@@ -171,6 +175,7 @@ void app_destroy(App *a) {
     renderer_destroy(&a->renderer);
 }
 void app_start(App *a, PlayMode mode, Species species, uint32_t seed) {
+    if(a->mods)spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));
     unsigned difficulty=a->screen==CHARACTER_SELECT?a->launch_difficulty:a->settings.difficulty;
     reset_cache(a);
     a->classic_visual_reference=false;a->legacy_test_controls=false;
@@ -1782,13 +1787,13 @@ static void app_update_inner(App *a, const Input *i, float dt) {
             mod_shop_open(a);
             return;
         }
-        dialogue_progress(a, a->mod_dialogue->text, dt);
+        dialogue_progress(a, mod_text(a,a->mod_dialogue->text), dt);
         bool advance = accept || click_at(a, i, 1010, 645, 135, 36);
         if (i->pressed[KEY_ESC] ||
-            (advance && a->dialogue_reveal >= dialogue_length(a, a->mod_dialogue->text)))
+            (advance && a->dialogue_reveal >= dialogue_length(a, mod_text(a,a->mod_dialogue->text))))
             screen(a, PLAY);
         else if (advance || i->click)
-            a->dialogue_reveal = (float)dialogue_length(a, a->mod_dialogue->text);
+            a->dialogue_reveal = (float)dialogue_length(a, mod_text(a,a->mod_dialogue->text));
         return;
     }
     if(a->screen==FORTRESS_MENU){
@@ -2728,6 +2733,7 @@ static void app_update_inner(App *a, const Input *i, float dt) {
         screen(a, a->screen == MODS ? TITLE : PLAY);
 }
 void app_update(App *a, const Input *input, float dt) {
+    if(a->mods)spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));
     Input mobile_adjusted;
     if(a->mobile){
         a->mobile_input=*input;
@@ -3435,12 +3441,14 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
         size_t start = m->count;double actor_start=trace?render_clock_ms():0;
         bool social=(a->screen==DIALOGUE&&a->talking_to==i)||
             (a->screen==MOD_DIALOGUE&&a->mod_dialogue&&mod_actor_matches(c,a->mod_dialogue->actor));
-        bool speaker=social&&a->dialogue_reveal<dialogue_length(a,a->screen==MOD_DIALOGUE?a->mod_dialogue->text:a->dialogue);
+        bool speaker=social&&a->dialogue_reveal<dialogue_length(a,a->screen==MOD_DIALOGUE?mod_text(a,a->mod_dialogue->text):a->dialogue);
         if(social)root.yaw=actor_bearing(c->body.pos,g->hero.body.pos,root.yaw);
         root.scale *= (.86f+c->appearance*.042f)*life_stature(g,c);
         if(g->terrain->reference_grid&&c->habitat&&!c->sapient)root.scale=1.f;
         if((c->species>=IMP&&c->species<=OPEN_PARENTHESIS)||(c->species>=GREAT_ASTERISK&&c->species<=AMPERSAND))root.scale=1;
-        if(c->citizen&&c->soldier&&c->town>=0&&c->town<TOWN_COUNT){
+        if(c->mod_actor&&mod_ext_render_actor_key(&a->mods->extension,mod_active_mask(a->mods),c->mod_actor,m,(ModelRoot){root.origin,root.yaw,1},g->time)){
+            /* A registered, active native ModC rig owns the actor's appearance. */
+        }else if(c->citizen&&c->soldier&&c->town>=0&&c->town<TOWN_COUNT){
             bool striking=military_guard_striking(g,c);
             float walk=military_walk_angle(g->time,source_actor_identity(g,c),striking);
             float swing=military_guard_strike_progress(g,c);
@@ -3803,8 +3811,10 @@ static void draw_world(App *a, Vec3 eye, Vec3 aim, Vec3 focus) {
     }
     if(!trial_active(g)){refugee_draw(m,g,focus,render_range,a->low_end);resources_draw(m,g,focus,render_range,a->low_end);}
     MARK("resources",m->count);
-    if (!trial_active(g))
-        mod_render(a->mods, m, focus);
+    if (!trial_active(g)){
+        mod_render(a->mods,m,focus);
+        mod_ext_render_placements(&a->mods->extension,mod_active_mask(a->mods),m,focus,g->time,terrain_height,g->terrain);
+    }
     MARK("mods",m->count);
     bool casting=a->cast_pending||a->cast_motion>0;
     bool drawing=a->screen==GRIMOIRE;
@@ -6418,6 +6428,7 @@ static double render_clock_ms(void){
     return 1000.0*t.tv_sec+1e-6*t.tv_nsec;
 }
 void app_render(App *a, int width, int height) {
+    if(a->mods)spell_mod_library_context(&a->mods->spell_extensions,mod_active_mask(a->mods));
     double build_begin=render_clock_ms();
     a->frame++;
     bool economy=a->mobile&&a->low_end&&a->screen!=PHOTO&&a->screen!=WARDROBE&&a->screen!=MODEL_WORKSHOP&&a->screen!=CHARACTER_SELECT&&!getenv("LEAF_FULL_UNITS");
@@ -7544,7 +7555,7 @@ void app_render(App *a, int width, int height) {
         } else {
         folio(a,110,458,1060,227,RGB(.96f,.84f,.72f),15);
         const char *speaker = a->screen == FOLK_DIALOGUE  ? (a->source_talk.count?a->source_talk.lines[a->folk_line].speaker:named_folk[a->folk_dialogue].name)
-                              : a->screen == MOD_DIALOGUE ? a->mod_dialogue->name
+                              : a->screen == MOD_DIALOGUE ? mod_text(a,a->mod_dialogue->name)
                               : pilgrimage_dialogue_speaker(&g->pilgrimage);
         petal_seal(a,149,492,21);
         story_text(a,188,471,25,speaker,brush_ink,true);
@@ -7556,7 +7567,7 @@ void app_render(App *a, int width, int height) {
         book_rule(a,132,516,1016);
         const char *line = a->screen == FOLK_DIALOGUE
                                ? (a->source_talk.count?a->source_talk.lines[a->folk_line].text:named_folk[a->folk_dialogue].lines[a->folk_line])
-                           : a->screen == MOD_DIALOGUE ? a->mod_dialogue->text
+                           : a->screen == MOD_DIALOGUE ? mod_text(a,a->mod_dialogue->text)
                                                        : pilgrimage_dialogue(&g->pilgrimage);
         dialogue_wrap(a,143,536,20,72,line,brush_ink,5);
         if (a->screen == MOD_DIALOGUE && mod_find_offer(a->mods, g, 3.5f, 0))
@@ -7893,8 +7904,8 @@ void app_render(App *a, int width, int height) {
     } else if (a->screen == MOD_LORE) {
         panel(a, 95, 75, 1090, 570);
         if (a->mod_lore) {
-            txt(a, 135, 110, 37, a->mod_lore->name, teal);
-            wrap(a, 135, 180, 25, 68, a->mod_lore->text, ink, 10);
+            txt(a, 135, 110, 37, mod_text(a,a->mod_lore->name), teal);
+            wrap(a, 135, 180, 25, 68, mod_text(a,a->mod_lore->text), ink, 10);
         }
         button(a, 985, 565, 160, 50, "Close", true);
     } else if (a->screen == ACHIEVEMENTS) {

@@ -1,5 +1,15 @@
 #include "matter_props.h"
 #include "mod_api.h"
+#include "mod_world.h"
+#include "landmarks.h"
+#include "community.h"
+#include <sys/stat.h>
+#include <errno.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
 #include "../Leaf/geometry.h"
 #include "../Leaf/architecture.h"
 #ifdef _WIN32
@@ -19,7 +29,7 @@ typedef struct {
     char tok[SPELL_MAX_SOURCE];
     char *error;
     int line;
-    bool bad, string, api6;
+    bool bad, string, api6, api7;
 } Parser;
 static bool error(Parser *p, const char *s) {
     if (!p->bad)
@@ -210,9 +220,6 @@ static bool parse_spell(Parser *p, ModRegistry *r, const ModMetadata *m) {
     if (!want(p, ";") || !want(p, "source") || !want(p, "=") ||
         !str(p, s->source, sizeof s->source) || !want(p, ";") || !want(p, "}"))
         return false;
-    SpellError e;
-    if (!spell_compile(s->school, s->source, &s->spell, &e))
-        return error(p, e.message);
     r->spell_count++;
     return true;
 }
@@ -498,17 +505,41 @@ static const ContentDecl *find_declaration(const Parser *p) {
         if (!strcmp(p->tok, content_declarations[i].word)) return &content_declarations[i];
     return NULL;
 }
+static void ext_lex(void *p){lex(p);}
+static bool ext_error(void *p,const char *msg){return error(p,msg);}
+static bool parse_api7(Parser *p,ModRegistry *r,const ModMetadata *m,const char *group){
+    if(p->string)return false;
+    if(!strcmp(p->tok,"hook")){
+        if(group&&strcmp(group,"events")&&strcmp(group,"stories"))return error(p,"Hook belongs to events subsystem");
+        const char *end=NULL;char diagnostic[160]={0};p->api7=true;
+        if(!mod_event_compile(&r->events,m->id,p->p-4,&end,diagnostic))return error(p,diagnostic);
+        for(const char*q=p->p;q<end;q++)if(*q=='\n')p->line++;
+        p->p=end;lex(p);return !p->bad;
+    }
+    if(!strcmp(p->tok,"library")){
+        if(group&&strcmp(group,"spells"))return error(p,"Library belongs to spells subsystem");
+        lex(p);p->api7=true;ModExtParser bridge={p,p->tok,&p->string,ext_lex,ext_error};
+        return mod_spell_ext_parse(&r->spell_extensions,m->id,r->count,&bridge);
+    }
+    if(mod_ext_keyword(p->tok)){
+        bool asset=!strcmp(p->tok,"rig")||!strcmp(p->tok,"mesh")||!strcmp(p->tok,"placement");
+        if(group&&strcmp(group,asset?"assets":"content"))return error(p,"Declaration not allowed in this subsystem");
+        char kind[24];snprintf(kind,sizeof kind,"%s",p->tok);lex(p);p->api7=true;
+        ModExtParser bridge={p,p->tok,&p->string,ext_lex,ext_error};
+        return mod_ext_parse(&r->extension,m->id,r->count,kind,&bridge);
+    }
+    return error(p,"Unknown ModC declaration");
+}
 static bool parse_subsystem(Parser *p, ModRegistry *r, const ModMetadata *m) {
     char group[16];
     if (!name(p, group, sizeof group) || !want(p, "{")) return false;
     if (strcmp(group, "world") && strcmp(group, "stories") && strcmp(group, "spells") &&
-        strcmp(group, "assets")) return error(p, "Unknown ModC subsystem");
+        strcmp(group, "assets") && strcmp(group,"events") && strcmp(group,"content")) return error(p, "Unknown ModC subsystem");
     while (p->tok[0] && strcmp(p->tok, "}")) {
         const ContentDecl *decl = find_declaration(p);
-        if (!decl || strcmp(decl->subsystem, group))
-            return error(p, "Declaration not allowed in this subsystem");
-        lex(p);
-        if (!decl->parse(p, r, m)) return false;
+        if(!decl){if(!parse_api7(p,r,m,group))return false;continue;}
+        if(strcmp(decl->subsystem,group))return error(p,"Declaration not allowed in this subsystem");
+        lex(p);if(!decl->parse(p,r,m))return false;
     }
     return want(p, "}");
 }
@@ -554,8 +585,10 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
         else if (take(&p, "api")) {
             ok = want(&p, "=");
             if (ok) {
-                ok = integer(&p, 3, 6, &m->api) && want(&p, ";");
+                ok = integer(&p, 3, 7, &m->api) && want(&p, ";");
             }
+        } else if(!p.string&&(!strcmp(p.tok,"hook")||!strcmp(p.tok,"library")||mod_ext_keyword(p.tok))){
+            ok=parse_api7(&p,trial,m,NULL);
         } else {
             char *dst = NULL;
             size_t n = 0;
@@ -592,6 +625,14 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
     }
     if (ok && m->api < 6 && (p.api6 || trial->offer_count > m->offer_first))
         ok = error(&p, "Offers, referenced goals, mixed waves and region gates require api = 6");
+    if(ok&&p.api7&&m->api<7)ok=error(&p,"Hooks and advanced content require api = 7");
+    if(ok&&p.api7&&!mod_ext_validate(&trial->extension,trial->count,err))ok=false;
+    for(int i=0;ok&&i<trial->extension.placement_count;i++){
+        const ModExtPlacement *place=&trial->extension.placements[i];
+        if(place->owner!=trial->count||!place->actor[0])continue;
+        bool found=false;for(int j=m->spawn_first;j<trial->spawn_count;j++)if(!strcmp(place->actor,trial->spawns[j].id))found=true;
+        if(!found)ok=error(&p,"Rig placement actor must be a creature in this mod");
+    }
     for (int i = m->offer_first; ok && i < trial->offer_count; ++i) {
         bool found = false;
         for (int j = m->spawn_first; j < trial->spawn_count; ++j)
@@ -649,6 +690,11 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
             }
         }
     }
+    for(int i=m->spell_first;ok&&i<trial->spell_count;i++){
+        ModSpell *sp=&trial->spells[i];SpellError e;
+        uint32_t active=(mod_active_mask(trial)&m->dependencies)|(UINT32_C(1)<<trial->count);
+        if(!spell_compile_with_mod_library(NULL,sp->school,sp->source,&trial->spell_extensions,m->api>=7?active:0,&sp->spell,&e))ok=error(&p,e.message);
+    }
 #define DUP_CHECK(FIELD, COUNT)                                                                    \
     for (int i = 0; ok && i < trial->COUNT; i++)                                                   \
         for (int j = 0; j < i; j++)                                                                \
@@ -677,7 +723,9 @@ bool mod_compile(ModRegistry *r, const char *text, char err[160]) {
     return ok;
 }
 #define MOD_SOURCE_LIMIT 65535
-#define MOD_SOURCE_FILES 24
+#define MOD_SOURCE_FILES 33
+#define MOD_PORTABLE_MAX (4u*1024u*1024u)
+typedef struct {char name[96];const unsigned char*bytes;size_t size;} PortableSource;
 #define MOD_INCLUDE_DEPTH 8
 typedef struct {
     char *text;
@@ -687,6 +735,7 @@ typedef struct {
     char names[MOD_SOURCE_FILES][96];
     int count;
     char *error;
+    const PortableSource *portable;int portable_count;
 } ModSources;
 static bool include_error(ModSources *src, const char *name, int line, const char *message) {
     snprintf(src->error, 160, "%.64s:%d: %.70s", name, line, message);
@@ -702,23 +751,27 @@ static bool append_line(ModSources *src, const char *name, int line, const char 
     return true;
 }
 static bool valid_include(const char *name) {
-    size_t len = strlen(name);
-    if (len < 4 || name[0] == '.' || strstr(name, "..") || strcmp(name + len - 3, ".mc"))
-        return false;
-    for (const char *p = name; *p; ++p)
-        if (!isalnum((unsigned char)*p) && !strchr("_-.", *p)) return false;
-    return true;
+    size_t len=strlen(name);if(len<4||len>=96||strcmp(name+len-3,".mc"))return false;
+    int components=1;const char *start=name;
+    for(const char*p=name;;p++){
+        if(*p=='/'||!*p){size_t n=(size_t)(p-start);if(!n||start[0]=='.'||n>80)return false;
+            for(const char*q=start;q<p;q++)if(!isalnum((unsigned char)*q)&&*q!='_'&&*q!='-'&&*q!='.')return false;
+            if(!*p)break;if(++components>8)return false;start=p+1;}
+    }
+    return !strstr(name,"..");
 }
-static bool expand_file(ModSources *src, const char *path, const char *name, int depth) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return include_error(src, name, 1, "Cannot open mod source");
-    char *buf = malloc(MOD_SOURCE_LIMIT + 2);
-    if (!buf) { fclose(f); return include_error(src, name, 1, "Out of memory"); }
-    size_t n = fread(buf, 1, MOD_SOURCE_LIMIT + 1, f);
-    bool ok = !ferror(f) && n <= MOD_SOURCE_LIMIT && !memchr(buf, 0, n);
-    fclose(f);
-    buf[n] = 0;
-    if (!ok) include_error(src, name, 1, "Unreadable, binary or oversized mod source");
+static bool expand_file(ModSources *src,const char *path,const char *name,int depth) {
+    char *buf=malloc(MOD_SOURCE_LIMIT+2);if(!buf)return include_error(src,name,1,"Out of memory");
+    size_t n=0;bool ok=false;
+    if(src->portable){
+        for(int i=0;i<src->portable_count;i++)if(!strcmp(src->portable[i].name,name)){
+            n=src->portable[i].size;ok=n<=MOD_SOURCE_LIMIT&&!memchr(src->portable[i].bytes,0,n);if(ok)memcpy(buf,src->portable[i].bytes,n);break;}
+    }else{
+        FILE*f=fopen(path,"rb");if(!f){free(buf);return include_error(src,name,1,"Cannot open mod source");}
+        n=fread(buf,1,MOD_SOURCE_LIMIT+1,f);ok=!ferror(f)&&n<=MOD_SOURCE_LIMIT&&!memchr(buf,0,n);fclose(f);
+    }
+    if(!ok){free(buf);return include_error(src,name,1,"Unreadable, missing, binary or oversized mod source");}
+    buf[n]=0;
     int number = 0;
     for (char *line = buf; *line && ok; ) {
         ++number;
@@ -737,7 +790,7 @@ static bool expand_file(ModSources *src, const char *path, const char *name, int
             directive[len] = 0;
             if (sscanf(directive, "include \"%95[^\"]\";%n", part, &consumed) != 1 ||
                 !consumed || !valid_include(part)) {
-                ok = include_error(src, name, number, "Include requires a local .mc filename"); break;
+                ok = include_error(src, name, number, "Include requires a local .mc filename or safe mod-relative path"); break;
             }
             const char *tail = directive + consumed;
             while (isspace((unsigned char)*tail)) ++tail;
@@ -769,18 +822,98 @@ static bool expand_file(ModSources *src, const char *path, const char *name, int
     free(buf);
     return ok;
 }
-bool mod_load_file(ModRegistry *r, const char *path, char err[160]) {
-    char *expanded = calloc(MOD_SOURCE_LIMIT + 1, 1);
-    if (!expanded) { snprintf(err, 160, "Out of memory"); return false; }
-    const char *slash = strrchr(path, '/'), *back = strrchr(path, '\\');
-    if (back && (!slash || back > slash)) slash = back;
-    const char *name = slash ? slash + 1 : path;
-    ModSources src = {.text = expanded, .error = err, .root = path,
-                      .prefix = (size_t)(name - path), .count = 1};
-    snprintf(src.names[0], sizeof src.names[0], "%s", name);
-    bool ok = expand_file(&src, path, name, 0) && mod_compile(r, expanded, err);
-    free(expanded);
-    return ok;
+static char* expand_sources(const char*path,const PortableSource*portable,int count,ModSources*result,char err[160]){
+    char *text=calloc(MOD_SOURCE_LIMIT+1,1);if(!text){snprintf(err,160,"Out of memory");return NULL;}
+    const char *slash=strrchr(path,'/'),*back=strrchr(path,'\\');if(back&&(!slash||back>slash))slash=back;
+    const char*name=slash?slash+1:path;
+    ModSources src={.text=text,.error=err,.root=path,.prefix=(size_t)(name-path),.count=1,.portable=portable,.portable_count=count};
+    snprintf(src.names[0],sizeof src.names[0],"%s",name);
+    if(!expand_file(&src,path,name,0)){free(text);return NULL;}
+    if(portable&&src.count!=count){snprintf(err,160,"Archive contains undeclared source files");free(text);return NULL;}
+    if(result)*result=src;return text;
+}
+static uint32_t portable_u32(const unsigned char*p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
+static bool portable_write_u32(FILE*f,uint32_t x){unsigned char b[]={x,x>>8,x>>16,x>>24};return fwrite(b,1,4,f)==4;}
+static uint32_t portable_hash(const unsigned char*p,size_t n){uint32_t h=2166136261u;while(n--){h^=*p++;h*=16777619u;}return h;}
+static unsigned char* portable_read(const char*path,size_t limit,size_t*n,char err[160]){
+    FILE*f=fopen(path,"rb");if(!f){snprintf(err,160,"Cannot open mod source");return NULL;}
+    unsigned char*b=malloc(limit+1);if(!b){fclose(f);snprintf(err,160,"Out of memory");return NULL;}
+    *n=fread(b,1,limit+1,f);bool ok=!ferror(f)&&*n<=limit;fclose(f);
+    if(!ok){free(b);snprintf(err,160,"Mod source exceeds limit or failed to read");return NULL;}return b;
+}
+static char* portable_expand(const void*bytes,size_t size,char err[160]){
+    const unsigned char*b=bytes;PortableSource files[MOD_SOURCE_FILES]={0};
+    if(!b||size<16||size>MOD_PORTABLE_MAX||memcmp(b,"TANUKIMC",8)||portable_u32(b+8)!=1){snprintf(err,160,"Not a native ModC archive (version 1)");return NULL;}
+    unsigned count=portable_u32(b+12);size_t at=16;
+    if(!count||count>MOD_SOURCE_FILES){snprintf(err,160,"Invalid archive source count");return NULL;}
+    for(unsigned i=0;i<count;i++){
+        if(size-at<12)goto bad;
+        uint32_t name=portable_u32(b+at),len=portable_u32(b+at+4),hash=portable_u32(b+at+8);at+=12;
+        if(!name||name>=sizeof files[i].name||len>MOD_SOURCE_LIMIT||name>size-at||len>size-at-name)goto bad;
+        if(memchr(b+at,0,name))goto bad;memcpy(files[i].name,b+at,name);at+=name;
+        if(!valid_include(files[i].name)||memchr(b+at,0,len)||portable_hash(b+at,len)!=hash)goto bad;
+        for(unsigned j=0;j<i;j++)if(!strcmp(files[i].name,files[j].name))goto bad;
+        files[i].bytes=b+at;files[i].size=len;at+=len;
+    }
+    if(at!=size||strcmp(files[0].name,"mod.mc"))goto bad;
+    return expand_sources("mod.mc",files,(int)count,NULL,err);
+bad:snprintf(err,160,"Malformed, oversized, duplicate or unsafe archive entry");return NULL;
+}
+bool mod_pack_portable(const char*entry,const char*output,char err[160]){
+    ModSources src;char *expanded=expand_sources(entry,NULL,0,&src,err);if(!expanded)return false;free(expanded);
+    FILE*f=fopen(output,"wb");if(!f){snprintf(err,160,"Cannot write portable mod archive");return false;}
+    bool ok=fwrite("TANUKIMC",1,8,f)==8&&portable_write_u32(f,1)&&portable_write_u32(f,(uint32_t)src.count);
+    for(int i=0;ok&&i<src.count;i++){
+        char path[512];const char*name=i?src.names[i]:"mod.mc";
+        if(i){if(src.prefix+strlen(src.names[i])>=sizeof path){ok=false;break;}memcpy(path,entry,src.prefix);strcpy(path+src.prefix,src.names[i]);}
+        else snprintf(path,sizeof path,"%s",entry);
+        size_t n;unsigned char*b=portable_read(path,MOD_SOURCE_LIMIT,&n,err);if(!b){ok=false;break;}
+        size_t len=strlen(name);ok=portable_write_u32(f,(uint32_t)len)&&portable_write_u32(f,(uint32_t)n)&&portable_write_u32(f,portable_hash(b,n))&&fwrite(name,1,len,f)==len&&fwrite(b,1,n,f)==n;free(b);
+    }
+    if(fclose(f)!=0)ok=false;
+    if(!ok){remove(output);if(!err[0])snprintf(err,160,"Could not package mod");}return ok;
+}
+static int portable_mkdir(const char*path){
+#ifdef _WIN32
+    return _mkdir(path);
+#else
+    return mkdir(path,0700);
+#endif
+}
+static void portable_rmdir(const char*path){
+#ifdef _WIN32
+    _rmdir(path);
+#else
+    rmdir(path);
+#endif
+}
+bool mod_import_portable(ModRegistry*r,const char*directory,const void*bytes,size_t size,char err[160]){
+    char *text=portable_expand(bytes,size,err);if(!text)return false;
+    ModRegistry*trial=malloc(sizeof *trial);if(!trial){free(text);snprintf(err,160,"Out of memory");return false;}*trial=*r;
+    bool ok=mod_compile(trial,text,err);
+    char folder[512],source[576],archive[576];folder[0]=source[0]=archive[0]=0;
+    bool created=false;
+    if(ok){const char*id=trial->mods[trial->count-1].id;
+        if(strlen(directory)+strlen(id)+2>=sizeof folder){ok=false;snprintf(err,160,"Mod directory path too long");}
+        if(ok&&portable_mkdir(directory)!=0&&errno!=EEXIST){ok=false;snprintf(err,160,"Cannot create private Mods directory");}
+        if(ok){snprintf(folder,sizeof folder,"%s/%s",directory,id);created=portable_mkdir(folder)==0;ok=created;if(!ok)snprintf(err,160,"Mod already installed or directory unavailable");}
+        if(ok){
+            snprintf(source,sizeof source,"%s/mod.mc",folder);snprintf(archive,sizeof archive,"%s/source.tanukimod",folder);
+            FILE*f=fopen(source,"wb");size_t n=strlen(text);ok=f!=NULL;if(f){ok=fwrite(text,1,n,f)==n;if(fclose(f)!=0)ok=false;}
+            if(ok){f=fopen(archive,"wb");ok=f!=NULL;if(f){ok=fwrite(bytes,1,size,f)==size;if(fclose(f)!=0)ok=false;}}
+            if(!ok)snprintf(err,160,"Cannot store portable mod");
+        }
+    }
+    if(ok)*r=*trial;else if(created){if(source[0])remove(source);if(archive[0])remove(archive);portable_rmdir(folder);}
+    free(trial);free(text);return ok;
+}
+bool mod_load_file(ModRegistry*r,const char*path,char err[160]){
+    size_t n=strlen(path);char*expanded=NULL;
+    if(n>=10&&!strcmp(path+n-10,".tanukimod")){
+        size_t size;unsigned char*b=portable_read(path,MOD_PORTABLE_MAX,&size,err);if(!b)return false;
+        expanded=portable_expand(b,size,err);free(b);
+    }else expanded=expand_sources(path,NULL,0,NULL,err);
+    if(!expanded)return false;bool ok=mod_compile(r,expanded,err);free(expanded);return ok;
 }
 static uint32_t content_key(const char *id, const char *kind);
 bool mod_is_active(const ModRegistry *r, int index) {
@@ -793,6 +926,7 @@ bool mod_is_active(const ModRegistry *r, int index) {
     }
     return (active & (UINT32_C(1) << index)) != 0;
 }
+uint32_t mod_active_mask(const ModRegistry*r){uint32_t mask=0;for(int i=0;i<r->count;i++)if(mod_is_active(r,i))mask|=UINT32_C(1)<<i;return mask;}
 void mod_apply(const ModRegistry *r, Game *g) {
     for (int i = 0; i < r->count; i++) {
         const ModMetadata *m = &r->mods[i];
@@ -802,7 +936,8 @@ void mod_apply(const ModRegistry *r, Game *g) {
             if(g->object_count>=MAX_OBJECTS)break;
             const ModObject *d=&r->objects[m->object_first+k];
             WorldObject *o=&g->objects[g->object_count++];
-            g->source_object_ids[o-g->objects]=source_entity_create(g);
+            g->source_object_ids[o-g->objects]=source_entity_create(g);if(!g->source_object_ids[o-g->objects])g->source_object_ids[o-g->objects]=source_living_allocate(g);
+            const char *local=strchr(d->id,'.');if(local)mod_world_alias(g,m->id,local+1,g->source_object_ids[o-g->objects]);
             *o=(WorldObject){.body={.pos=V3(d->at.x,terrain_height(g->terrain,d->at.x,d->at.z)+d->at.y,d->at.z),
                .mass=d->mass,.friction=d->movable?2:9,.radius=.3f,.gravity_scale=1},.kind=d->kind,
                .active=true,.movable=d->movable,.integrity=20,.radiance=d->radiance,.growth=d->growth};
@@ -825,7 +960,7 @@ void mod_apply(const ModRegistry *r, Game *g) {
 void mod_render(const ModRegistry *r, Mesh *m, Vec3 p) {
     for (int i = 0; i < r->count; i++) {
         const ModMetadata *d = &r->mods[i];
-        if (!d->enabled)
+        if (!mod_is_active(r,i))
             continue;
         for(int j=0;j<d->lore_count;j++){
             Vec3 q=r->lore[d->lore_first+j].at;
@@ -1108,10 +1243,48 @@ static bool sanctuary_done(const ModRegistry *r,const ModMetadata *m,const ModQu
     }
     return count>0;
 }
+typedef struct {const ModRegistry*r;Game*g;} ModHost;
+static bool host_active(void*ctx,const char*owner){ModHost*h=ctx;for(int i=0;i<h->r->count;i++)if(!strcmp(owner,h->r->mods[i].id))return mod_is_active(h->r,i);return false;}
+static bool host_query(void*ctx,const char*owner,const char*key,float*out){
+    ModHost*h=ctx;const char*dot=strrchr(key,'.');if(!dot||dot==key||dot-key>=64)return false;
+    char target[64];memcpy(target,key,(size_t)(dot-key));target[dot-key]=0;
+    return mod_world_query(h->g,owner,target,dot+1,out);
+}
+static bool host_action(void*ctx,const char*owner,const ModEventAction*a,const ModEvent*e){
+    ModHost*h=ctx;return mod_world_action(h->g,owner,a->op,!strcmp(a->target,"self")?e->id:a->target,a->arg,a->value,a->has_position?a->position:e->position);
+}
+static bool host_batch(void*ctx,const char*owner,const ModEventAction*a,unsigned count,const ModEvent*e){
+    ModHost*h=ctx;if(count>MOD_WORLD_BATCH_LIMIT)return false;ModWorldAction actions[MOD_WORLD_BATCH_LIMIT]={0};
+    for(unsigned i=0;i<count;i++){snprintf(actions[i].op,sizeof actions[i].op,"%s",a[i].op);snprintf(actions[i].target,sizeof actions[i].target,"%s",!strcmp(a[i].target,"self")?e->id:a[i].target);
+        snprintf(actions[i].arg,sizeof actions[i].arg,"%s",a[i].arg);actions[i].value=a[i].value;actions[i].position=a[i].position;actions[i].has_position=a[i].has_position;}
+    return mod_world_batch(h->g,owner,actions,count,e->position);
+}
+static void dispatch_hooks(const ModRegistry*r,Game*g,ModEventQueue*q){
+    if(!r->events.count)return;
+    ModHost host={r,g};ModEventHost callbacks={.context=&host,.action=host_action,.query=host_query,.active=host_active,.batch=host_batch};
+    mod_event_dispatch(&r->events,&g->mod_event_state,q,g->time,&callbacks);
+}
 void mod_step(const ModRegistry *r, Game *g) {
     if (g->mode != STORY && g->mode != SANDBOX)
         return;
+    ModEventQueue events={0};
     const ModRegion *region = mod_region_at(r, g->hero.body.pos);
+    if(!g->mod_tracking){g->mod_tracking=true;g->mod_seen_drums=g->deeds.drums;g->mod_seen_casts=g->deeds.casts;g->mod_seen_foes=g->deeds.foes;g->mod_seen_shrines=g->shrine_solved;
+        mod_event_enqueue(&events,"world-start","world",g->hero.body.pos,0);}
+    if(g->deeds.drums>g->mod_seen_drums)mod_event_enqueue(&events,"drum","hero",g->hero.body.pos,(float)(g->deeds.drums-g->mod_seen_drums));
+    if(g->deeds.casts>g->mod_seen_casts)mod_event_enqueue(&events,"cast","hero",g->hero.body.pos,(float)(g->deeds.casts-g->mod_seen_casts));
+    if(g->deeds.foes>g->mod_seen_foes)mod_event_enqueue(&events,"defeat","hero",g->hero.body.pos,(float)(g->deeds.foes-g->mod_seen_foes));
+    for(int i=0;i<SHRINE_COUNT;i++)if((g->shrine_solved&~g->mod_seen_shrines)&(1u<<i)){
+        static const char*const ids[]={"lantern-court","stone-garden","moon-pool","open-parenthesis","reed-court","mirage-garden","quiet-bell","quote-grove"};
+        const char *id=i<(int)(sizeof ids/sizeof ids[0])?ids[i]:shrine_defs[i].title;
+        mod_event_enqueue(&events,"shrine-solved",id,V3(shrine_defs[i].x,0,shrine_defs[i].z),(float)i);
+    }
+    g->mod_seen_drums=g->deeds.drums;g->mod_seen_casts=g->deeds.casts;g->mod_seen_foes=g->deeds.foes;g->mod_seen_shrines=g->shrine_solved;
+    if(region&&strcmp(g->mod_seen_region,region->id)){
+        mod_event_enqueue(&events,"region-enter",region->id,g->hero.body.pos,0);
+        if(g->mod_seen_region[0])mod_event_enqueue(&events,"region-leave",g->mod_seen_region,g->hero.body.pos,0);
+    }else if(!region&&g->mod_seen_region[0])mod_event_enqueue(&events,"region-leave",g->mod_seen_region,g->hero.body.pos,0);
+    snprintf(g->mod_seen_region,sizeof g->mod_seen_region,"%s",region?region->id:"");
     if (region && record_content(g, content_key(region->id, "region"))) {
         game_notice(g, region->name);
         game_history(g, region->name);
@@ -1144,11 +1317,14 @@ void mod_step(const ModRegistry *r, Game *g) {
                         if(q->trust_town>=0)g->towns[q->trust_town].trust=(int)clampf(g->towns[q->trust_town].trust+q->trust_delta,-100,100);
                         game_notice(g,q->notice[0]?q->notice:q->name);
                         game_history(g, q->name);
+                        mod_event_enqueue(&events,"quest-complete",q->id,g->hero.body.pos,0);
+                        if(q->goal==QUEST_SANCTUARY)mod_event_enqueue(&events,"shrine-solved",q->target,g->hero.body.pos,0);
                         break;
                     }
             }
         }
     }
+    mod_event_enqueue(&events,"tick","world",g->hero.body.pos,g->time);dispatch_hooks(r,g,&events);
 }
 static int path_compare(const void *a, const void *b) {
     return strcmp(a, b);
@@ -1216,13 +1392,22 @@ static void print_mod(const ModMetadata *m) {
 int mod_cli(int argc, char **argv) {
     if (argc < 2) return -1;
     if (!strcmp(argv[1], "--list-api")) {
-        puts("ModC SDK APIs 3–6\n"
+        puts("ModC SDK APIs 3–7\n"
              "Manifest: id, api, version, author, license, description, requires, contributors, url\n"
              "Assets: model | World: creature, object, region, offer | Magic: spell\n"
-             "Stories: quest, event, lore, dialogue, encounter\n"
+             "Stories: quest, event, lore, dialogue, encounter\nAPI 7: hook, rig, mesh, placement, translation, data; native world queries and effects\n"
              "Includes are local .mc files. API 6 adds offers, referenced goals and mixed waves.\n"
              "Usage: --check-mod path/mod.mc [dependency/mod.mc ...]");
         return 0;
+    }
+    if(!strcmp(argv[1],"--pack-mod")){
+        char err[160]={0};if(argc!=4)return 2;
+        if(!mod_pack_portable(argv[2],argv[3],err)){fprintf(stderr,"%s\n",err);return 1;}puts("Portable ModC archive created.");return 0;
+    }
+    if(!strcmp(argv[1],"--import-mod")){
+        if(argc!=4)return 2;char err[160]={0};size_t n=0;unsigned char*b=portable_read(argv[2],MOD_PORTABLE_MAX,&n,err);
+        ModRegistry*r=calloc(1,sizeof *r);if(!b||!r){free(b);free(r);return 1;}mod_discover(r,argv[3]);
+        bool ok=mod_import_portable(r,argv[3],b,n,err);free(b);free(r);if(!ok)fprintf(stderr,"%s\n",err);return ok?0:1;
     }
     if (strcmp(argv[1], "--check-mod")) return -1;
     int n = argc - 2;

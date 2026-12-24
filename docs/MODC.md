@@ -178,3 +178,102 @@ finite stock and the mixed Wisp Ring waves; Salt Flats now completes
 *Walk the Salt Flats* on discovery. The region gate is a native adaptation
 of the reference shrine gate. Arbitrary offer callbacks, custom ritual
 operators, per-NPC movement and materials still require native engine work.
+
+## API 7: programmable hooks, native libraries and world operations
+
+Version 7 preserves previous declarations, including the old one-time
+`event` quest alias, and adds bounded programmable `hook` rules in
+`subsystem events`. A rule may observe an event, filter its stable ID, check
+numeric conditions, run ordered actions, emit a namespaced event and remember
+its own private state. Game save format 68 persists these values, world flags,
+entity aliases and the story journal; formats 67 and earlier remain readable.
+
+```c
+hook drum-lamp {
+    on = drum;
+    cooldown = 2;
+    when flag.awakened == 1;
+    do set("living-garden.lantern", "radiance", 1);
+    do gain("mon", "", 3);
+    do story("garden-song");
+}
+```
+
+Supported engine events: `world-start`, `drum`, `shrine-solved`, `cast`,
+`defeat`, `region-enter`, `region-leave`, `quest-complete` and `tick`.
+The source shrine hook also fires for completed custom sanctuary quests with
+their namespaced region ID. `once = true;` is persistent; `cooldown = N;`
+uses game time. Actions use `do action("target", "argument", number[, (x,y,z)]);`
+or the short `note("message")`, `story("id")`, `emit("name")` forms.
+
+Queries include `hero.hp`, `hero.ink`, `world.clock`, `world.weather`,
+`town:0.food`, `flag.awakened`, `state.visited`, `weave:0.active`,
+`owner.actor.hp` and stable numeric entity IDs. Numeric comparisons are
+`== != < <= > >=`. World operations: set properties, move, spawn, remove,
+gain/spend resources, ward, damage, town-add, note, flag, story and flourish.
+Read-only entity/point/weave query functions are exposed to native code in
+`mod_world.h`. Custom numeric entity properties and flags are namespaced.
+All-world hook batches validate transactionally; mixed internal-state/signal
+rules run ordered actions and stop on the first failed action. Protected civic
+entities have mutation guards. No raw pointers, host eval or arbitrary native
+code are provided. Limits: 64 rules, 8 conditions, 12 actions, 128 event state
+entries, 32 events per dispatch and 256 effects; namespaced flags are bounded.
+
+### Native spell libraries
+
+```c
+subsystem spells {
+    library illumination {
+        school = mandala;
+        source = "inscribe Illumination\nword spark(a,b)\n send ink with a across b\nend";
+    }
+}
+```
+
+Player Mandala pages import `mod-id.illumination` through the normal editor:
+```
+inscribe A spell
+import mod-id.illumination
+invoke spark(1,16)
+```
+Loom supports library-defined numeric functions in the same format with
+`school = loom` and a native `weave` header. Library declarations cannot
+execute top-level effects; importing a word uses the regular VM, progression
+and ink costs. A mod may import its own or declared prerequisite libraries.
+Players can import any enabled library. Disabling a prerequisite blocks
+dependent content and affected library imports.
+
+### Content and portable packages
+
+`rig`, `mesh`, and `placement` in `subsystem assets` define hierarchical
+animated models, lathe profiles, surface choices, terrain placement and
+creature model overrides. `translation` and `data` in `subsystem content`
+define localization and immutable typed data. See
+[Moon Garden](../examples/mods/moon-garden/mod.mc) and
+[Living Garden](../examples/mods/living-garden/mod.mc).
+
+```sh
+./build/tanuki --check-mod examples/mods/living-garden/mod.mc
+./build/tanuki --pack-mod examples/mods/living-garden/mod.mc garden.tanukimod
+./build/tanuki --check-mod garden.tanukimod
+./build/tanuki --import-mod garden.tanukimod mods
+```
+
+The native versioned archive `TANUKIMC` carries up to 33 original ModC source
+files, including nested includes, within 4 MiB (64 KiB expanded source).
+Archive entries have safe ModC-relative paths and per-file integrity checks.
+Imports validate the complete registry before installing an isolated private
+folder, retain the source archive and do not overwrite an existing mod.
+Android accepts shared content URIs and requires a native Install confirmation;
+see [Android portable mods](android-mod-import.md). Actual on-device file
+sharing remains to be tested.
+
+### Remaining differences from R39 Lisp
+
+The native system covers the existing declarative quests, encounter waves,
+placements, merchants, core event hooks, world effects, spatial/physics queries,
+custom spell libraries and hierarchical models. R39's arbitrary custom Lisp
+callbacks, complete custom combat AI/lesson callback registration, and fully
+custom renderer/material/shader definitions remain beyond the bounded ModC
+interface. The story action persists a journal ID rather than implementing
+a full arbitrary story callback. Third-party Lisp source is not executed.

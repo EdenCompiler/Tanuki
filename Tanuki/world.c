@@ -1,3 +1,4 @@
+#include "mod_world.h"
 #include "soundscape.h"
 #include "chronicle.h"
 #include "economy.h"
@@ -1775,7 +1776,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 67 };
+enum { C_SAVE_VERSION = 68 };
 typedef struct {size_t begin,bytes;} SaveGap;
 #define OLD_BUILDINGS 144u
 #define OLD_ROADS 96u
@@ -1835,6 +1836,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 67 && h.size == offsetof(Game,mod_world)) ||
                (h.version == 66 && h.size == offsetof(Game,source_vfx)) ||
                (h.version == 65 && h.size == offsetof(Game,source_suspicion_at)) ||
                (h.version == 64 && h.size == offsetof(Game,source_social_village)) ||
@@ -1937,7 +1939,7 @@ static bool game_load_payload(Game *g,Terrain *terrain,const char *path,Game *lo
         if(m->initialized&&(!isfinite(m->pos.x)||!isfinite(m->pos.y)||!isfinite(m->pos.z)||!isfinite(m->yaw)||
             !isfinite(m->ready)||!isfinite(m->strike_at)||(m->striking&&!m->target_player&&!m->target_id)))return false;
     }
-    if(!conquest_valid(&tmp))return false;
+    if(!conquest_valid(&tmp)||!mod_world_state_valid(&tmp.mod_world)||!mod_event_state_valid(&tmp.mod_event_state)||!memchr(tmp.mod_seen_region,0,sizeof tmp.mod_seen_region))return false;
     for(int i=0;i<SOURCE_VFX_CAPACITY;i++){const SourceVfxEvent *e=&tmp.source_vfx[i];if(e->active&&(e->kind>=SV_COUNT||e->hue>=SV_HUE_COUNT||!isfinite(e->born)||!isfinite(e->size)||!isfinite(e->life)||e->life<=0||e->size<=0||!isfinite(vlen(e->origin))||!isfinite(vlen(e->target))))return false;}
     if(tmp.pilgrimage.source_mode>3||tmp.pilgrimage.stage>pilgrimage_route_length(&tmp.pilgrimage))return false;
     unsigned tag=tmp.pilgrimage.dialogue_tag;

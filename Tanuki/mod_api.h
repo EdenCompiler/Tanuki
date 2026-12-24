@@ -1,6 +1,9 @@
 #ifndef TANUKI_MOD_API_H
 #define TANUKI_MOD_API_H
 #include "magic.h"
+#include "mod_content_ext.h"
+#include "mod_spell_ext.h"
+#include <stddef.h>
 #define MOD_MAX 32
 #define MOD_PARTS 24
 #define MOD_CONTENT 64
@@ -89,7 +92,13 @@ typedef struct {
     ModOffer offers[MOD_CONTENT];
     int dialogue_count, region_count, encounter_count, offer_count;
     int count, model_count, spawn_count, spell_count, quest_count,lore_count,object_count;
+    ModEventRegistry events;
+    ModContentExt extension;
+    ModSpellExtRegistry spell_extensions;
 } ModRegistry;
+uint32_t mod_active_mask(const ModRegistry *);
+bool mod_import_portable(ModRegistry *,const char *directory,const void *bytes,size_t size,char error[160]);
+bool mod_pack_portable(const char *entry,const char *output,char error[160]);
 bool mod_compile(ModRegistry *r, const char *text, char error[160]);
 bool mod_load_file(ModRegistry *r, const char *path, char error[160]);
 void mod_apply(const ModRegistry *r, Game *g);
