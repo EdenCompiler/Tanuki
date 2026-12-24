@@ -8,13 +8,17 @@
 #include "village_plan.h"
 #include "../Leaf/path.h"
 #include "room_doors.h"
+#include "ecology.h"
+#include "reference_scenery.h"
 #include <stdio.h>
 #include <string.h>
 static bool citizen(const Creature *c){return c->alive&&c->citizen&&!c->soldier&&c->town>=0&&c->town<TOWN_COUNT;}
 static ResidentLife *record(Game *g,Creature *c){return &g->life[c-g->creatures];}
 const ResidentLife *life_record(const Game *g,const Creature *c){
     if(!citizen(c))return NULL;
-    int i=(int)(c-g->creatures);if(i<0||i>=g->creature_count)return NULL;
+    uintptr_t addr=(uintptr_t)c,base=(uintptr_t)g->creatures;
+    if(addr<base||addr>=base+(size_t)g->creature_count*sizeof *c||(addr-base)%sizeof *c)return NULL;
+    int i=(int)((addr-base)/sizeof *c);
     const ResidentLife *l=&g->life[i];return l->live&&l->seed==c->seed?l:NULL;
 }
 static uint32_t day(const Game *g){return (uint32_t)fmaxf(0,floorf(g->time/120));}
@@ -55,12 +59,12 @@ static unsigned reference_census(Game *g,int town,CensusPerson *out,uint32_t exc
     for(int i=0;i<g->creature_count;i++){
         Creature *c=&g->creatures[i];ResidentLife *l=&g->life[i];
         if(!life_record(g,c)||c->town!=town||c->seed==exclude)continue;
-        out[n++]=(CensusPerson){resident_reference_id(c,l),c->seed,l,&g->households[i].home,c,NULL};
+        out[n++]=(CensusPerson){resident_reference_identity(g,c,l),c->seed,l,&g->households[i].home,c,NULL};
     }
     for(int i=0;i<g->cold_count;i++){
         ColdCitizen *p=&g->cold_people[i];if(!cold_resident(p,town)||p->life.seed==exclude)continue;
         Creature c={0};cold_apply(p,&c);
-        out[n++]=(CensusPerson){resident_reference_id(&c,&p->life),p->life.seed,&p->life,&p->home,NULL,p};
+        out[n++]=(CensusPerson){resident_reference_identity(g,&c,&p->life),p->life.seed,&p->life,&p->home,NULL,p};
     }
     for(unsigned i=1;i<n;i++){CensusPerson p=out[i];unsigned j=i;
         while(j&&out[j-1].order>p.order){out[j]=out[j-1];j--;}out[j]=p;}
@@ -129,7 +133,7 @@ void life_reference_households(Game *g){
 static bool cold_new(Game *g,int town,int role,bool child){
     ColdCitizen *p=cold_slot(g);if(!p)return false;
     if(g->terrain->reference_grid){
-        uint32_t serial=++g->source_life_serial;
+        uint32_t serial=++g->source_life_serial;resident_reference_register(g,serial);
         Creature c=community_source_citizen_profile(g,town,role,serial);
         ResidentLife l={.seed=c.seed,.id=++g->life_serial,.live=true};uint16_t home=0;
         reference_family(g,&c,&l,serial,child,&home);
@@ -163,7 +167,7 @@ void life_register_kind(Game *g,Creature *c,int role,bool newborn){
     if(!citizen(c))return;ResidentLife *l=record(g,c);
     uint32_t date=day(g),id=++g->life_serial;bool later=g->towns[c->town].turns>0;
     if(later&&g->terrain->reference_grid){
-        uint32_t serial=++g->source_life_serial;
+        uint32_t serial=++g->source_life_serial;resident_reference_register(g,serial);
         Creature profile=community_source_citizen_profile(g,c->town,role,serial);
         c->seed=profile.seed;c->name_key=profile.name_key;c->body.pos=profile.body.pos;
         c->job=profile.job;c->temperament=profile.temperament;c->appearance=profile.appearance;
@@ -247,11 +251,14 @@ void life_remove_people(Game *g,int town,int fleeing,int deaths){
         int at=-1;uint32_t last=0;
         for(int i=0;i<g->creature_count;i++){
             Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
-            if(l&&c->town==town&&l->id>=last){at=i;last=l->id;}
+            uint32_t id=l?(g->terrain->reference_grid?resident_reference_identity(g,c,l):l->id):0;
+            if(l&&c->town==town&&id>=last){at=i;last=id;}
         }
         int cold=-1;
         for(int i=0;i<g->cold_count;i++){
-            ColdCitizen *p=&g->cold_people[i];if(cold_resident(p,town)&&p->life.id>last){last=p->life.id;cold=i;}
+            ColdCitizen *p=&g->cold_people[i];if(!cold_resident(p,town))continue;
+            Creature c={0};cold_apply(p,&c);uint32_t id=g->terrain->reference_grid?resident_reference_identity(g,&c,&p->life):p->life.id;
+            if(id>last){last=id;cold=i;}
         }
         if(cold>=0){
             ColdCitizen *p=&g->cold_people[cold];
@@ -296,7 +303,7 @@ void life_arrive_refugees(Game *g,uint32_t journey,int dest,Vec3 p){
         Creature *c=&g->creatures[i];ResidentLife *l=&g->life[i];
         int role=life_next_role(g,dest);if(role>=0)c->role=role;
         c->town=dest;c->alive=true;c->hostile=false;c->body.pos=p;c->body.velocity=V3(0,0,0);
-        c->body.pos.x+=.6f*(i%3);c->body.pos.y=terrain_height(g->terrain,c->body.pos.x,c->body.pos.z);
+        if(!g->terrain->reference_grid)c->body.pos.x+=.6f*(i%3);c->body.pos.y=terrain_height(g->terrain,c->body.pos.x,c->body.pos.z);
         l->room=l->door=l->work=0;g->households[i]=(Household){0};g->life_journey[i]=0;
     }
     for(int i=0;i<g->cold_count;i++){ColdCitizen *c=&g->cold_people[i];if(c->life.live&&c->journey==journey){
@@ -306,6 +313,36 @@ void life_arrive_refugees(Game *g,uint32_t journey,int dest,Vec3 p){
 }
 const LifeMemorial *life_remembered(const Game *g,uint32_t id){
     if(!id)return NULL;for(int i=0;i<g->life_memorial_count;i++)if(g->life_memorial[i].id==id)return &g->life_memorial[i];return NULL;
+}
+/* First refugee in the source entity ordering, not the aggregate donor town. */
+static bool reference_receive(Game *g,int town){
+    int active=-1,cold=-1;uint32_t lowest=UINT32_MAX;
+    for(int i=0;i<g->creature_count;i++){
+        Creature *c=&g->creatures[i];ResidentLife *l=&g->life[i];
+        if(g->life_journey[i]!=UINT32_MAX||!l->live||c->town<0||c->town==town||
+           town_defs[c->town].human!=town_defs[town].human)continue;
+        uint32_t id=resident_reference_identity(g,c,l);
+        if(id<lowest){lowest=id;active=i;}
+    }
+    for(int i=0;i<g->cold_count;i++){
+        ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey!=UINT32_MAX||p->town==town||
+           town_defs[p->town].human!=town_defs[town].human)continue;
+        Creature c={0};cold_apply(p,&c);uint32_t id=resident_reference_identity(g,&c,&p->life);
+        if(id<lowest){lowest=id;cold=i;}
+    }
+    if(cold<0&&active<0)return false;
+    uint32_t journey=++g->refugee_serial;
+    if(!journey||journey==UINT32_MAX)journey=g->refugee_serial=1;
+    if(cold>=0){g->cold_people[cold].journey=journey;g->cold_routes[cold]=(ResidentRoute){0};}
+    else {g->life_journey[active]=journey;g->resident_routes[active]=(ResidentRoute){0};}
+    Vec3 p=village_world(town,0,-51);p.y=terrain_height(g->terrain,p.x,p.z);
+    life_arrive_refugees(g,journey,town,p);return true;
+}
+void life_reference_outgoing(Game *g,int town){
+    int n=life_citizen_count(g,town);
+    /* Production already removes its exact losses; allow vacancies for incoming residents. */
+    if(n>g->towns[town].population){int excess=n-g->towns[town].population;
+        life_remove_people(g,town,excess,0);g->economy[town].displaced+=excess;g->economy[town].refugees+=excess;}
 }
 void life_reconcile_town(Game *g,int town){
     Town *v=&g->towns[town];int n=life_citizen_count(g,town),target=v->destroyed&&!g->terrain->reference_grid?0:v->population;
@@ -319,13 +356,17 @@ void life_reconcile_town(Game *g,int town){
     for(int i=0;i<g->creature_count;i++)occupied+=g->creatures[i].alive||g->life_journey[i]!=0;
     while(n<target){
         int role=life_next_role(g,town);if(role<0)break;
-        bool born=g->civic_birth_due[town]>0;
+        bool immigrant=g->terrain->reference_grid&&g->source_immigrants[town]>0;
+        if(immigrant&&reference_receive(g,town)){g->source_immigrants[town]--;n++;continue;}
+        bool born=!immigrant&&g->civic_birth_due[town]>0;
         if(occupied<MAX_CREATURES-24){
             if(!community_spawn_resident_kind(g,town,role,born))break;occupied++;
         }else if(!cold_new(g,town,role,born))break;
+        if(immigrant)g->source_immigrants[town]--;
         if(born)g->civic_birth_due[town]--;
         n++;
     }
+    if(n>=target)g->source_immigrants[town]=0;
 }
 static bool stream_protected(const Game *g,int i){
     const Creature *c=&g->creatures[i];
@@ -353,20 +394,21 @@ void life_stream(Game *g){
         if(far<0)return;
         /* Swap in place: no extra storage or actor count. The two
          * identities retain their own life, home and social memory. */
-        ColdCitizen incoming=*p;Creature *c=&g->creatures[far];
+        ColdCitizen incoming=*p;ResidentRoute incoming_route=g->cold_routes[candidate];Creature *c=&g->creatures[far];
+        g->cold_routes[candidate]=g->resident_routes[far];
         *p=cold_pack(c,g->life[far],g->resident_minds[far],g->households[far].home,0);
         c->alive=false;g->life[far]=(ResidentLife){0};g->households[far]=(Household){0};
         Creature *active=game_spawn(g,(Species)incoming.species,incoming.pos,false,true,incoming.town);
         if(!active){*p=incoming;return;} /* slot was just released */
         int i=(int)(active-g->creatures);cold_apply(&incoming,active);
-        g->life[i]=incoming.life;g->resident_minds[i]=incoming.mind;g->households[i]=(Household){active->seed,incoming.home};
+        g->life[i]=incoming.life;g->resident_routes[i]=incoming_route;g->resident_minds[i]=incoming.mind;g->households[i]=(Household){active->seed,incoming.home};
         if(incoming.life.stage==LIFE_CHILD){active->body.radius*=.68f;active->body.mass*=.65f;}
     }else{
         Creature *active=game_spawn(g,(Species)p->species,p->pos,false,true,p->town);if(!active)return;
         int i=(int)(active-g->creatures);cold_apply(p,active);
-        g->life[i]=p->life;g->resident_minds[i]=p->mind;g->households[i]=(Household){active->seed,p->home};
+        g->life[i]=p->life;g->resident_routes[i]=g->cold_routes[candidate];g->resident_minds[i]=p->mind;g->households[i]=(Household){active->seed,p->home};
         if(p->life.stage==LIFE_CHILD){active->body.radius*=.68f;active->body.mass*=.65f;}
-        p->life.live=false;
+        p->life.live=false;g->cold_routes[candidate]=(ResidentRoute){0};
     }
     city_households(g);
 }
@@ -437,10 +479,10 @@ static void reference_work_index(const Game *g,LifeWorkList list[TOWN_COUNT][4])
         unsigned k=l->count++;while(k&&l->sites[k-1].id>s.id){l->sites[k]=l->sites[k-1];k--;}l->sites[k]=s;
     }
 }
-static uint16_t reference_work(const LifeWorkList list[TOWN_COUNT][4],const Creature *c,const ResidentLife *l){
+static uint16_t reference_work(const Game *g,const LifeWorkList list[TOWN_COUNT][4],const Creature *c,const ResidentLife *l){
     int role=site_kind(c->job),kind=role==FARM?0:role==SHOP?1:role==HALL?2:role==WORKSHOP?3:-1;
     if(kind<0)return 0;
-    const LifeWorkList *a=&list[c->town][kind];return a->count?a->sites[resident_reference_id(c,l)%a->count].slot:0;
+    const LifeWorkList *a=&list[c->town][kind];return a->count?a->sites[resident_reference_identity(g,c,l)%a->count].slot:0;
 }
 static void reference_needs_tick(Game *g){
     LifeWorkList list[TOWN_COUNT][4]={0};reference_work_index(g,list);
@@ -450,16 +492,16 @@ static void reference_needs_tick(Game *g){
         reference_needs(l,g->time,g->civic_status[c->town],resident_mind_activity(g,c,l),reference_born(l,c));
         if(prev==LIFE_CHILD&&l->stage!=LIFE_CHILD){c->body.radius/=.68f;c->body.mass/=.65f;}
         if(prev!=LIFE_ELDER&&l->stage==LIFE_ELDER)g->life_census[c->town].elders++;
-        l->work=reference_work(list,c,l);
+        l->work=reference_work(g,list,c,l);
     }
     for(int i=0;i<g->cold_count;i++){
         ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
         Creature c={0};cold_apply(p,&c);ResidentLife *l=&p->life;int prev=l->stage;
         if(p->mind.id!=l->id){p->mind=(ResidentMind){0};p->mind.id=l->id;p->mind.last_alarm=-100;}
-        p->mind.activity=(uint8_t)resident_reference_activity(g,&c,l);p->mind.activity_valid=1;
-        reference_needs(l,g->time,g->civic_status[p->town],p->mind.activity,reference_born(l,&c));
+        int activity=p->mind.activity_valid?p->mind.activity:resident_reference_activity(g,&c,l);
+        reference_needs(l,g->time,g->civic_status[p->town],activity,reference_born(l,&c));
         if(prev!=LIFE_ELDER&&l->stage==LIFE_ELDER)g->life_census[p->town].elders++;
-        l->work=reference_work(list,&c,l);
+        l->work=reference_work(g,list,&c,l);
     }
 }
 void life_needs_tick(Game *g){
@@ -527,8 +569,8 @@ ResidentRoute *life_reference_route_state(Game *g,const Creature *c){
     if(r->life_id!=l->id||r->count>5||r->next>r->count){*r=(ResidentRoute){.life_id=l->id,.last_update=g->time-1};}
     return r;
 }
-Vec3 life_reference_waypoint(Game *g,const Creature *c,Vec3 goal,int activity){
-    ResidentRoute *r=life_reference_route_state(g,c);if(!r)return goal;
+static Vec3 reference_waypoint(Game *g,const Creature *c,ResidentRoute *r,Vec3 goal,int activity){
+    if(!r)return goal;
     if(!r->ready||r->activity!=activity||xzdist(r->target,goal)>.15f||r->stuck>1.5f||
         (r->next==r->count&&xzdist(goal,c->body.pos)>.35f)){
         Vec3 local=resident_reference_local_target(c,activity);
@@ -540,6 +582,9 @@ Vec3 life_reference_waypoint(Game *g,const Creature *c,Vec3 goal,int activity){
     while(r->next<r->count&&xzdist(c->body.pos,r->points[r->next])<.30f)r->next++;
     r->target=goal;Vec3 q=r->next<r->count?r->points[r->next]:goal;
     q.y=terrain_height(g->terrain,q.x,q.z);return q;
+}
+Vec3 life_reference_waypoint(Game *g,const Creature *c,Vec3 goal,int activity){
+    return reference_waypoint(g,c,life_reference_route_state(g,c),goal,activity);
 }
 float life_reference_delta(float distance,bool critical,float elapsed,float dt,unsigned id,bool mobile){
     bool near=distance<82;
@@ -558,9 +603,9 @@ static bool inside(const Game *g,int slot,Vec3 p){
     if(!valid_room(g,slot))return false;const Building *b=&g->buildings[slot-1];
     return room_contains(room_plan(b),false,room_local(b,p),.05f);
 }
-Vec3 life_route(Game *g,Creature *c,Vec3 goal,int activity){
-    if(!life_record(g,c))return goal;ResidentLife *l=record(g,c);int target=0;
-    if(activity==0){int h=g->households[c-g->creatures].home;if(valid_room(g,h))target=h;}
+static Vec3 route_room(Game *g,Creature *c,ResidentLife *l,uint16_t home,Vec3 goal,int activity){
+    int target=0;
+    if(activity==0){if(valid_room(g,home))target=home;}
     else if(activity==1&&valid_room(g,l->work)&&xzdist(goal,door_point(g,l->work,1.5f))<4)
         target=l->work;
     if(!valid_room(g,l->room))l->room=0;
@@ -575,7 +620,7 @@ Vec3 life_route(Game *g,Creature *c,Vec3 goal,int activity){
         if(room_door_angle(g,&g->buildings[target-1])<1.20f&&
             room_door_angle(g,&g->buildings[target-1])> -1.20f&&!inside(g,target,c->body.pos))return outside;
         const Building *b=&g->buildings[target-1];RoomPlan p=room_plan(b);
-        float ix=source?.32f*((int)(resident_reference_id(c,l)%5)-2)*p.sx:(int)(l->id%3)-1;
+        float ix=source?.32f*((int)(resident_reference_identity(g,c,l)%5)-2)*p.sx:(int)(l->id%3)-1;
         float iz=room_front(p,false)-2.0f*(source?p.sz:1);
         Vec3 q=room_world(b,V3(ix,0,iz));
         if(!source&&!inside(g,target,c->body.pos))q=room_world(b,V3(0,0,iz));
@@ -585,11 +630,69 @@ Vec3 life_route(Game *g,Creature *c,Vec3 goal,int activity){
     }
     return outside;
 }
-void life_room_update(Game *g,Creature *c){
-    if(!life_record(g,c))return;ResidentLife *l=record(g,c);
+Vec3 life_route(Game *g,Creature *c,Vec3 goal,int activity){
+    if(!life_record(g,c))return goal;
+    return route_room(g,c,record(g,c),g->households[c-g->creatures].home,goal,activity);
+}
+static void room_update(Game *g,Creature *c,ResidentLife *l){
     if(l->room&&!inside(g,l->room,c->body.pos)&&xzdist(c->body.pos,door_point(g,l->room,1.2f))<.7f){
         l->room=0;l->door=0;
     }else if(l->door&&inside(g,l->door,c->body.pos))l->room=l->door;
+}
+void life_room_update(Game *g,Creature *c){
+    if(life_record(g,c))room_update(g,c,record(g,c));
+}
+/* Dormant residents use the same timetable, street router and room
+   transitions as active actors, with the source staggered update cadence. */
+void life_cold_step(Game *g,float dt){
+    if(!g->terrain->reference_grid||(g->mode!=STORY&&g->mode!=SANDBOX))return;
+    for(int i=0;i<g->cold_count;i++){
+        ColdCitizen *p=&g->cold_people[i];if(!p->life.live||p->journey)continue;
+        ResidentLife *l=&p->life;ResidentRoute *r=&g->cold_routes[i];
+        if(r->life_id!=l->id||r->count>5||r->next>r->count)*r=(ResidentRoute){.life_id=l->id,.last_update=g->time-1};
+        if(g->time-r->last_update<.75f)continue;
+        Creature c={0};cold_apply(p,&c);c.body.radius=.24f;c.body.grounded=true;
+        uint32_t id=resident_reference_identity(g,&c,l);
+        float span=life_reference_delta(100,false,g->time-r->last_update,dt,id,true);if(span<=0)continue;
+        r->last_update=g->time;
+        ResidentMind *m=&p->mind;
+        if(m->id!=l->id)*m=(ResidentMind){.id=l->id,.last_alarm=-100};
+        int activity=resident_reference_activity(g,&c,l);
+        const CitizenInjury *inj=ecology_citizen_injury(g,l->id);
+        bool fleeing=inj&&inj->until>g->time&&!l->room;
+        m->activity=(uint8_t)(fleeing?4:activity);m->activity_valid=1;
+        Vec3 local=resident_reference_local_target(&c,activity),goal=village_world(c.town,local.x,local.z);
+        if(activity==1&&valid_work(g,l->work,&c)){
+            const Building *b=&g->buildings[l->work-1];
+            Vec3 toward=vsub(town_defs[c.town].pos,b->pos);toward.y=0;
+            goal=b->role==FARM?vadd(b->pos,vmul(vunit(toward),4.5f)):door_point(g,l->work,1.05f);
+        }
+        if(activity==2)for(int k=0;k<5;k++){
+            ResidentContact contact=m->contacts[k];if(contact.strength<2)continue;
+            Vec3 friend_pos={0};bool found=false;
+            for(int j=0;j<g->creature_count;j++){const Creature *q=&g->creatures[j];const ResidentLife *f=life_record(g,q);
+                if(f&&f->id==contact.id&&q->town==c.town&&!f->room){friend_pos=q->body.pos;found=true;break;}}
+            if(!found)for(int j=0;j<g->cold_count;j++){const ColdCitizen *q=&g->cold_people[j];
+                if(cold_resident(q,c.town)&&q->life.id==contact.id&&!q->life.room){friend_pos=q->pos;found=true;break;}}
+            if(found&&xzdist(friend_pos,p->pos)<30){Vec3 d=vsub(p->pos,friend_pos);d.y=0;goal=vadd(friend_pos,vmul(vunit(d),.9f));break;}
+        }
+        if(fleeing){Vec3 d=vsub(p->pos,inj->threat);d.y=0;goal=vadd(p->pos,vmul(vunit(d),8));r->ready=false;}
+        else {
+            if(activity==0&&valid_room(g,p->home))goal=door_point(g,p->home,1.05f);
+            goal=route_room(g,&c,l,p->home,goal,activity);
+            if(l->room||l->door)r->ready=false;else goal=reference_waypoint(g,&c,r,goal,activity);
+        }
+        Vec3 before=p->pos,d=vsub(goal,before);d.y=0;float distance=vlen(d);
+        float speed=fleeing?3.8f:resident_walk_speed(g,&c)*(l->stage==LIFE_CHILD?.82f:1);
+        if(distance>.15f){c.body.pos=vadd(before,vmul(d,fminf(distance,speed*span)/distance));}
+        if(!l->room&&!l->door)c.body.pos=reference_scenery_resolve(g->terrain,c.body.pos,.24f);
+        if(terrain_height(g->terrain,c.body.pos.x,c.body.pos.z)<-1.2f)c.body.pos=before;
+        c.body.pos.y=terrain_height(g->terrain,c.body.pos.x,c.body.pos.z);
+        game_room_resolve(g,&c.body,before);room_update(g,&c,l);
+        p->pos=c.body.pos;if(xzdist(before,p->pos)>.002f){p->yaw=atan2f(p->pos.x-before.x,p->pos.z-before.z);r->stuck=0;}
+        else if(distance>.35f)r->stuck+=span;
+        r->motor=vmul(vsub(p->pos,before),1/span);
+    }
 }
 bool life_room_collision(const Game *g,const Creature *c){const ResidentLife *l=life_record(g,c);return l&&(l->room||l->door);}
 float life_arrival_radius(const Game *g,const Creature *c,float normal){const ResidentLife *l=life_record(g,c);int h=g->households[c-g->creatures].home;return l&&(l->room||l->door||(valid_room(g,h)&&resident_schedule_kind(g,c)==0)||(valid_room(g,l->work)&&resident_schedule_kind(g,c)==1))?.28f:normal;}
@@ -605,6 +708,11 @@ void life_doors_step(Game *g){
         const Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
         if(!l||!valid_room(g,l->door))continue;
         if(xzdist(c->body.pos,door_point(g,l->door,0))<2.5f)requests[l->door-1]=true;
+    }
+    for(int i=0;i<g->cold_count;i++){
+        const ColdCitizen *p=&g->cold_people[i];
+        if(p->life.live&&!p->journey&&valid_room(g,p->life.door)&&xzdist(p->pos,door_point(g,p->life.door,0))<2.5f)
+            requests[p->life.door-1]=true;
     }
     for(int j=0;j<g->building_count;j++){
         Building *b=&g->buildings[j];RoomDoorState *s=&g->room_doors[j];

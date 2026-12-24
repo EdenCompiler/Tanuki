@@ -106,6 +106,7 @@ static int hash_name(const char *s) {
         hash = (31*hash + (unsigned char)*s) % 100003;
     return hash;
 }
+uint32_t ecology_source_identity(const Game *g,const Creature *c);
 static Creature *wild_spawn(Game *g, Species s, Vec3 p, unsigned home, bool female, Creature *parent) {
     Creature *c = game_spawn(g,s,p,false,false,-1);
     if (c) {
@@ -122,9 +123,15 @@ static Creature *wild_spawn(Game *g, Species s, Vec3 p, unsigned home, bool fema
         c->eco_goal = p;
         if(g->terrain->reference_grid){
             WildlifeMind *m=&g->wildlife_minds[c-g->creatures];
-            *m=(WildlifeMind){.seed=c->seed,.source_id=parent?(uint16_t)(1000u+g->ecology.births%64000u):0};
+            unsigned at=c-g->creatures;
+            *m=(WildlifeMind){.seed=c->seed};
+            g->source_wild_ids[at].seed=c->seed;
+            g->source_wild_ids[at].id=parent?source_living_allocate(g):0;
+            g->source_wild_ids[at].parent=parent?ecology_source_identity(g,parent):0;
+            g->source_wild_ids[at].born=g->time-(parent?0:300);
+            m->source_id=(uint16_t)g->source_wild_ids[at].id;
             g->wildlife_experience[c-g->creatures]=(WildlifeExperience){.seed=c->seed,.hp=4};
-            c->hp=c->max_hp=16;
+            c->hp=c->max_hp=16;c->eco_state=ECO_FORAGE;c->eco_updated=g->time;
         }
     }
     return c;
@@ -164,11 +171,16 @@ void ecology_init(Game *g) {
                     if(land_point(g,p.x+radius*cosf(angle),p.z+radius*sinf(angle),10,&seeded))p=seeded;
                 }
                 Creature *animal=wild_spawn(g,s,p,(unsigned)i+1,(j&1)==0,NULL);
-                if(animal&&g->terrain->reference_grid)g->wildlife_minds[animal-g->creatures].source_id=(uint16_t)source_id;
+                if(animal&&g->terrain->reference_grid){
+                    int at=animal-g->creatures;
+                    g->wildlife_minds[at].source_id=(uint16_t)source_id;
+                    g->source_wild_ids[at].id=source_id;
+                }
                 ++source_id;
             }
         }
     }
+    if(g->terrain->reference_grid)g->source_living_next=source_id;
 }
 static WildlifeMind *mind_of(Game *g,const Creature *c);
 static void remember(WildlifeMind *m,int kind,Vec3 p,float now,float strength,float lifetime);
@@ -266,7 +278,7 @@ void ecology_reference_warnings(Game *g){
             Creature *q=&g->creatures[j];const ResidentLife *ql=life_record(g,q);
             if(!ql||ql->room||c->town!=q->town||xzdist(c->body.pos,q->body.pos)>=9)continue;
             const CitizenInjury *r=ecology_citizen_injury(g,ql->id);if(!r||r->derived||r->until<=g->time)continue;
-            uint32_t rank=resident_reference_id(q,ql);if(rank<order){warning=r;order=rank;}
+            uint32_t rank=resident_reference_identity(g,q,ql);if(rank<order){warning=r;order=rank;}
         }
         if(warning){Vec3 threat=warning->threat;CitizenInjury *r=injury(g,l->id);if(r){
             r->threat=threat;r->until=g->time+5;r->derived=true;citizen_panic(g,c,r);
@@ -304,19 +316,29 @@ void ecology_tick(Game *g, float dt) {
     Season season = season_at(g->time);
     resource_tick(g,season);
     int n = g->creature_count, occupancy[HABITAT_COUNT] = {0};
+    bool source=g->terrain->reference_grid;
+    struct {int slot;uint32_t id,seed;} order[MAX_CREATURES];
+    int original=0;
+    for(int i=0;i<n;i++)if(wildlife_active(&g->creatures[i])){
+        uint32_t id=source?ecology_source_identity(g,&g->creatures[i]):(uint32_t)i;
+        int j=original++;while(j&&order[j-1].id>id){order[j]=order[j-1];j--;}
+        order[j].slot=i;order[j].id=id;order[j].seed=g->creatures[i].seed;
+    }
     for (int i = 0; i < n; ++i) {
         Creature *c = &g->creatures[i];
         if (wildlife_active(c))
             ++occupancy[c->habitat-1];
     }
-    for (int i = 0; i < n; ++i) {
-        Creature *c = &g->creatures[i];
-        if (!wildlife_active(c))
+    for (int at = 0; at < original; ++at) {
+        int i=order[at].slot;Creature *c = &g->creatures[i];
+        if (!wildlife_active(c)||c->seed!=order[at].seed)
             continue;
         const WildlifeDef *d = wild_def(c->species);
         unsigned home = c->habitat-1;
         Habitat *h = &g->ecology.habitats[home];
-        c->age += 20;
+        if(source&&g->source_wild_ids[i].id&&g->source_wild_ids[i].seed==c->seed)
+            c->age=fmaxf(0,g->time-g->source_wild_ids[i].born);
+        else c->age += 20;
         c->hunger = fminf(16,c->hunger + (d->predator ? 1.2f : 1.45f));
         c->thirst = fminf(16,c->thirst + 1.25f);
         if (!d->predator && c->hunger > 2 && h->food > .95f &&
@@ -354,8 +376,10 @@ void ecology_tick(Game *g, float dt) {
         if (!c->migration && (c->hunger > 8 || c->thirst > 8 ||
                              (season == WINTER && sites[home].warmth < .5f))) {
             c->migration = (uint8_t)migration_target(g,c,occupancy);
-            if (c->migration)
-                c->eco_decide = 0;
+            if (c->migration){
+                c->eco_decide = source?-1:0;
+                if(source){c->eco_state=ECO_MIGRATE;g->source_migration_starts++;}
+            }
         }
     }
     int member_head[HABITAT_COUNT],member_next[MAX_CREATURES];
@@ -364,9 +388,9 @@ void ecology_tick(Game *g, float dt) {
         Creature *c=&g->creatures[i];if(!wildlife_active(c))continue;
         unsigned h=c->habitat-1;member_next[i]=member_head[h];member_head[h]=i;
     }
-    for (int i = 0; i < n; ++i) {
-        Creature *c = &g->creatures[i];
-        if (!wildlife_active(c) || !c->eco_female)
+    for (int at = 0; at < original; ++at) {
+        int i=order[at].slot;Creature *c = &g->creatures[i];
+        if (!wildlife_active(c) || c->seed!=order[at].seed || !c->eco_female)
             continue;
         unsigned home = c->habitat-1;
         Habitat *h = &g->ecology.habitats[home];
@@ -376,7 +400,7 @@ void ecology_tick(Game *g, float dt) {
             c->breed = g->time+180;
             Creature *newborn=NULL;
             if (c->hunger < 9 && c->thirst < 9 && occupancy[home] < HABITAT_LIMIT &&
-                (newborn=wild_spawn(g,c->species,c->body.pos,c->habitat,!(((int)g->time+i)&1),c))) {
+                (newborn=wild_spawn(g,c->species,c->body.pos,c->habitat,source?!(g->source_living_next&1):!(((int)g->time+i)&1),c))) {
                 if(g->terrain->reference_grid){
                     int idx=(int)(newborn-g->creatures);
                     member_next[idx]=member_head[home];member_head[home]=idx;
@@ -452,10 +476,14 @@ static void remember(WildlifeMind *m,int kind,Vec3 p,float now,float strength,fl
     next[0]=(WildlifeMemory){p,confidence,now+lifetime,(uint8_t)kind};
     for(int i=0;i<6;i++)m->memories[i]=next[i];
 }
-static uint32_t source_wild_id(Game *g,const Creature *c){
-    if(wildlife_active(c)){WildlifeMind *m=mind_of(g,c);if(m->source_id)return m->source_id;}
+uint32_t ecology_source_identity(const Game *g,const Creature *c){
+    if(wildlife_active(c)){
+        unsigned i=c-g->creatures;
+        if(g->source_wild_ids[i].seed==c->seed&&g->source_wild_ids[i].id)return g->source_wild_ids[i].id;
+        const WildlifeMind *m=&g->wildlife_minds[i];if(m->seed==c->seed&&m->source_id)return m->source_id;
+    }
     const ResidentLife *l=life_record(g,c);
-    return l?resident_reference_id(c,l):2000u+(unsigned)(c-g->creatures);
+    return l?resident_reference_identity(g,c,l):2000u+(unsigned)(c-g->creatures);
 }
 static bool source_prey(const Game *g,const Creature *pred,const Creature *prey){
     const ResidentLife *l=life_record(g,prey);
@@ -487,21 +515,21 @@ static Vec3 source_away(Vec3 p,Vec3 q,uint32_t id,float distance){
 typedef struct {Creature *c;uint32_t id;float dist;} WildlifeCandidate;
 void ecology_reference_decide(Game *g,Creature *c,bool near){
     const WildlifeDef *d=wild_def(c->species);if(!d||!wildlife_active(c))return;
-    WildlifeMind *m=mind_of(g,c);uint32_t id=source_wild_id(g,c);
+    WildlifeMind *m=mind_of(g,c);uint32_t id=ecology_source_identity(g,c);
     Habitat *h=&g->ecology.habitats[c->habitat-1];Vec3 p=c->body.pos,pp=g->hero.body.pos;
     WildlifeCandidate list[MAX_CREATURES];unsigned n=0;
     for(int i=0;i<g->creature_count;i++){
         Creature *q=&g->creatures[i];if(q==c||!q->alive)continue;
         float dx=q->body.pos.x-p.x,dz=q->body.pos.z-p.z,ds=dx*dx+dz*dz;
         if(ds>=33.f*33.f)continue;
-        WildlifeCandidate item={q,source_wild_id(g,q),sqrtf(ds)};
+        WildlifeCandidate item={q,ecology_source_identity(g,q),sqrtf(ds)};
         unsigned j=n++;while(j&&list[j-1].id>item.id){list[j]=list[j-1];j--;}list[j]=item;
     }
     Creature *leader=NULL,*danger=NULL,*prey=NULL,*shared=NULL,*parent=indexed_creature(g,c->eco_parent,c->eco_parent_seed);
     const WildlifeMind *alarm=NULL;float alarm_d=12,danger_d=9,best=-1000;
     bool social_species=c->species==WOLF||c->species==DEER||c->species==SONGBIRD||c->species==HARE;
     bool kin_exists=false;uint32_t leader_id=UINT32_MAX;
-    if(!ecology_adult(c)&&parent&&xzdist(p,parent->body.pos)<27){leader=parent;leader_id=source_wild_id(g,parent);}
+    if(!ecology_adult(c)&&parent&&xzdist(p,parent->body.pos)<27){leader=parent;leader_id=ecology_source_identity(g,parent);}
     else if(social_species&&ecology_adult(c)){leader=c;leader_id=id;}
     for(unsigned i=0;i<n;i++){
         Creature *q=list[i].c;float dist=list[i].dist;bool kin=wildlife_active(q)&&q->species==c->species&&dist<15;
@@ -741,13 +769,16 @@ bool ecology_move(Game *g, Creature *c, float dt) {
     float elapsed = g->time-c->eco_updated;
     bool source=g->terrain->reference_grid;
     if(source){
+        unsigned i=c-g->creatures;
+        if(g->source_wild_ids[i].seed==c->seed&&g->source_wild_ids[i].id)
+            c->age=fmaxf(0,g->time-g->source_wild_ids[i].born);
         bool critical=c->eco_state==ECO_HUNT||c->eco_state==ECO_HUNT_PLAYER||c->eco_state==ECO_FLEE||c->eco_state==ECO_FLANK;
 #ifdef __ANDROID__
         bool mobile=true;
 #else
         bool mobile=false;
 #endif
-        dt=ecology_reference_delta(xzdist(c->body.pos,g->hero.body.pos),critical,elapsed,dt,source_wild_id(g,c),mobile);
+        dt=ecology_reference_delta(xzdist(c->body.pos,g->hero.body.pos),critical,elapsed,dt,ecology_source_identity(g,c),mobile);
         if(dt<=0)return true;
     }else{
         if(!near&&elapsed<.9f+.17f*((c-g->creatures)%5))return true;
@@ -764,7 +795,7 @@ bool ecology_move(Game *g, Creature *c, float dt) {
     else if (target && c->eco_state == ECO_HUNT)
         goal = target->body.pos;
     else if (target && c->eco_state==ECO_FOLLOW) {
-        float noise=source?(float)source_wild_id(g,c):(float)(c-g->creatures);
+        float noise=source?(float)ecology_source_identity(g,c):(float)(c-g->creatures);
         goal=vadd(target->body.pos,V3(1.8f*sinf(noise),0,1.8f*cosf(noise)));
     } else if (!target && (c->eco_state==ECO_HUNT||c->eco_state==ECO_FLANK||c->eco_state==ECO_FOLLOW)) {
         if(c->eco_state!=ECO_FOLLOW)remember(mind_of(g,c),WILD_FAILED_HUNT,goal,g->time,.7f,65);
@@ -794,7 +825,7 @@ bool ecology_move(Game *g, Creature *c, float dt) {
     Vec3 moved = vadd(vadd(p,vmul(dir,step)),vmul(V3(push.x,0,push.z),dt));
     if (!d->flies && !path_clear(g,c,moved)) {
         Vec3 side = V3(dir.z,0,-dir.x);
-        if (((source?source_wild_id(g,c):(unsigned)(c-g->creatures))+(int)(g->time/3))&1)
+        if (((source?ecology_source_identity(g,c):(unsigned)(c-g->creatures))+(int)(g->time/3))&1)
             side = vmul(side,-1);
         if(source){
             moved=p;

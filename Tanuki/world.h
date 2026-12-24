@@ -542,6 +542,13 @@ typedef struct {
     uint8_t source_well_damage[TOWN_COUNT],source_soldier_damage[TOWN_COUNT][10];
     _Alignas(8) SourceBossRuntime source_boss[MAX_CREATURES];
     uint32_t source_boss_serial;
+    /* Persist the source registry across resident streaming and animal slot reuse. */
+    _Alignas(8) uint32_t source_living_next;
+    uint32_t source_citizen_ids[16384];
+    struct {uint32_t seed,id,parent;float born;} source_wild_ids[MAX_CREATURES];
+    ResidentRoute cold_routes[COLD_CITIZEN_LIMIT];
+    uint16_t source_immigrants[TOWN_COUNT];
+    uint32_t source_migration_starts;
 } Game;
 typedef struct {
     float forward, strafe, turn, vertical;

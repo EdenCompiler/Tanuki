@@ -3,6 +3,7 @@
 #include "world.h"
 
 void ecology_init(Game *g);
+uint32_t ecology_source_identity(const Game *g,const Creature *c);
 float ecology_reference_delta(float distance,bool critical,float elapsed,float dt,unsigned id,bool mobile);
 float ecology_reference_hit(Game *g,Creature *c,float amount,Vec3 origin);
 bool ecology_reference_feed(Game *g,Creature *pred,Creature *prey);

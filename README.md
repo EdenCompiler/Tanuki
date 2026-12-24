@@ -5,7 +5,7 @@
 [![Language: C11](https://img.shields.io/badge/language-C11-555555)](https://en.wikipedia.org/wiki/C11_(C_standard))
 ![Platforms: Linux, Windows, Android](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android-5865a8)
 ![Status: active development](https://img.shields.io/badge/status-active%20development-398a62)
-![Version: 0.150](https://img.shields.io/badge/preview-0.150-98734a)
+![Version: 0.151](https://img.shields.io/badge/preview-0.151-98734a)
 
 Tanuki is a native action-adventure sandbox set in a valley of living ink,
 forgotten shrines, and growing settlements. Explore as a tanuki or serpent,
@@ -124,6 +124,7 @@ Ctrl+Q casts, and Shift+F1–F5 binds a quick slot.
 - [Modeling](docs/LEAF-MODELLING.md) · [Animation runtime](docs/LEAF-MOTION-RUNTIME.md) · [Shaders and VFX](docs/LEAF-SHADER-VFX.md)
 - [Physical simulation](docs/R39-PRECISE-PHYSICS.md) · [Integrated physics](docs/R39-INTEGRATED-PHYSICS.md)
 - [Civic destruction](docs/R39-CIVIC-DAMAGE.md) · [Boss encounter replay](docs/R39-BOSS-REPLAY.md)
+- [Living world simulation and source registry](docs/R39-LIVING-REPLAY.md)
 - [ModC SDK](docs/MODC.md) · [Port status](docs/PORT-STATUS.md)
 
 ## Development and testing

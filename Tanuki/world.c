@@ -1249,7 +1249,7 @@ static void step_creatures(Game *g, float dt) {
 #else
                 bool mobile=false;
 #endif
-                resident_span=life_reference_delta(dist,critical,g->time-route->last_update,dt,resident_reference_id(c,life_record(g,c)),mobile);
+                resident_span=life_reference_delta(dist,critical,g->time-route->last_update,dt,resident_reference_identity(g,c,life_record(g,c)),mobile);
                 if(resident_span<=0&&vlen(vsub(c->body.velocity,route->motor))<.1f)continue;
                 if(resident_span<=0)resident_span=dt;
                 route->last_update=g->time;
@@ -1624,6 +1624,7 @@ void game_step(Game *g, MoveInput in, float dt) {
     if (g->mode != SANDBOX || !g->creative.ai_paused) {
         community_step(g, dt);
         refugee_advance(g,dt);
+        life_cold_step(g,dt);
         life_stream(g);
         if ((g->mode == STORY || g->mode == SANDBOX)&&!g->terrain->reference_grid)
             ecology_tick(g, dt);
@@ -1693,7 +1694,7 @@ void game_step(Game *g, MoveInput in, float dt) {
 
 }
 /* Save format has a version and stores state, never raw pointers. */
-enum { C_SAVE_VERSION = 59 };
+enum { C_SAVE_VERSION = 60 };
 typedef struct {
     char magic[8];
     uint32_t version, seed, size;
@@ -1718,6 +1719,7 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
     memset(&tmp,0,sizeof tmp);
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "TANUKIC", 7) &&
               ((h.version == C_SAVE_VERSION && h.size == sizeof(Game)) ||
+               (h.version == 59 && h.size == offsetof(Game,source_living_next)) ||
                (h.version == 58 && h.size == offsetof(Game,source_boss)) ||
                (h.version == 57 && h.size == offsetof(Game,source_plot_damage)) ||
                (h.version == 56 && h.size == offsetof(Game,source_ground_shot)) ||
@@ -1933,6 +1935,21 @@ bool game_load(Game *g, Terrain *terrain, const char *path) {
         for(int i=0;i<TOWN_COUNT;i++)g->source_life_serial+=g->life_census[i].births+g->life_census[i].settlers;
     }
     if(g->source_life_serial<24)g->source_life_serial=24;
+    if(h.version<60&&terrain->reference_grid){
+        g->source_living_next=1030+g->source_life_serial+g->ecology.births;
+        for(int i=0;i<g->creature_count;i++){
+            Creature *c=&g->creatures[i];uint32_t serial=resident_source_serial(c);
+            if(serial&&serial<16384)g->source_citizen_ids[serial]=1000+serial;
+            if(c->habitat&&g->wildlife_minds[i].seed==c->seed&&g->wildlife_minds[i].source_id){
+                g->source_wild_ids[i].seed=c->seed;g->source_wild_ids[i].id=g->wildlife_minds[i].source_id;
+                g->source_wild_ids[i].born=g->time-c->age;
+            }
+        }
+        for(int i=0;i<g->cold_count;i++){
+            ColdCitizen *p=&g->cold_people[i];Creature c={.citizen=true,.seed=p->life.seed,.name_key=p->name_key,.town=p->town,.role=p->role};
+            uint32_t serial=resident_source_serial(&c);if(serial&&serial<16384)g->source_citizen_ids[serial]=1000+serial;
+        }
+    }
     if(g->citizen_injury_count>MAX_CREATURES+COLD_CITIZEN_LIMIT)g->citizen_injury_count=0;
     if(h.version<43){
         for(int k=0;k<g->chronicle.recent_count;k++)g->chronicle_recent_clock[k]=g->chronicle.recent[k].day?120*(g->chronicle.recent[k].day-1):0;

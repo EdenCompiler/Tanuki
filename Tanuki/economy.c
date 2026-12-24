@@ -154,6 +154,7 @@ void economy_reference_resettle(Game *g){
         }
         if(dest<0)continue;
         e->refugees--;g->towns[dest].population++;g->economy[dest].resettled++;
+        if(g->terrain->reference_grid){g->source_immigrants[dest]++;continue;}
         uint32_t id=++g->refugee_serial;if(!id||id==UINT32_MAX)id=g->refugee_serial=1;
         life_claim_refugees(g,from,id,1);
         Vec3 p=village_world(dest,0,-51);p.y=terrain_height(g->terrain,p.x,p.z);

@@ -129,7 +129,7 @@ void resident_reference_minds_tick(Game *g){
             Creature *c=&g->creatures[i];const ResidentLife *l=life_record(g,c);
             if(!l||c->town!=town)continue;
             ResidentMind *m=mind(g,c);
-            social_insert(people,&n,(SocialPerson){l->id,resident_reference_id(c,l),c->body.pos,g->households[i].home,
+            social_insert(people,&n,(SocialPerson){l->id,resident_reference_identity(g,c,l),c->body.pos,g->households[i].home,
                 (uint8_t)resident_mind_activity(g,c,l),m});
         }
         for(int i=0;i<g->cold_count;i++){
@@ -137,7 +137,7 @@ void resident_reference_minds_tick(Game *g){
             ResidentMind *m=&p->mind;if(m->id!=p->life.id){*m=(ResidentMind){0};m->id=p->life.id;m->last_alarm=-100;}
             Creature c={.citizen=true,.seed=p->life.seed,.name_key=p->name_key,.town=p->town,.role=p->role,.temperament=p->temperament};
             uint8_t activity=m->activity_valid==1&&m->activity<=4?m->activity:resident_reference_activity(g,&c,&p->life);
-            social_insert(people,&n,(SocialPerson){p->life.id,resident_reference_id(&c,&p->life),p->pos,p->home,activity,m});
+            social_insert(people,&n,(SocialPerson){p->life.id,resident_reference_identity(g,&c,&p->life),p->pos,p->home,activity,m});
         }
         for(unsigned i=0;i<n;i++){
             SocialPerson *a=&people[i];

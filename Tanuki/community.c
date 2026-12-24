@@ -183,6 +183,20 @@ uint32_t resident_reference_id(const Creature *c,const ResidentLife *l){
     if(source_identity(c,&town,&role))return role<24?571u+24u*(unsigned)town+(unsigned)role:1000u+(unsigned)role;
     return l?1000u+l->id:1000u;
 }
+uint32_t source_living_allocate(Game *g){
+    if(!g->source_living_next)g->source_living_next=932;
+    return g->source_living_next++;
+}
+void resident_reference_register(Game *g,uint32_t serial){
+    uint32_t id=source_living_allocate(g);
+    if(serial<sizeof g->source_citizen_ids/sizeof *g->source_citizen_ids)g->source_citizen_ids[serial]=id;
+}
+uint32_t resident_reference_identity(const Game *g,const Creature *c,const ResidentLife *l){
+    uint32_t serial=resident_source_serial(c);
+    if(g&&serial&&serial<sizeof g->source_citizen_ids/sizeof *g->source_citizen_ids&&g->source_citizen_ids[serial])
+        return g->source_citizen_ids[serial];
+    return resident_reference_id(c,l);
+}
 static Species founder_species(int town,int role,bool *handborn){
     *handborn=true;
     if(town_defs[town].human)return HUMAN;
@@ -326,7 +340,7 @@ void community_found(Game *g) {
     }
 }
 int resident_reference_activity(const Game *g,const Creature *c,const ResidentLife *l){
-    unsigned id=resident_reference_id(c,l);
+    unsigned id=resident_reference_identity(g,c,l);
     float phase=fmodf(g->time+.8f*(id%7),120.f)/120.f;
     if(phase>.82f||phase<.22f||(l&&l->fatigue>=9))return 0;
     if((l&&l->hunger>=6)||(phase>.48f&&phase<.56f))return 3; /* meal */
@@ -1877,7 +1891,7 @@ void community_reference_faction_turn(Game *g){
 }
 void community_tick(Game *g) {
     bool ref=g->terrain->reference_grid;
-    if(ref)community_reference_faction_turn(g);
+    if(ref){community_reference_faction_turn(g);for(int t=0;t<TOWN_COUNT;t++)life_reference_outgoing(g,t);}
     for (int t = 0; t < TOWN_COUNT; t++) {
         Town *v = &g->towns[t];
         life_reconcile_town(g,t);
