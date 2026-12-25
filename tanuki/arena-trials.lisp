@@ -99,9 +99,9 @@
 (defun trial-world (kind difficulty loadout time)
   (multiple-value-bind (x z) (dojo-centre)
     (let* ((w (world-set-flag (world-set-flag (make-world :time time) :difficulty difficulty) :spellbook (trial-book loadout)))
-           (w (world-set-flag (world-set-flag w :arena-trial t) :grimoire
-                             (loop for tokens in (trial-book loadout) for n from 1
-                                   collect (list (format nil "Slot ~D - ~A" n (string-capitalize (symbol-name (second tokens)))) tokens))))
+           ;; Loadout quick slots are supplied for combat, but the personal
+           ;; archive starts empty. The Patterns folio is the only public lesson list.
+           (w (world-set-flag w :arena-trial t))
            (w (world-add w :dojo (v3 x 0 z) :radius (getf +dojo+ :radius) :lit .7 :trial-hue (getf (trial-mode kind) :hue))))
       (world-with w :hero (make-hero :hp 10 :max-hp 10 :ink 12.0 :max-ink 12 :rice 2 :pots 2)))))
 

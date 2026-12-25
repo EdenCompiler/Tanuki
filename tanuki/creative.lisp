@@ -215,3 +215,86 @@ Horizontal collision is intentionally ignored while airborne."
           (when (game-creative-back g)
             (list (make-menu-row :label "Return to Adventure" :action (lambda (g) (push-screen g :confirm :ask "Leave Creative and resume your adventure?" :then #'creative-return)))))
           (list (make-menu-row :label "Return to Title" :action (lambda (g) (push-screen g :confirm :ask "Leave Creative and return to title?" :then #'back-to-title))))))
+
+
+;;;; Spell Sandbox: a disposable, empty Moon Dojo, not the former open-world
+;;;; creative mode. Same real spell VM and physics; no scores or save writes.
+(defun spell-sandbox-p (g)
+  (and (creative-p g) (world-flag (game-world g) :spell-sandbox)))
+
+(defun spell-sandbox-world (g &optional previous)
+  (let* ((w (duel-world (settings-difficulty (game-settings g)) nil (game-time g)))
+         (w (magic-start (world-set-flag w :creative t) 5)))
+    (dolist (key '(:spell-sandbox :creative-infinite-ink :creative-invulnerable))
+      (setf w (world-set-flag w key t)))
+    (setf w (world-set-flag w :hero-race :tanuki))
+    ;; Normal bounded capacity, with spending bypassed by the existing VM
+    ;; exemption. A large fake numeric reserve would not be truly infinite.
+    (setf w (world-hero-update w (lambda (h) (hero-with h :ink 8f0 :max-ink 8))))
+    ;; Useful SELF and field spells work in a deliberately empty arena.
+    (setf w (book-put w 1 (form-tokens '(:rewrite :self :impulse 1))))
+    (setf w (book-put w 2 '(:warp 1 1 2 :flow :repel 1 :bind)))
+    (when previous
+      (dolist (key '(:grimoire :spellbook :main-school))
+        (setf w (world-set-flag w key (world-flag previous key)))))
+    w))
+
+(defun spell-sandbox-start (g)
+  (let* ((old (and (spell-sandbox-p g) (game-world g)))
+         (back (or (and old (game-creative-back g)) g))
+         (editor (if old (game-editor g) (make-editor)))
+         (fresh (game-reset (game-with g :selected-race :tanuki) :intro nil :earned-magic nil))
+         (w (spell-sandbox-world fresh old))
+         (fresh (game-with fresh :world w :creative-back back :editor (editor-with editor :ghost nil)
+                            :outbox nil :photo nil :workshop nil
+                            :solved (mapcar #'shrine-id (registry-all-shrines (game-registry fresh))))))
+    (multiple-value-bind (x z y) (duel-start-position (game-terrain fresh))
+      (game-say (game-with fresh :mode :explore :player (make-player :pos (v3 x y z) :yaw +pi+)
+                           :rig (rig-with (start-rig) :yaw 0f0 :pitch .40f0
+                                          :focus (v3 x (+ y 1.5f0) z)))
+                "No opponents, no countdown. Experiment freely." 4f0))))
+
+(defun spell-sandbox-return (g)
+  ;; Do not advance the suspended world's time or carry sandbox side effects.
+  ;; Only explicit user preferences are shared with the application.
+  (let ((back (game-creative-back g)))
+    (if back (game-with back :settings (game-settings g) :outbox nil)
+        (back-to-title g))))
+
+(defun spell-sandbox-school (g school)
+  (game-with g :world (main-discipline-select (game-world g) school)
+               :editor (if (eq school (main-discipline (game-world g)))
+                           (game-editor g) (make-editor))))
+
+(defun spell-sandbox-pause-rows (g)
+  (let ((school (main-discipline (game-world g))))
+    (list (make-menu-row :label "Resume" :action #'menu-resume)
+          (make-menu-row :label "Mandala" :value (if (eq school :covenant) "ACTIVE SCHOOL" nil)
+                         :hint "Write and safely preview Mandala spells."
+                         :action (lambda (g) (game-with (menu-resume (spell-sandbox-school g :covenant)) :mode :draw)))
+          (make-menu-row :label "Loom" :value (if (eq school :margin) "ACTIVE SCHOOL" nil)
+                         :hint "Weave fields and safely preview Loom spells."
+                         :action (lambda (g) (game-with (menu-resume (spell-sandbox-school g :margin)) :mode :draw)))
+          (make-menu-row :label "Grimoire" :action #'open-grimoire)
+          (make-menu-row :label "Reset arena effects" :hint "Clear all active effects and return to the starting point. Keep your pages."
+                         :action #'spell-sandbox-start)
+          (settings-row)
+          (make-menu-row :label "Leave Spell Sandbox"
+                         :hint "Discard the sandbox and return to the previous screen. Campaign progress is unchanged."
+                         :action #'spell-sandbox-return))))
+
+(defun spell-sandbox-command (g input)
+  ;; No debug, spawning, quest interaction, travel, or inventory shortcuts.
+  ;; Normal pause, editor, grimoire, casting and camera controls remain.
+  (cond ((input-pressed-p input :escape) (open-screen g :pause))
+        ((input-pressed-p input :mandala) (game-with g :mode :draw))
+        ((input-pressed-p input :letter-p) (enter-photo g))
+        ((pressed-book-key input) (open-book-spell g (pressed-book-key input)))
+        ((book-digit input) (quick-cast g (book-digit input)))
+        ((input-pressed-p input :hint) (game-say g "Open the pause menu to switch schools or reset effects." 4f0))
+        ((input-pressed-p input :hud-detail) (flip-setting g :full-hud))
+        ((input-pressed-p input :controls) (push-screen (open-screen g :pause) :controls))
+        (t g)))
+
+(defun spell-sandbox-respawn (g)
+  (spell-sandbox-start g))

@@ -155,6 +155,9 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
 (defun extras-rows (g)
   "Replayable challenges and side experiences, independent of story saves."
   (append (list (submenu-row "Arena Trials" "Four repeatable arena challenges." :trials)
+                (make-menu-row :label "Spell Sandbox"
+                               :hint "An empty arena with unlimited ink. Experiment with Mandala and Loom."
+                               :action #'spell-sandbox-start)
                 (make-menu-row :label "Waves" :value ">" :hint "Ten escalating waves, restocks and two guardian battles."
                                :action (lambda (g) (push-screen g :trial-loadout :trial-kind :waves)))
                 (make-menu-row :label "Serpent Trials" :value ">" :hint "Play the Serpent in isolated arena challenges, outside Poko's campaign."
@@ -187,7 +190,8 @@ SECTION, when there is one, is a caption printed above the row: it starts a grou
                        :action (lambda (g) (push-screen g :confirm :ask "Leave the Moon Dojo? The match is given up." :then #'leave-duel)))))
 
 (defun pause-rows (g)
-  (cond ((creative-p g) (creative-pause-rows g))
+  (cond ((spell-sandbox-p g) (spell-sandbox-pause-rows g))
+        ((creative-p g) (creative-pause-rows g))
         ((coaching-p g) (tutorial-pause-rows g))
         ((dueling-p g) (duel-pause-rows g))
         ((trial-p g) (trial-pause-rows g))

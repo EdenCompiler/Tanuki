@@ -88,9 +88,9 @@ ballistic droplets. The crown rises and collapses, never revolves like rope."
             (volume-item :fx-water-foam (v3+ g (v3 0 .04 0))
                          (scaling r (max .025 rise) r) (art-yaw (* .14 seed))
                          (rgb .77 .91 1) (* .88 fade grow) age seed :water)
-            (spray :droplet v (v3+ g (v3 0 .20 0)) :count 21 :radius (* .68 r) :size .075
+            (spray :droplet v (v3+ g (v3 0 .20 0)) :count 36 :radius (* .68 r) :size .047
                    :speed (+ 1.2 (* .38 s)) :gravity -6.0 :hue :tide :alpha .72))
-      (volume-water-drops g (* 1.15 r) (* .85 s) e fade 11))))
+      (volume-water-drops g (* 1.15 r) (* .72 s) e fade 11))))
 
 (defun art-steam (v age lens)
   "Steam has a low warm ripple and twisting grey-white vapor, never a white orb."
@@ -179,9 +179,9 @@ core, embers and wispy smoke. No orbiting rings, bubbles or glowing ribbons."
      (volume-flames g (* .44 s) height (* 1.7 age) fade 5)
      (list (spray :flame v (v3+ g (v3 0 .12 0)) :count 6 :radius (* .33 s) :size .10
                   :speed (* .95 s) :hue :fire :alpha .47)
-           (spray :ember v (v3+ g (v3 0 .24 0)) :count 17 :radius (* .40 s) :size .038 :speed (* 1.7 s))
-           (smoke-spray v (v3+ g (v3 0 (* height .71) 0)) :count 7 :radius (* .28 s)
-                        :size .24 :speed 1.3 :alpha .26)))))
+           (spray :ember v (v3+ g (v3 0 .24 0)) :count 25 :radius (* .40 s) :size .029 :speed (* 1.7 s))
+           (smoke-spray v (v3+ g (v3 0 (* height .71) 0)) :count 12 :radius (* .28 s)
+                        :size .19 :speed 1.3 :alpha .26)))))
 
 (defun magic-form-hue (form)
   "The visible seal follows the outermost meaningful spell glyph, or first nested glyph."

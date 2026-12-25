@@ -34,7 +34,7 @@ held back (see DUEL-TIME-SCALE and DUEL-INPUT)."
   ;; The Grimoire is a universal pause overlay, even in a countdown.
   ;; In the text editor Ctrl+K remains the explicit hotkey so K is typeable.
   (unless (dungeon-active-p (game-world game)) (setf game (road-game-sync game)))
-  (when (and (input-pressed-p input :civilizations) (eq (game-mode game) :explore))
+  (when (and (not (spell-sandbox-p game)) (input-pressed-p input :civilizations) (eq (game-mode game) :explore))
     (return-from game-step (push-screen (open-screen game :pause) :civilizations)))
   (when (and (input-pressed-p input :letter-k)
              (member (game-mode game) '(:explore :cast :story :talk :shop :journal :photo)))
@@ -64,7 +64,9 @@ held back (see DUEL-TIME-SCALE and DUEL-INPUT)."
                           (:defeat (step-defeat g input dt))
                           (:photo (step-photo g input dt))
                           (:menu (step-menu g input dt)))))
-           (stepped (earned-combat-magic-step game stepped dt))
+           (stepped (if (or (spell-sandbox-p game) (spell-sandbox-p stepped))
+                        (return-from game-step stepped)
+                        (earned-combat-magic-step game stepped dt)))
            (next (if (dungeon-active-p (game-world stepped))
                      stepped
                      (crime-encounter-tick

@@ -261,71 +261,156 @@ inner boundary beyond the field's excluded .42-radius centre."
     (make-mesh-data :key key :vertices (coerce vertices '(simple-array single-float (*)))
                     :indices (coerce indices '(simple-array (unsigned-byte 32) (*))))))
 
-(defun vortex-layer (o r h yaw tint strength age seed arcane &optional element ringp)
-  (list :inst (if ringp :weather-ring-funnel :weather-funnel) :vortex
+(defun vortex-fluid-profile (h ringp)
+  "Tapered body with a compact spreading foot and an uneven flared crown.
+   The annular variant preserves the empty centre of its Loom field."
+  (if ringp (+ .51 (* .34 (expt h 1.6)))
+      (+ .155 (* .60 (expt h 1.20))
+         (* .20 (- 1.0 (smoothstep 0.015 .19 h)))
+         (* .15 (smoothstep .71 1.0 h)))))
+
+(defun vortex-fluid-mesh (&key ringp (key :weather-fluid-funnel))
+  "Detailed but bounded continuous atmospheric surface. Real irregular
+   crest/foot geometry is refined every frame in the vertex shader, not
+   rebuilt/uploaded from the CPU. UVs remain periodic at the seam."
+  (let* ((n 48) (m 28)
+         (vertices (make-array 0 :element-type 'single-float :adjustable t :fill-pointer 0))
+         (indices (make-array 0 :element-type '(unsigned-byte 32) :adjustable t :fill-pointer 0)))
+    (loop for j from 0 to m for h = (/ j (float m 1f0)) do
+      (loop for i from 0 to n for u = (/ i (float n 1f0)) for a = (* u +tau+)
+            for r = (vortex-fluid-profile h ringp)
+            for crest = (smoothstep .70 1.0 h)
+            for side = (* r (+ 1.0 (* (if ringp .035 .075) (sin (+ (* 5 a) (* 13 h))))))
+            for x = (* side (cos a))
+            for z = (* side (sin a))
+            for y = (* h (- 1.0 (* .026 crest (+ 1.0 (sin (* 3 a))))))
+            for normal = (v3-norm (v3 (cos a) (- (* .65 (sqrt h))) (sin a)))
+            do (dolist (v (list x y z (v3-x normal) (v3-y normal) (v3-z normal) u h 1.0 1.0 1.0 1.0))
+                 (vector-push-extend (float v 1f0) vertices))))
+    (loop for j below m do
+      (loop for i below n for a = (+ (* j (1+ n)) i) for b = (1+ a)
+            for d = (+ a (1+ n)) for c = (1+ d)
+            do (dolist (index (list a d b b d c)) (vector-push-extend index indices))))
+    (make-mesh-data :key key :vertices (coerce vertices '(simple-array single-float (*)))
+                    :indices (coerce indices '(simple-array (unsigned-byte 32) (*))))))
+
+(defun vortex-layer (o r h yaw tint strength age seed arcane &optional element ringp plume)
+  (list :inst (if ringp :weather-fluid-ring-funnel :weather-fluid-funnel) :vortex
         (make-draw-inst :matrix (mat4-trs o (spin-about-y yaw) (scaling r h r))
-                        :color tint :params (v4 strength age seed (case element (:fire 2.0) (:water 3.0) ((:ice :cold) 4.0) ((:charge :conductive) 5.0) (:steam 6.0) (otherwise (if arcane 1.0 0.0)))))))
+                        :color tint :params (v4 strength age seed (+ (if ringp 20.0 0.0) (if plume 10.0 0.0) (case element (:fire 2.0) (:water 3.0) ((:ice :cold) 4.0) ((:charge :conductive) 5.0) (:steam 6.0) (otherwise (if arcane 1.0 0.0))))))))
 
 (defun vortex-profile-radius (height ringp)
   (if ringp (+ .48 (* .39 (expt height 1.5))) (+ .10 (* .78 (expt height 1.5)))))
 
-(defun vortex-art-items (o r h age fade arcane element &key compact ringp (accent-scale 1f0))
-  "Shared Mandala/Loom storm art: animated tapered shells, independently lifted
-elemental geometry, and wind-driven debris. Compact fields keep the same
-silhouette with fewer accents so three simultaneous fields remain bounded.
-No world, lifetime, collision, ink, or damage changes are made here."
-  (let* ((tint (or (dose-color element) (if arcane (v4 .67 .45 .88 1) (v4 .54 .54 .51 1))))
-         (core (or (and (eq element :fire) (v4 .43 .075 .025 1)) (dose-color element)
-                   (if arcane (v4 .53 .30 .76 1) (v4 .45 .45 .44 1)))))
-      (append
-       (list (vortex-layer o (* r (if ringp .96 .72)) h (* age -1.4) core (* .85 fade) age 1.1 arcane element ringp)
-             (vortex-layer o r h (* age .8) tint fade age 4.9 arcane element ringp))
-       ;; Swept, thick 3D ribbons trace the helical envelope, with separate
-       ;; water, flame, ice and charge profiles moving along the same field.
-       (loop for i below (if ringp 0 (if compact 1 (if (member element '(:fire :water)) 2 3))) for a = (+ (* i (/ +tau+ 3)) (* age 2.3))
-             collect (volume-item :fx-volume-wind o (scaling (* r .91) (* h .96) (* r .91))
-                                  (art-yaw a) (if element tint (rgb .72 .75 .75))
-                                  (* fade (case element (:fire .30) (:water .44) (otherwise (if element .68 .32)))) age i (or element :steam)))
-       (when (eq element :fire)
-         (loop with count = (if compact 7 12) for i below count for t0 = (mod (+ (/ i (float count 1f0)) (* age .24)) 1.0)
-               for a = (+ (* i 2.39996) (* age 4.8))
-               for rad = (* r (vortex-profile-radius t0 ringp))
-               for p = (v3+ o (v3 (* rad (cos a)) (* h t0) (* rad (sin a))))
-               collect (volume-item (flame-volume-key i) p (scaling (* accent-scale .55) (* accent-scale (+ .75 (* t0 .82))) (* accent-scale .44))
-                                    (quat-mul (art-yaw a) (quat-axis-angle (v3 0 0 1) .45))
-                                    (rgb 1 .38 .10) (* .88 fade) age i :fire)))
-       (when (member element '(:water :ice :cold :charge :conductive))
-         (loop with count = (if compact 5 8) for i below count for t0 = (mod (+ (/ i (float count 1f0)) (* age .25)) 1.0)
-               for a = (+ (* i 2.39996) (* age 4.5))
-               for rad = (* r (vortex-profile-radius t0 ringp))
-               for p = (v3+ o (v3 (* rad (cos a)) (* h t0) (* rad (sin a))))
-               collect (volume-item (case element (:water :fx-volume-droplet) ((:ice :cold) :fx-volume-ice)
-                                      (otherwise (volume-bolt-key i age)))
-                                    p (scaling (* accent-scale .26) (* accent-scale .60) (* accent-scale .26)) (if (eq element :water) (quat-mul (art-yaw a) (quat-axis-angle (v3 0 0 1) .75)) (art-yaw a)) tint (* .82 fade) age i element)))
-       ;; Sparse wind-driven stones/leaf scraps: non-luminous geometry gives
-       ;; the rotation a real-world reference. Spiral upward with the wind.
-       (loop with count = (if compact 10 (if arcane 34 26)) for i below count for t0 = (/ i (if compact (float count 1f0) 34.0))
-             for height = (* h (mod (+ t0 (* .28 age)) 1.0))
-             for a = (+ (* i 2.39996) (* age (+ 4.5 (* .2 i))))
-             for rad = (* r (vortex-profile-radius (/ height h) ringp))
-             for p = (v3+ o (v3 (* rad (cos a)) height (* rad (sin a))))
-             collect (cond ((eq element :fire)
-                              (shell-inst :fx-ico (at-scale p .035 .10 .035) (v4 1.0 .38 .05 1) (* .75 fade) :seed (float i 1.0)))
-                             (arcane
-                         (shell-inst :fx-ico (at-scale p .10 .16 .10) (hue-rgb :storm :a) (* .72 fade) :seed (float i 1.0)))
-                             (t (item-inst :fx-ico :toon (mat4-trs p (spin-about-y a) (scaling .085 .055 .15))
-                                    (rgb .39 .33 .25) 0.0))))
-       (unless ringp (list (item-spray (make-emitter :kind :smoke :origin (v3+ o (v3 0 .25 0)) :count (if compact 12 40)
-                                       :radius (* .48 r) :size (* accent-scale .95) :speed 2.7 :gravity -1.3
-                                       :color-a (v4 .52 .48 .42 (* fade .35)) :color-b (v4 .52 .48 .42 0)
-                                       :seed 17.0))
-             (item-spray (make-emitter :kind :smoke :origin (v3+ o (v3 0 (* h .9) 0)) :count (if compact 8 26)
-                                       :radius (* .78 r) :size (* accent-scale 1.35) :speed 1.4 :gravity .2
-                                       :color-a (v4 .55 .58 .62 (* fade .30)) :color-b (v4 .55 .58 .62 0)
-                                       :seed 29.0)))))))
+(defun vortex-spiral-wisp-mesh ()
+  "A continuous flattened two-turn streamer. Radius widens along its
+   ascending path so stacked wind bands read as a swirling funnel rather
+   than upright strands. The 8x40 sweep stays inexpensive on mobile."
+  (leaf:fx-volume-sweep :weather-spiral-wisp
+    (lambda (u)
+      (let* ((h (+ .025 (* .91 u)))
+             (a (* 13.1 u))
+             (r (+ .045 (vortex-profile-radius h nil))))
+        (v3 (+ (* r (cos a)) (* .19 h h (sin (* 4 h)))) h
+            (+ (* r (sin a)) (* .16 h h (cos (* 5 h)))))))
+    (lambda (u) (* .071 (expt (max 0.0 (sin (* +pi+ u))) .47)))
+    :segments 8 :steps 40 :flatten .52))
 
+(defun vortex-surface-particle-items (o r h age fade element compact ringp)
+  "A few moving GPU emitters describe hundreds of inexpensive fine droplets,
+   embers and brush-like mist marks, coherently following the turbulent crown.
+   No per-particle CPU allocation, collision or light sources."
+  (let* ((water (eq element :water))
+         (fire (eq element :fire))
+         (cold (member element '(:ice :cold)))
+         (charge (member element '(:charge :conductive)))
+         (kind (cond (water :droplet) (fire :ember) (cold :iceflake)
+                     (charge :spark) (t :smoke)))
+         (base-col (cond (water (v4 .49 .77 .88 (* .76 fade)))
+                         (fire (v4 1 .53 .11 (* .78 fade)))
+                         (cold (v4 .79 .93 .99 (* .85 fade)))
+                         (charge (v4 .68 .60 .99 (* .78 fade)))
+                         (t (v4 .43 .47 .49 (* .32 fade)))))
+         (end-col (v4 (v4-x base-col) (v4-y base-col) (v4-z base-col) 0.0)))
+      (append
+       ;; Uneven rotating crest sprays. Water droplets are tiny; the larger
+       ;; illustrated masses stay in the actual shaded mesh beneath them.
+       (loop for i below (if compact 4 6) for a = (+ (* i 2.39996) (* age 3.0))
+             for ww = (+ .72 (* .12 (sin (+ (* 3 a) (* age 2.8)))))
+             for p = (v3+ o (v3 (* r ww (cos a))
+                                   (* h (+ .81 (* .055 (sin (+ a (* age 5.0))))))
+                                   (* r ww (sin a))))
+             collect (item-spray (make-emitter :kind kind :origin p :count (if compact (if water 14 10) 22)
+                           :radius (* .23 r) :size (cond (water .045) (fire .034) (cold .047) (charge .025) (t .17))
+                           :speed (if water 1.8 (if fire 1.25 .7))
+                           :gravity (if water 8.5 1.4) :color-a base-col :color-b end-col
+                           :seed (float (+ 41 (* 17 i)) 1f0))))
+       ;; Ground splash scatters from the narrow rotating foot without
+       ;; making a giant luminous ring. Ring variants skip the excluded centre.
+       (loop for i below (if compact 3 4) for a = (+ (* i (/ +tau+ 3)) (* age 2.4))
+             for rr = (* r (if ringp .63 .25))
+             for p = (v3+ o (v3 (* rr (cos a)) .125 (* rr (sin a))))
+             collect (item-spray (make-emitter :kind kind :origin p :count (if compact 10 18)
+                          :radius (* .25 r) :size (cond (water .038) (fire .027) (cold .04) (charge .022) (t .14))
+                          :speed (if water 1.2 .8) :gravity (if water 6.0 1.0)
+                          :color-a base-col :color-b end-col :seed (float (+ 79 (* 11 i)) 1f0))))
+       (list (item-spray (make-emitter :kind :smoke :origin (v3+ o (v3 0 .13 0))
+                       :count (if compact 16 30) :radius (* r (if ringp .92 .85)) :size (* .20 (min r 2.0))
+                       :speed .55 :gravity 1.3
+                       :color-a (if water (v4 .78 .88 .92 (* .35 fade)) (v4 .47 .46 .45 (* .28 fade)))
+                       :color-b (v4 .63 .64 .66 0) :seed 19.0))
+             (item-spray (make-emitter :kind :smoke :origin (v3+ o (v3 0 (* .83 h) 0))
+                       :count (if compact 14 28) :radius (* r 1.35) :size (* .19 (min r 2.0))
+                       :speed .42 :gravity 1.4
+                       :color-a (if water (v4 .77 .88 .94 (* .30 fade)) (v4 .56 .56 .61 (* .20 fade)))
+                       :color-b (v4 .69 .70 .74 0) :seed 27.0))))))
+
+(defun vortex-art-items (o r h age fade arcane element &key compact ringp (accent-scale 1f0))
+  "Shared illustrated turbulent fluid art. Two independently evolving,
+   curved, shaded shells with irregular crowns and localized GPU spray.
+   The actual field strength, reach, duration and ink remain untouched."
+  (let* ((tint (case element
+                 (:fire (v4 .83 .23 .035 1))
+                 (:water (v4 .12 .40 .57 1))
+                 ((:cold :ice) (v4 .48 .70 .85 1))
+                 ((:charge :conductive) (v4 .45 .28 .68 1))
+                 (:steam (v4 .57 .62 .62 1))
+                 (otherwise (if arcane (v4 .33 .26 .47 1) (v4 .39 .42 .45 1)))))
+         (core (v4 (* .61 (v4-x tint)) (* .61 (v4-y tint)) (* .61 (v4-z tint)) 1)))
+    (append
+     ;; Layered body, not flat helix ribbons. Dense inner body supports the
+     ;; translucent sculpted outer water skin and bright painted ridges.
+     (list (vortex-layer o (* r (if ringp .97 .80)) (* h .97) (* age -1.13)
+                         core (* .90 fade) age 1.1 arcane element ringp compact)
+           (vortex-layer o r h (* age .65) tint fade age 4.9 arcane element ringp compact))
+     ;; Small distinct elemental geometry provides physical scale and
+     ;; swirling detail, without giant generic glow-orbs or wide strips.
+     (when element
+       (loop with count = (if compact (if (eq element :fire) 6 4) 8)
+             for i below count for u = (mod (+ (/ i (float count 1f0)) (* age .24)) 1.0)
+             for a = (+ (* i 2.39996) (* age 4.4))
+             for rad = (* r (+ (vortex-fluid-profile u ringp) .035))
+             for p = (v3+ o (v3 (* rad (cos a)) (* h u) (* rad (sin a))))
+             collect (case element
+                       (:fire (volume-item (flame-volume-key i) p
+                                   (scaling (* accent-scale .30) (* accent-scale .70) (* accent-scale .25))
+                                   (quat-mul (art-yaw a) (quat-axis-angle (v3 0 0 1) .44))
+                                   (rgb 1 .35 .10) (* .84 fade) age i :fire))
+                       (:water (volume-item :fx-volume-droplet p
+                                   (scaling (* accent-scale .095) (* accent-scale .22) (* accent-scale .075))
+                                   (quat-mul (art-yaw a) (quat-axis-angle (v3 0 0 1) .85))
+                                   (rgb .43 .75 .86) (* .75 fade) age i :water))
+                       ((:ice :cold) (volume-item :fx-volume-ice p
+                                   (scaling (* accent-scale .14) (* accent-scale .34) (* accent-scale .14))
+                                   (art-yaw a) tint (* .76 fade) age i :cold))
+                       ((:charge :conductive) (volume-item (volume-bolt-key i age) p
+                                   (scaling (* accent-scale .18) (* accent-scale .48) (* accent-scale .18))
+                                   (art-yaw a) tint (* .83 fade) age i :charge))
+                       (otherwise (volume-item :fx-volume-vapor p (scaling (* .20 accent-scale) (* .38 accent-scale) (* .20 accent-scale)) (art-yaw a) tint (* .56 fade) age i :steam)))))
+     (vortex-surface-particle-items o r h age fade element compact ringp))))
+ 
 (defun air-vortex-items (w lens)
-  "An atmospheric storm keeps the original Mandala art, size and animation."
+  "Atmospheric Mandala and Loom share the same turbulent painted storm art."
   (when (air-vortex-active-p w)
     (let* ((v (world-flag w :air-vortex)) (clock (world-clock w))
            (age (- clock (getf v :born)))
