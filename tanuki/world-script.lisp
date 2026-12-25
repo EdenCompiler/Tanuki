@@ -240,6 +240,10 @@
                                     (vortex-funnel-mesh :key :weather-ring-funnel :ringp t)))
     (add-mesh :weather-spiral-wisp (leaf::with-baked-mesh-group :weather-spiral-wisp
                                     (vortex-spiral-wisp-mesh)))
+    (add-mesh :weather-fluid-funnel (leaf::with-baked-mesh-group :weather-fluid-funnel
+                                    (vortex-fluid-mesh)))
+    (add-mesh :weather-fluid-ring-funnel (leaf::with-baked-mesh-group :weather-fluid-ring-funnel
+                                         (vortex-fluid-mesh :ringp t :key :weather-fluid-ring-funnel)))
     (add-noun :nearest-object "Nearest loose stone, crate, barrel or pot within reach." (lambda (ctx) (body-noun ctx nil)))
     (add-noun :all-objects "Movable objects within reach." (lambda (ctx) (body-noun ctx t)))
     (add-word :conjure-boulder 1 "(CONJURE-BOULDER self) Create and launch powerful arcane matter. Rank 5, 6 ink."

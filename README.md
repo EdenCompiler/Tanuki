@@ -8,7 +8,7 @@ The Moon Scribe's sentence remains unfinished. Color has faded from the valley, 
 
 - **Your journey:** choose a traveler name, learn at your own pace, and develop independent magical disciplines through mastery, discovery and invention.
 - **Open-world campaign:** ten explorable districts connected by fourteen authored roads, with regional witnesses, magical puzzles, encounters, faction choices, covenant laws and a final confrontation.
-- **Spellcraft:** write and combine glyphs in the Mandala and weave fields with the Loom. Test, save, share and prepare your own spells. Each school includes four simple example patterns; your archive starts empty for your own creations. Loom vortices have animated tapered atmospheric funnels and dye-specific effects.
+- **Spellcraft:** write and combine glyphs in the Mandala and weave fields with the Loom. Test, save, share and prepare your own spells. Each school includes four simple example patterns; your archive starts empty for your own creations. Both disciplines share painterly animated spell VFX, including fluid tornadoes, textured elemental volumes, and bounded particles.
 - **A living world:** restoring color changes terrain, habitats, resources and village routines. Explore dungeons, discover archives, and meet people with their own stories and memories.
 - **Companions and character builds:** develop your relationship with Cho, recruit regional companions, earn attributes and equipment, and chart your own specialization.
 - **Replayable Extras:** train, face trials as Tanuki or Serpent, and use the empty Spell Sandbox to experiment with either school, unlimited ink, and no opponents or timer.

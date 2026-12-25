@@ -273,8 +273,9 @@
                                         (art-yaw angle) tint (* .96 fade) age i :charge))
     (:steam (volume-item :fx-volume-vapor p (scaling (* scale .38) (* scale .62) (* scale .38))
                          (art-yaw angle) tint (* .62 fade) age i :steam))
-    (otherwise (shell-inst :fx-orb (at-scale p (* scale .11) (* scale .19) (* scale .11))
-                           tint fade :rim .55 :seed (+ age i)))))
+    (otherwise (volume-item :fx-volume-vapor p
+                            (scaling (* scale .18) (* scale .50) (* scale .18))
+                            (art-yaw angle) tint (* .56 fade) age i :steam))))
 
 (defun weave-art-footprint (f o tint fade age)
   ;; Actual radial/annular/beam footprint, independently of the art above it.
@@ -308,20 +309,36 @@ updraft rises straight. Beams stay narrow even in orbit mode."
                                (:attract (+ inner (* (- .91 inner) (- 1.0 phase))))
                                (:repel (+ inner (* (- .91 inner) phase)))
                                (otherwise (+ inner (* (- .90 inner) (/ (mod i 5) 4.0))))))
-          for along = (* .94 size (- (* 2 phase) 1))
+          for along = (* .94 size (- (* 2 (if (eq mode :updraft)
+                                                 (/ i (float count 1f0)) phase)) 1))
           for side = (* (max .65 (* size .24)) (* .66 (sin angle)))
-          for shift = (if (and (eq mode :jet) (not ringp)) (* size .5 (- (* 2 phase) 1)) 0.0)
+          for shift = (if (and (eq mode :jet) (not ringp)) (* size .38 (- (* 2 phase) 1)) 0.0)
           for lift = (if (eq mode :updraft) (* height (+ .05 (* .85 phase)))
                          (* height (+ .10 (* .15 (mod (+ phase (* i .21)) 1.0)))))
           for dx = (if beam (+ (* (sin a) along) (* (cos a) side))
                        (+ (* rad (cos angle)) (* (sin a) shift)))
           for dz = (if beam (- (* (cos a) along) (* (sin a) side))
                        (+ (* rad (sin angle)) (* (cos a) shift)))
-          for p = (v3+ o (v3 dx lift dz))
+          for clip = (if (and (not beam) (not ringp) (> (+ (* dx dx) (* dz dz)) (* .91 size size)))
+                         (/ (* .95 size) (sqrt (+ (* dx dx) (* dz dz)))) 1.0)
+          for p = (v3+ o (v3 (* dx clip) lift (* dz clip)))
           collect (weave-element-item p (max .13 scale)
                                       (if (or beam (eq mode :jet)) a angle)
                                       tint (* fade (if (weave-arcane-p f) .98 .75))
-                                      age i element))))
+                                      age i element)
+          into surfaces
+          finally
+             (return
+               (append surfaces
+                       (when (and (eq mode :updraft) (not beam) (not ringp))
+                         (list (item-spray
+                                 (make-emitter :kind (case element (:fire :ember) (:water :droplet)
+                                                         ((:cold :ice) :iceflake) (otherwise :smoke))
+                                   :origin (v3+ o (v3 0 .08 0)) :count 22
+                                   :radius (* size .56) :size (if element .045 .18)
+                                   :speed (max .4 (* height .56)) :gravity 1.45
+                                   :color-a (v4 (v4-x tint) (v4-y tint) (v4-z tint) (* .55 fade))
+                                   :color-b (v4 (v4-x tint) (v4-y tint) (v4-z tint) 0.0) :seed 81.0)))))))))
 
 (defun weave-items (w lens)
   (loop for f in (active-weaves w)
