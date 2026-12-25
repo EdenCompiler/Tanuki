@@ -5,7 +5,7 @@
   :description "Tanuki and the Quoted Moon: a Glyphcraft adventure on the Leaf engine"
   :author "Tanuki project"
   :license "MIT"
-  :version "0.1.0"
+  :version "1.0.0"
   :depends-on (:leaf :leaf-audio)
   :serial t
   :pathname "tanuki/"

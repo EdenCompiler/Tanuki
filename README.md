@@ -1,76 +1,47 @@
-# Tanuki and the Quoted Moon
+# Tanuki and the Quoted Moon 1.0
 
-A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as Tanuki or Serpent, learn Glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
+A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as a tanuki traveler, learn Mandala glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
-## R55 — Steady Steps
+## About the game
 
-Performance and stability pass: exact contextual queries reuse one local entity neighborhood, stationary desktop minimaps retain their sampled backdrop, and the compact low-end Android minimap reduces vector tessellation on rebuild. Static trail/road instance buffers are retained; terrain caches keep two maps resident, obsolete background jobs are discarded, and duplicate same-frame autosave requests coalesce. [Read the performance guide](docs/R55-STEADY-STEPS.md).
+The Moon Scribe's sentence remains unfinished. Color has faded from the valley, and the people living beneath the same moon disagree about how magic should be used. With Cho and the villagers you meet, explore ruined temples, uncover lost accounts, restore the world, and find your own answers.
 
-### R54 — Pages of the Living World
+- **Your journey:** choose a traveler name, learn at your own pace, and develop independent magical disciplines through mastery, discovery and invention.
+- **Open-world campaign:** ten explorable districts connected by fourteen authored roads, with regional witnesses, magical puzzles, encounters, faction choices, covenant laws and a final confrontation.
+- **Spellcraft:** write and combine glyphs in the Mandala and weave fields with the Loom. Test, save, share and prepare your own spells. Each school includes four simple example patterns.
+- **A living world:** restoring color changes terrain, habitats, resources and village routines. Explore dungeons, discover archives, and meet people with their own stories and memories.
+- **Companions and character builds:** develop your relationship with Cho, recruit regional companions, earn attributes and equipment, and chart your own specialization.
+- **Replayable Extras:** train, face trials as Tanuki or Serpent, and explore alternate spell builds outside your campaign.
+- **Languages:** English and Brazilian Portuguese. The two choices share gameplay and spell mechanics; the native touch spell editor is localized, and character naming supports Portuguese accents.
 
-World travel, magical restoration, explored trails and recovered memories now appear as distinct illustrated event cards in the real game HUD. Dialogue frames support visible speaker insignia, a reading progress bar, responsive text and a touch-friendly advance action; regional chapter decisions display their actual recorded consequences. The original opening film has clearer paced subtitles. [Read the presentation guide](docs/R54-PAGES-OF-THE-LIVING-WORLD.md).
+The continental atlas spans 480 × 480 km geographically. The ten authored 3.6 × 3.6 km local districts load independently during travel; the atlas is not a continuous densely detailed 230,400 km² world.
 
-### R53 — Trails of the Quoted Moon
+## Play
 
-Thirty new authored exploration sites across all ten districts: ten vistas that chart the land, ten magical shelters with bounded rest and local return travel, and ten relic sites with live glyph puzzles and regional stories. A field-journal Trails section, optional Cho directions and paid Seekpath help players venture off the main road, while each discovery contributes to Journey progression. [Read the exploration guide](docs/R53-TRAILS-OF-THE-MOON.md).
+Download the **1.0** package for your platform from the game's distribution page. Keep the extracted files together; the mods and assets directories belong beside the executable.
 
-### R52 — On the Road
+| Platform | Launch |
+|---|---|
+| Linux x86_64 | Extract the archive, run `./tanuki`. If necessary, run `chmod +x tanuki` first. |
+| Windows x86_64 | Extract the archive, then run `tanuki.exe`. |
+| Android ARM64 | Install the APK on a compatible device, open the app and use the integrated touch controls. |
 
-Cho now travels throughout the campaign and develops four new personal stories. Three recruitable companions share the Wanderer's journeys, while regional contacts follow local routines, remember conversations and respond to world restoration. Android receives touch-first controls and a dedicated spell construction workbench for Mandala and Loom. [Read the companion and mobile guide](docs/R52-ON-THE-ROAD.md).
+Desktop supports `--help`, `--version`, `--low-end`, `--mods FOLDER` and `--saves FOLDER`. Use the graphics and language settings for your preferences. Saves remain in your local user data folder unless you explicitly select another location.
 
-### R51 — The Wanderer's Record
+Android requires Android 8 (API 26) or newer and OpenGL ES 3.0. Performance depends on device hardware, thermal conditions and graphics settings; target-device FPS is not guaranteed. Back up existing saves before changing installations.
 
-Seven Journey ranks connect the restored world, campaign decisions, dungeon discoveries and named encounters with permanent build points and crafting experience. Four milestone-based Callings, six attributes, four discovery-gated equipment recipes and eight additional field research notes give players distinct paths through the campaign. [Read the progression guide](docs/R51-THE-WANDERERS-RECORD.md).
+## Run from source
 
-### R50 — The Hidden Archives
-
-Ten expanded dungeons contain 34 new rooms, 22 real magical marks, 12 ordered floor-plate interactions, alternative combat challenges, physical return passages, and distinct local stories and architecture. The original treasure routes remain intact. [Read the dungeon expansion guide](docs/R50-THE-HIDDEN-ARCHIVES.md).
-
-### R49 — The surviving accounts
-
-Nine fully authored regional inquiries add two-person investigations, real evidence, eighteen meaningful choices, persistent outcomes and a new seven-witness Council gate for fresh campaigns. The closing story reflects the player's choices. [Read the extended campaign guide](docs/R49-THE-SURVIVING-ACCOUNTS.md).
-
-### R48 — The living pigments
-
-Restoration now reaches all ten campaign districts. Nine new authored refuges use real Light and Growth magic, spatial pigment recovery, finite springs and forage, wildlife, renewable materials, regional economy and recovered dungeon paths. [Read the regional restoration guide](docs/R48-WORLD-RESTORATION.md).
-
-### R47 — A living storybook (opening-region preview)
-
-Lantern Court recovery changes wildlife, resources, Ume and the woodland route; Cho has personal conversations and scouting. The nearby Margin Vault has a unique alternate puzzle route. The grimoire supplies exactly four simple examples per school. See [R47 opening polish](docs/R47-OPENING-STORYBOOK.md).
-
-### R46 — Lantern restoration
-
-Every lit lantern now restores its surroundings, and finishing an authored group restores one broad connected patch without bypassing shrine requirements. Older saves are repaired. See [R46 lantern restoration](docs/R46-LANTERN-RESTORATION.md).
-
-### R45 — Learned adventure
-
-Independent Mandala and Loom mastery, discoverable knowledge, real character attributes, authored equipment builds, adaptive enemies and a new illustrated character record. The quest journal links earned research, the world and player decisions. See the [R45 progression guide](docs/R45-INTEGRATED-PROGRESSION.md).
-
-### The Stone Circle
-
-- **Opening district:** an authored stone plaza, distinct tea pavilion and storehouse, Ume's garden, directional routes, fewer obstructions and clearer first objective. Creative Sandbox removed from Extras.
-- **One canonical world:** ten explorable 3.6 × 3.6 km terrain districts connected by fourteen authored roads. The continental atlas spans 480 × 480 km; travel loads regional districts rather than rendering the entire continent as a continuous dense terrain. This is geographic extent, not 230,400 km² of continuous walkable detail.
-- **Campaign:** regional witnesses, non-linear investigation, magical puzzles, encounters, faction choices, covenant laws and the final confrontation. Settlement life continues alongside your adventure.
-- **Character-led dialogue:** distinct authored voices, personal topics, player responses, persistent memories, ordinary citizens' work and relationships, and regional circumstances.
-- **World colour:** restore real terrain/material pigments through quest actions; locally healed territory persists across travel and saves.
-- **Dungeons:** ten fixed world entrances, reusable modular interiors and constrained room layouts with genuine keys, gates, encounters, loot and return paths. Cleared state survives saving and re-entry.
-- **Road encounters:** conditional regional enemy packs, territorial wolves and boars, and named opportunistic thieves and outlaws with dialogue, consequences, recovery and combat. Encounters are bounded and preserve the fixed world.
-- **Original art and lore:** the Moon Scribe's unfinished sentence, Yamata-no-Kakko and Bunbuku's missing-ring reveal are foregrounded again. The campaign begins wholly ink-blighted, with the old violet hatching and warm moving restoration front. Shrines, plants, quests and relic recovery return physical pigments.
-- **Engine:** R40 streamed geometry budgets and R41 direct packed instance submission, scenery selection caching, and native Android audio remain available.
-
-Read [the R44 opening guide](docs/R44-THE-STONE-CIRCLE.md), [R43 world/dungeon research](docs/R43-WORLD-AND-DUNGEON-RESEARCH.md), [original lore and color restoration](docs/R43-ORIGINAL-LORE-AND-COLORS.md), [the campaign guide](docs/R42-CAMPAIGN.md), [worldbuilding research and design](docs/R42-WORLDBUILDING-RESEARCH.md), [R40 geometry budget](docs/R40-GEOMETRY-BUDGET.md), and [R41 performance/audio](docs/R41-PERFORMANCE-AND-ANDROID-AUDIO.md).
-
-## Run and test
-
-Install SBCL and the portable dependencies (CFFI, Alexandria, Babel, Trivial Features), plus GLFW/OpenGL for the desktop renderer.
+Install SBCL and portable dependencies (CFFI, Alexandria, Babel and Trivial Features), plus GLFW/OpenGL for the desktop renderer.
 
 ```sh
 sbcl --script run.lisp
+sbcl --script run.lisp --version
 sbcl --script bin/test.lisp
 sbcl --script build-linux.lisp compress
 ```
 
-For Windows run `sbcl --script build-windows.lisp` on Windows. For Android use ECL 26.5.5, Android NDK/SDK and your own signing key as explained in [Android build requirements](docs/ANDROID.md). The ARM64 app is not validated by x86 desktop measurements.
+For Windows run `sbcl --script build-windows.lisp` on Windows. For Android use ECL 26.5.5, Android NDK/SDK and your own signing key as explained in [Android build requirements](docs/ANDROID.md).
 
 ## Source layout
 
@@ -87,15 +58,6 @@ For Windows run `sbcl --script build-windows.lisp` on Windows. For Android use E
 
 Project-owned build and utility scripts are Lisp. Build-time vendor tools remain external (LLVM or Clang, ImageMagick, Inkscape, Android SDK, NDK, zip); none of the tooling is required to play the packaged game.
 
-More: [Modding SDK](docs/MODDING-SDK.md) · [The Living World](docs/THE-LIVING-WORLD.md) · [R36 mobile recovery](docs/R36-MOBILE-RECOVERY.md).
+More: [Modding SDK](docs/MODDING-SDK.md) · [The Living World](docs/THE-LIVING-WORLD.md) · [The two schools](docs/THE-TWO-SCHOOLS.md) · [Development history](docs/DEVELOPMENT-HISTORY.md).
 
-### R56 mobile workbench
-See [R56 mobile spell readability](docs/R56-MOBILE-SPELL-READABILITY.md) for the native touch editor update and regression checks.
-
-### R57 — bilingual localization
-
-English and Brazilian Portuguese use the same campaign and spell mechanics. R57 adds five authored locale catalogs, typed dynamic messages, native touch labels, compiler/preview localization, and bilingual replay checks. See [localization notes](docs/R57-LOCALIZATION-PARITY.md) and [Serpent Extras](docs/R57-SERPENT-EXTRAS.md).
-
-### R58 — A Name for the Traveler
-
-Choose a custom tanuki name when beginning a new campaign. The mobile-friendly keyboard includes Portuguese accents, and the name appears in dialogue, the HUD, the character record and save summaries. [Traveler naming details](docs/R58-TRAVELER-NAME.md).
+Public release numbers describe the game distribution. Save format, mod API and internal engine/module build revisions remain independent for compatibility.

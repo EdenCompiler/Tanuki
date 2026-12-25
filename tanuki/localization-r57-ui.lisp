@@ -539,3 +539,10 @@
 (register-pt-br-formats
  '(("Traveler: ~A. ~A" . "Viajante: ~A. ~L")))
 
+
+
+;;;; Public release identity; internal build and save versions stay independent.
+(register-pt-br
+ '(("VERSION" . "VERSÃO")
+   ("Tanuki and the Quoted Moon" . "Tanuki e a Lua entre Aspas")))
+

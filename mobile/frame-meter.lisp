@@ -113,7 +113,7 @@
           (when (>= span 1000f0)
             (setf *phone-frame-rate* (/ (* 1000f0 *phone-meter-count*) span)
                   *phone-meter-label* (format nil "~,0F FPS | SIM ~,0F | VIEW ~,0F | ~A"
-                                             *phone-frame-rate* *phone-step-ms* *phone-view-ms* (cond (*phone-player-lane-active* "R39-3LANE") (*phone-parallel-active* "R39-PAR") (*r12-native-active* "R39-AOT") (*native-hot-active* "AOT") (t "BC")))
+                                             *phone-frame-rate* *phone-step-ms* *phone-view-ms* (cond (*phone-player-lane-active* "3LANE") (*phone-parallel-active* "PAR") (*r12-native-active* "AOT") (*native-hot-active* "AOT") (t "BC")))
                   *phone-meter-start* (get-internal-real-time)
                   *phone-meter-count* 0)
             (r33-adjust-prefetch (or (phone-p90-interval) 0f0) (+ *phone-step-ms* *phone-view-ms*) (r33-read-thermal))

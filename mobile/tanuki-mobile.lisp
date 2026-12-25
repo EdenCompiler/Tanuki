@@ -24,7 +24,7 @@
                 :ui (append (skin-legacy-panels (hud-menu g))
                             (list (ui-round 575 500 665 95 18 (v4 .09 .07 .13 .91))
                                   (ui-text 603 520 2.4 message (if (mobile-shell-error shell) +ui-warn+ +ui-gold+))
-                                  (ui-text 603 558 1.8 "Tanuki / Android" +ui-paper+))))))))
+                                  (ui-text 603 558 1.8 (format nil "~A ~A" (localized +public-game-title+) +public-game-version+) +ui-paper+))))))))
 (defun mobile-menu-selection (g input)
   "Return the pressed row index, or NIL. The ordinary title's own layout is used."
   (let* ((rows (menu-rows g)) (layout (menu-layout g (menu-screen g) rows))

@@ -44,7 +44,7 @@ This is where the pure game meets the disk: after every step the requests the ga
                           :done-p #'game-quit
                           :view #'game-frame :profile (lambda (g) (settings-graphics (game-settings g)))
                           :performance-meter (lambda (g) (settings-performance-meter (game-settings g))) :keymap (default-keymap)
-                          :title "Tanuki and the Quoted Moon" :width width :height height
+                          :title (public-game-label) :width width :height height
                           :icon (game-window-icon asset-root)
                           :capture-mouse (lambda (g) (and capture-mouse (eq (game-mode g) :explore))))
         (r32-stop-streaming)
@@ -57,12 +57,13 @@ This is where the pure game meets the disk: after every step the requests the ga
   (uiop:pathname-directory-pathname (sb-ext:native-pathname sb-ext:*runtime-pathname*)))
 
 (defun parse-executable-arguments (args)
-  "PURE: command-line ARGS -> (values mods-directory-or-:default help-p saves-directory-or-:default graphics-override).
+  "PURE: command-line ARGS -> mods directory, help, saves directory, graphics, version.
 Unknown arguments are an error."
-  (let ((mods :default) (help nil) (saves :default) (graphics nil))
+  (let ((mods :default) (help nil) (saves :default) (graphics nil) (version nil))
     (loop while args
           do (let ((arg (pop args)))
                (cond ((member arg '("--help" "-h") :test #'string=) (setf help t))
+                     ((string= arg "--version") (setf version t))
                      ((string= arg "--no-mods") (setf mods nil))
                      ((string= arg "--low-end") (setf graphics :low-end))
                      ((string= arg "--mods")
@@ -72,14 +73,11 @@ Unknown arguments are an error."
                       (unless args (error "--saves needs a folder"))
                       (setf saves (uiop:ensure-directory-pathname (pop args))))
                      (t (error "unknown argument ~S (try --help)" arg)))))
-    (values mods help saves graphics)))
+    (values mods help saves graphics version)))
 
 (defparameter +executable-usage+
-  "Tanuki and the Quoted Moon
-  tanuki [--mods FOLDER] [--no-mods] [--saves FOLDER] [--low-end] [--help]
-Mods are read from the mods folder next to the program unless told otherwise.
-Saves and settings are kept in your user data folder unless --saves says otherwise.
---low-end starts at 960x540 with the Low-end graphics preset.")
+  (format nil "~A~%  tanuki [--mods FOLDER] [--no-mods] [--saves FOLDER] [--low-end] [--help] [--version]~%Mods are read from the mods folder next to the program unless told otherwise.~%Saves and settings are kept in your user data folder unless --saves says otherwise.~%--low-end starts at 960x540 with the Low-end graphics preset.~%--version prints the public release version without opening a window."
+          (public-game-label)))
 
 (defun executable-main ()
   "The entry point of a standalone build (see build-linux.lisp and build-windows.lisp): read the
@@ -88,12 +86,12 @@ command line, play, and turn any error into a message and a failing exit code."
   (let ((native (merge-pathnames "libleaf_kernels.so" (executable-directory))))
     (when (probe-file native) (leaf-gl::enable-native-kernels native)))
   (handler-case
-      (multiple-value-bind (mods help saves graphics) (parse-executable-arguments (rest sb-ext:*posix-argv*))
-        (if help
-            (write-line +executable-usage+)
-            (play :mods-directory (if (eq mods :default) (merge-pathnames "mods/" (executable-directory)) mods)
-                  :save-directory (if (eq saves :default) (default-save-directory) saves)
-                  :graphics graphics :asset-root (executable-directory) :width (if graphics 960 1280) :height (if graphics 540 720)))
+      (multiple-value-bind (mods help saves graphics version) (parse-executable-arguments (rest sb-ext:*posix-argv*))
+        (cond (help (write-line +executable-usage+))
+              (version (write-line (public-game-label)))
+              (t (play :mods-directory (if (eq mods :default) (merge-pathnames "mods/" (executable-directory)) mods)
+                       :save-directory (if (eq saves :default) (default-save-directory) saves)
+                       :graphics graphics :asset-root (executable-directory) :width (if graphics 960 1280) :height (if graphics 540 720))))
         (finish-output)
         (sb-ext:exit :code 0))
     (error (condition)

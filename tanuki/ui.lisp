@@ -1328,7 +1328,8 @@ trade access, pricing and response to magic. Scores are not pooled."
                                (loop for (key what) in keys for i from 0
                                      append (list (ui-text x (+ y 28 (* i 17)) 2 key +ui-white+)
                                                   (ui-text (+ x 170) (+ y 28 (* i 17)) 2 what +ui-dim+))))))
-          (list (centered "ENTER or ESC  back" 630 2 +ui-gold+))))
+          (list (centered "ENTER or ESC  back" 630 2 +ui-gold+)
+                (ui-text 152 645 1.35 (format nil "~A ~A" (localized "VERSION") +public-game-version+) +ui-dim+))))
 
 (defun mod-display-cut (string limit)
   (if (> (length string) limit) (concatenate 'string (subseq string 0 (- limit 3)) "...") string))
@@ -1462,6 +1463,7 @@ pause panel, 39 on the title's)."
                 (ui-text 70 45 1.6 "A   G L Y P H C R A F T   A D V E N T U R E" +ui-dim+)
                 (ui-text 60 78 9.0 "TANUKI" +ui-paper+)
                 (ui-text 70 158 3.4 "and the Quoted Moon" +ui-white+)
+                (ui-text 393 184 1.6 (format nil "~A ~A" (localized "VERSION") +public-game-version+) +ui-gold+)
                 (rule 70 202 440 +ui-gold+))
           (poko-stamp 512 101 34 :tanuki)
           (petal-stamp 540 140 9)

@@ -6,6 +6,13 @@
 
 (in-package :tanuki)
 
+;;; Public release identity is deliberately independent of save, mod and native
+;;; module revisions. These labels never select gameplay or serialization.
+(defparameter +public-game-title+ "Tanuki and the Quoted Moon")
+(defparameter +public-game-version+ "1.0")
+(defun public-game-label ()
+  (format nil "~A ~A" +public-game-title+ +public-game-version+))
+
 (defparameter *chapter-release* t "The public game begins at Chapter I, with saves and free exploration.")
 (defparameter *living-sandbox-release* t "Public New Game opens the unscripted living world.")
 

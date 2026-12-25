@@ -10,7 +10,7 @@
 (require :asdf)
 (load (merge-pathnames "load.lisp" *load-truename*))
 
-(format *error-output* "~&Loading Tanuki and the Quoted Moon (incremental source cache)...~%")
+(format *error-output* "~&Loading Tanuki and the Quoted Moon 1.0 (incremental source cache)...~%")
 (let ((*compile-verbose* nil) (*compile-print* nil) (*load-verbose* nil))     ; real warnings still show
   (handler-bind ((style-warning #'muffle-warning))
     (asdf:load-system :tanuki/play)))
@@ -18,9 +18,9 @@
 (let ((native (merge-pathnames "dist/native/libleaf_kernels.so" (uiop:pathname-directory-pathname *load-truename*))))
   (when (probe-file native) (leaf-gl::enable-native-kernels native)))
 
-(multiple-value-bind (mods help saves graphics) (tanuki::parse-executable-arguments (rest sb-ext:*posix-argv*))
-  (if help
-      (write-line tanuki::+executable-usage+)
-      (tanuki:play :mods-directory (if (eq mods :default) tanuki::*default-mods-directory* mods)
-                   :save-directory (if (eq saves :default) (tanuki:default-save-directory) saves)
-                   :graphics graphics :width (if graphics 960 1280) :height (if graphics 540 720))))
+(multiple-value-bind (mods help saves graphics version) (tanuki::parse-executable-arguments (rest sb-ext:*posix-argv*))
+  (cond (help (write-line tanuki::+executable-usage+))
+        (version (write-line (tanuki::public-game-label)))
+        (t (tanuki:play :mods-directory (if (eq mods :default) tanuki::*default-mods-directory* mods)
+                        :save-directory (if (eq saves :default) (tanuki:default-save-directory) saves)
+                        :graphics graphics :width (if graphics 960 1280) :height (if graphics 540 720)))))

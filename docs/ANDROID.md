@@ -1,33 +1,27 @@
-# Android build: R58
+# Android build: Tanuki 1.0
 
-R58 uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum and target 34,
-SDK platform 35, build-tools 35, and NDK r27c. Its ARM64 NativeActivity
-preview (`org.leaf.tanuki.r58preview`, version 58/5.8-mobile-alpha) installs
-separately from R57. No Java/DEX application. The character naming update leaves the verified static valley pack unchanged.
+The public ARM64 NativeActivity release uses ECL 26.5.5, OpenGL ES 3, Android API 26 minimum/target 34, SDK platform 35, build-tools 35, and NDK r27c. The stable package is `org.leaf.tanuki` with Android versionName `1.0`, internal versionCode `59`. Existing experimental builds use different application IDs; this release installs separately and does not automatically copy their private saves. Future public updates must retain this application ID, the dedicated release certificate, and an increasing versionCode. The release signing key and password are not part of the source or distribution; developers must recover them from the owner's secure private signing backup. Never publish them. There is no Java/DEX application.
 
-Reproduce the incremental mobile build using the verified R57 APK and the
-cross-toolchain setup described below:
+Reproduce the incremental build with the verified R58 development APK:
 
-    sbcl --script tools/restore-android-baseline.lisp Tanuki-R57-Android-ARM64-Preview.apk --reuse-launcher
+    sbcl --script tools/restore-android-baseline.lisp Tanuki-R58-Android-ARM64-Preview.apk --reuse-launcher
     export HOME="$PWD/dist/android/runtime-home"
-    export LEAF_R58_CHANGED="tanuki/dialogue.lisp tanuki/localization-r57-ui.lisp tanuki/menu.lisp tanuki/progression-ui.lisp tanuki/save.lisp tanuki/state.lisp tanuki/ui-actions.lisp tanuki/ui.lisp tanuki/view.lisp"
-    ecl -norc -shell mobile/recompile-r58-modules.lisp
+    export LEAF_R59_CHANGED="tanuki/state.lisp tanuki/ui.lisp tanuki/localization-r57-ui.lisp mobile/tanuki-mobile.lisp"
+    ecl -norc -shell mobile/recompile-r59-modules.lisp
     # Set LEAF_TARGET_INFO, LEAF_TARGET_ROOT, LEAF_TARGET_LIBS, LEAF_CLANG.
-    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -ldl -lm"
+    export LEAF_TARGET_LINK_LIBS="-lecl -lffi -landroid -ldl -lm"
     ecl -norc -shell mobile/compile-native-hot.lisp
     ecl -norc -shell mobile/compile-native-runtime.lisp
-    # Reuse the static valley only after verifying the hash and unchanged static inputs.
+    # Verify unchanged static inputs before reusing the static valley.
     sha256sum dist/android/precompiled/valley.bin
     # Expected: 98686aa3656636ddf1edf898b8eb58b604060bf4d9f6603b52769fff9f6c4e44
-    printf 'R58 verified unchanged R57 static valley\n' > dist/android/valley-r58.ok
+    printf '1.0 verified unchanged R58 static valley\n' > dist/android/valley-r59.ok
     # Set ANDROID_BUILD_TOOLS, ANDROID_JAR, ANDROID_NDK_HOME, ANDROID_KEYSTORE,
-    # ANDROID_KEYSTORE_PASSWORD using the private developer signing setup.
-    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-R58-preview.xml sbcl --script build-android.lisp
+    # ANDROID_KEYSTORE_PASSWORD from the private public release signing setup.
+    LEAF_REUSE_R39_LAUNCHER=1 LEAF_PACK_V6=1 LEAF_ANDROID_MANIFEST=mobile/AndroidManifest-1.0.xml sbcl --script build-android.lisp
     sbcl --script tools/check-android-elf.lisp dist/android/lib/arm64-v8a "$ANDROID_NDK_HOME"
 
-Both game AOT libraries are rebuilt from R58 source; the current mobile entry,
-UI and portable fallback use the same gameplay and performance policies. Native controls support simultaneous movement, camera and actions, a contextual spell workbench, direct conversation choices and an optional keyboard. Physical phone
-performance and audio remain unverified.
+The portable and native builds use the same gameplay and touch-first policies. Development build numbers are internal; visible version is 1.0. Physical Android phone performance/audio remain unverified.
 
 ### Repeatable host-only mobile CPU checks
 

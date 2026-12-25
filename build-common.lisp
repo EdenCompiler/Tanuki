@@ -53,6 +53,7 @@ it is running in. Run it with SBCL on ~(~A~) (this machine is ~(~A~))." platform
       (handler-bind ((style-warning #'muffle-warning))
         (asdf:load-system :tanuki/play :force (when clean '(:leaf :leaf-gl :leaf-audio :tanuki :tanuki/play)))))
 
+    (format t "~&== Packaging ~A ==~%" (uiop:symbol-call :tanuki :public-game-label))
     (format t "~&== Collecting files into ~A ==~%" output)
     (uiop:delete-directory-tree output :validate t :if-does-not-exist :ignore)
     (ensure-directories-exist output)
