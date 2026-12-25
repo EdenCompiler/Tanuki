@@ -729,7 +729,9 @@ through the shed and the finished spell is woven into a growing textile."
  
 (defun loom-spatial-grid-batches (g)
   "The caster's invisible warp becomes faintly readable as a 3D lattice.
-It is the same world region and height used by live field collision."
+It is the same world region and height used by live field collision.
+The live lattice dissolves into the completed field, leaving its physical
+footprint visible through the shared spell-volume art."
   (let* ((world (game-world g)) (mode (game-mode g))
          (casting (and (member mode '(:draw :cast)) (margin-apparatus-p g)))
          (tokens (when casting (if (eq mode :draw) (editor-tokens (game-editor g))
@@ -748,6 +750,7 @@ It is the same world region and height used by live field collision."
                       (tint (if (eq (getf f :source) :ink) (rgb .75 .32 .96) (rgb .27 .80 .73)))
                       (age (- (world-clock world) (getf f :born (world-clock world))))
                       (alpha (if preview (+ .36 (* .09 (sin (* 4.0 (game-time g))))) (* .35 (smoothstep 0.0 .14 age)
+                                                  (- 1.0 (smoothstep .22 .65 age))
                                                   (smoothstep 0.0 .25 (- (getf f :until) (world-clock world))))))
                       (beam (eq (getf f :shape) :beam))
                       (rx (if beam (max .65 (* r .24)) r)))
@@ -797,7 +800,9 @@ It is the same world region and height used by live field collision."
                 (getf f :source) (if (eq (getf spec :source) :pure-ink) :ink :nature))
           (grid f t)))
       (dolist (f (active-weaves world))
-        (when (and (getf f :height) (or (eq (main-discipline world) :margin) casting)) (grid f nil))))
+        (when (and (getf f :height)
+                   (< (- (world-clock world) (getf f :born (world-clock world))) .65)
+                   (or (eq (main-discipline world) :margin) casting)) (grid f nil))))
     (when rods
       (list (batch-of :margin-spatial-threads (pmap-get (game-meshes g) :cylinder) :glow rods)
             (batch-of :margin-spatial-nodes (pmap-get (game-meshes g) :fx-octa) :glow nodes)))))

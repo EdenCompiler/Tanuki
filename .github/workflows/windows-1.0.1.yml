@@ -1,0 +1,121 @@
+name: Tanuki 1.0.1 Windows native release
+on:
+  push:
+    branches: [build/1.0.1-windows-temp]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify native Windows x64 game
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Wrong Tanuki patch source commit' }
+          $root = (Get-Location).Path
+          $tools = Join-Path $env:RUNNER_TEMP 'tanuki-win-tools'
+          $msys = Join-Path $tools 'msys2'
+          $deps = Join-Path $tools 'deps'
+          New-Item -ItemType Directory -Force $tools,$msys,$deps | Out-Null
+          $seven = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          function Get-File($Url,$Out,$Expected='') {
+            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Out
+            if ($Expected -and ((Get-FileHash $Out -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Expected)) { throw "SHA256 mismatch: $Out" }
+          }
+          function Expand-Zstd($File,$Dest) {
+            & $seven x $File "-o$tools" -y | Out-Null
+            $tar = $File.Substring(0,$File.Length-4)
+            & tar.exe -xf $tar -C $Dest
+          }
+          Get-File 'https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-sbcl-2.6.11-1-any.pkg.tar.zst' "$tools\sbcl.pkg.tar.zst" 'e41d3b6cb3320d226a25b4eca720c0520ae3dba189b8921fd67321fbb8d4fc0c'
+          Get-File 'https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst' "$tools\zstd.pkg.tar.zst" 'd3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5'
+          Expand-Zstd "$tools\sbcl.pkg.tar.zst" $msys
+          Expand-Zstd "$tools\zstd.pkg.tar.zst" $msys
+          Get-File 'https://github.com/glfw/glfw/releases/download/3.3.8/glfw-3.3.8.bin.WIN64.zip' "$tools\glfw.zip"
+          Expand-Archive "$tools\glfw.zip" "$tools\glfw"
+          $glfw = Join-Path $tools 'glfw\glfw-3.3.8.bin.WIN64'
+          Copy-Item "$glfw\lib-mingw-w64\glfw3.dll" "$root\glfw3.dll"
+          $packages = @('cl-alexandria_20211025.gita67c3a6-1_all.deb','cl-babel_20200719.gitf892d05-2_all.deb','cl-cffi_0.24.1-3_all.deb','cl-rt_20090812.gita6a7503-1_all.deb','cl-trivial-features_20210228.gitf6e8dd7-2_all.deb','cl-trivial-gray-streams_20210117.git2b3823e-1_all.deb')
+          foreach ($package in $packages) {
+            $name = $package.Split('_')[0]
+            $folder = Join-Path $tools $name
+            New-Item -ItemType Directory -Force $folder | Out-Null
+            $sourceName = switch ($name) { 'cl-cffi' {'cffi'} 'cl-trivial-features' {'trivial-features'} 'cl-trivial-gray-streams' {'trivial-gray-streams'} default {$name} }
+            $letter = $sourceName.Substring(0,1)
+            Get-File "https://deb.debian.org/debian/pool/main/$letter/$sourceName/$package" "$folder\$package"
+            & $seven x "$folder\$package" "-o$folder" -y | Out-Null
+            $data = Get-ChildItem $folder -Filter 'data.tar.*' | Select-Object -First 1
+            if (-not $data) { throw "Missing data.tar in $package" }
+            & $seven x $data.FullName "-o$folder" -y | Out-Null
+            & tar.exe -xf "$folder\data.tar" -C $deps
+          }
+          $env:SBCL_HOME = "$msys\ucrt64\lib\sbcl"
+          $env:PATH = "$msys\ucrt64\bin;$env:PATH"
+          $depPath = (Join-Path $deps 'usr\share\common-lisp\source').Replace('\','/')
+          $env:CL_SOURCE_REGISTRY = '(:source-registry (:tree "' + $depPath + '/") :ignore-inherited-configuration)'
+          $sbcl = "$msys\ucrt64\bin\sbcl.exe"
+          & $sbcl --version
+          & $sbcl --script build-windows.lisp clean
+          $dist = Join-Path $root 'dist\windows'
+          Copy-Item "$msys\ucrt64\bin\libzstd.dll" "$dist\libzstd.dll"
+          $exe = Join-Path $dist 'tanuki.exe'
+          if (!(Test-Path $exe) -or !(Test-Path "$dist\glfw3.dll")) { throw 'Missing native executable or GLFW DLL' }
+          function Verify-Pe64($Path) {
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            $offset = [BitConverter]::ToInt32($bytes,60)
+            if ([BitConverter]::ToUInt32($bytes,$offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$offset+4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes,$offset+24) -ne 0x20b) { throw "Not Windows PE32+ AMD64: $Path" }
+            Write-Host "PASS PE32+ AMD64: $Path"
+          }
+          Verify-Pe64 $exe
+          Verify-Pe64 "$dist\glfw3.dll"
+          Verify-Pe64 "$dist\libzstd.dll"
+          $help = (& $exe --help | Out-String)
+          if ($help -notmatch 'Tanuki and the Quoted Moon') { throw 'Native executable help failed' }
+          Write-Host $help
+          $version = (& $exe --version | Out-String).Trim()
+          if ($version -notmatch '^Tanuki and the Quoted Moon 1\.0\.1$') { throw "Wrong public release version: $version" }
+          Write-Host "PASS public version: $version"
+          $lic = Join-Path $dist 'licenses'
+          New-Item -ItemType Directory -Force $lic | Out-Null
+          Copy-Item "$msys\ucrt64\share\licenses\sbcl\COPYING" "$lic\SBCL-COPYING.txt"
+          Get-ChildItem "$msys\ucrt64\share\licenses\zstd" -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $lic ('zstd-' + $_.Name)) }
+          Copy-Item "$glfw\LICENSE.md" "$lic\GLFW-LICENSE.md"
+          Get-ChildItem "$deps\usr\share\doc" -Directory | ForEach-Object { if (Test-Path "$($_.FullName)\copyright") { Copy-Item "$($_.FullName)\copyright" (Join-Path $lic ($_.Name + '-copyright.txt')) } }
+          Copy-Item 'docs/FONT-LICENSE.txt','docs/FONT-LICENSE-CAVEAT.txt','docs/FONT-LICENSE-NUNITO.txt','docs/BUNDLED-MOD-LICENSE.md' $lic
+          @'
+          [[actions]]
+          name = "play"
+          path = "tanuki.exe"
+          platform = "windows"
+          '@ | Set-Content "$dist\.itch.toml" -Encoding ascii
+          @'
+          @echo off
+          cd /d "%~dp0"
+          tanuki.exe %*
+          '@ | Set-Content "$dist\Play Tanuki.bat" -Encoding ascii
+          @'
+          # Tanuki and the Quoted Moon — 1.0.1 Windows x64
+          Extract the entire ZIP; double-click tanuki.exe or Play Tanuki.bat. No SBCL installation required. Keep glfw3.dll, libzstd.dll, mods and assets beside the executable. Supported target: Windows 10/11 x64 with OpenGL 3.3 capable graphics driver; software rendering or performance on specific devices is not certified. Use tanuki.exe --low-end for the low-end preset. Use --help for command-line flags. In-game Settings contains English and Brazilian Portuguese. Name your Poko traveler at the beginning; Serpent trials are separate Extras. Save data is in the user data directory. Back up previous saves before switching builds. Fonts, dependencies and bundled mods retain separate notices in licenses/. Windows native PE x64 build and executable --help verified by Windows CI; real game graphics/hardware testing is not certified.
+          '@ | Set-Content "$dist\README.md" -Encoding utf8
+          $zip = Join-Path $root 'Tanuki-1.0.1-Windows-x86_64.zip'
+          & tar.exe -a -c -f $zip -C $dist .
+          $entries = (& tar.exe -tf $zip | Out-String)
+          if ($entries -notmatch 'tanuki\.exe' -or $entries -notmatch '\.itch\.toml' -or $entries -notmatch 'glfw3\.dll') { throw 'Incomplete distribution zip' }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Tanuki-1.0.1-Windows-x86_64.zip" | Set-Content "$root\WINDOWS-SHA256SUMS.txt" -Encoding ascii
+          Write-Host "PASS Windows native build: $hash"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tanuki-1.0.1-Windows-x86_64
+          path: |
+            Tanuki-1.0.1-Windows-x86_64.zip
+            WINDOWS-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

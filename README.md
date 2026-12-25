@@ -1,4 +1,4 @@
-# Tanuki and the Quoted Moon 1.0
+# Tanuki and the Quoted Moon 1.0.1
 
 A story-driven open-world magical RPG written in Common Lisp, powered by the custom Leaf engine. Play as a tanuki traveler, learn Mandala glyphcraft or the forbidden Margin Loom, restore the world's pigments, and decide what kind of peace its people deserve.
 
@@ -18,7 +18,7 @@ The continental atlas spans 480 Ã— 480 km geographically. The ten authored 3.6 Ã
 
 ## Play
 
-Download the **1.0** package for your platform from the game's distribution page. Keep the extracted files together; the mods and assets directories belong beside the executable.
+Download the **1.0.1** package for your platform from the game's distribution page. Keep the extracted files together; the mods and assets directories belong beside the executable.
 
 | Platform | Launch |
 |---|---|

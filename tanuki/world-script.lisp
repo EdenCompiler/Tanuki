@@ -236,6 +236,8 @@
     (add-effect :element-deposit #'element-deposit)
     (add-model :world-body #'body-model)
     (add-mesh :weather-funnel (leaf::with-baked-mesh-group :weather-funnel (vortex-funnel-mesh)))
+    (add-mesh :weather-ring-funnel (leaf::with-baked-mesh-group :weather-ring-funnel
+                                    (vortex-funnel-mesh :key :weather-ring-funnel :ringp t)))
     (add-noun :nearest-object "Nearest loose stone, crate, barrel or pot within reach." (lambda (ctx) (body-noun ctx nil)))
     (add-noun :all-objects "Movable objects within reach." (lambda (ctx) (body-noun ctx t)))
     (add-word :conjure-boulder 1 "(CONJURE-BOULDER self) Create and launch powerful arcane matter. Rank 5, 6 ink."
