@@ -546,3 +546,19 @@
  '(("VERSION" . "VERSÃO")
    ("Tanuki and the Quoted Moon" . "Tanuki e a Lua entre Aspas")))
 
+
+
+(register-pt-br
+ '(("Spell Sandbox" . "Arena de Magia")
+   ("SPELL SANDBOX" . "ARENA DE MAGIA")
+   ("An empty arena with unlimited ink. Experiment with Mandala and Loom." . "Arena vazia com tinta ilimitada. Experimente Mandala e Tear.")
+   ("No opponents, no countdown. Experiment freely." . "Sem adversários, sem contagem regressiva. Experimente à vontade.")
+   ("Write and safely preview Mandala spells." . "Escreva e teste com segurança feitiços de Mandala.")
+   ("Weave fields and safely preview Loom spells." . "Teça campos e teste com segurança feitiços do Tear.")
+   ("Reset arena effects" . "Limpar efeitos da arena")
+   ("Clear all active effects and return to the starting point. Keep your pages." . "Remova os efeitos ativos e volte ao início. Suas páginas são mantidas.")
+   ("Leave Spell Sandbox" . "Sair da Arena de Magia")
+   ("Discard the sandbox and return to the previous screen. Campaign progress is unchanged." . "Descarte a arena e volte à tela anterior. A campanha não muda.")
+   ("Open the pause menu to switch schools or reset effects." . "Abra o menu de pausa para trocar de escola ou limpar os efeitos.")
+   ("Unlimited ink | No opponents" . "Tinta ilimitada | Sem adversários")
+   ("Pause to switch schools or reset effects" . "Pause para trocar de escola ou limpar efeitos")))

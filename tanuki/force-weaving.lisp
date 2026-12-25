@@ -254,34 +254,102 @@
         (push f fields)))))
     (world-set-flag next :weaves (nreverse fields))))
 
+(defun weave-art-height (f)
+  ;; Legacy fields had no cap. Their short original visual height remains,
+  ;; whereas authored Loom programs have an explicit paid height of 1–6.
+  (float (or (getf f :height) 2.4f0) 1f0))
+
+(defun weave-element-item (p scale angle tint fade age i element)
+  "Reuse the real Mandala spell-volume families, not a tinted generic orb."
+  (case element
+    (:fire (volume-item (flame-volume-key i) p (scaling (* scale .52) (* scale .98) (* scale .42))
+                        (art-yaw angle) tint (* .9 fade) age i :fire))
+    (:water (volume-item :fx-volume-droplet p (scaling (* scale .20) (* scale .46) (* scale .20))
+                         (quat-mul (art-yaw angle) (quat-axis-angle (v3 0 0 1) .65))
+                         tint (* .96 fade) age i :water))
+    ((:ice :cold) (volume-item :fx-volume-ice p (scaling (* scale .25) (* scale .75) (* scale .25))
+                                (art-yaw angle) tint (* .95 fade) age i :cold))
+    ((:charge :conductive) (volume-item (volume-bolt-key i age) p (scaling (* scale .33) (* scale .84) (* scale .33))
+                                        (art-yaw angle) tint (* .96 fade) age i :charge))
+    (:steam (volume-item :fx-volume-vapor p (scaling (* scale .38) (* scale .62) (* scale .38))
+                         (art-yaw angle) tint (* .62 fade) age i :steam))
+    (otherwise (shell-inst :fx-orb (at-scale p (* scale .11) (* scale .19) (* scale .11))
+                           tint fade :rim .55 :seed (+ age i)))))
+
+(defun weave-art-footprint (f o tint fade age)
+  ;; Actual radial/annular/beam footprint, independently of the art above it.
+  (let ((size (getf f :size)) (a (getf f :yaw)))
+    (if (eq (getf f :shape) :beam)
+        ;; Thin directional capsule, with width and half length matching
+        ;; WEAVE-CONTAINS-P. It is a visual guide, not an added force.
+        (list (shell-inst :fx-orb
+                          (mat4-trs (v3+ o (v3 0 .08 0)) (art-yaw a)
+                                    (scaling (max .65 (* size .24)) .09 size))
+                          tint (* .5 fade) :rim .7 :seed age))
+        (append (list (shell-inst :fx-ring-thin (at-scale o size 1.0 size)
+                                  tint (* fade (if (weave-arcane-p f) 2.1 .85)) :seed age))
+                (when (eq (getf f :shape) :ring)
+                  (list (shell-inst :fx-ring-thin (at-scale o (* .42 size) 1.0 (* .42 size))
+                                    tint (* 1.2 fade) :seed age)))))))
+
+(defun weave-flow-items (f o height tint fade age element)
+  "The non-tornado forms remain honest to their force vector: radial streams
+converge or diverge, a jet translates in the aimed direction, and a pure
+updraft rises straight. Beams stay narrow even in orbit mode."
+  (let* ((size (getf f :size)) (a (getf f :yaw)) (mode (getf f :mode))
+         (beam (eq (getf f :shape) :beam)) (ringp (eq (getf f :shape) :ring))
+         (rate (+ .55 (* .17 (getf f :power)))) (scale (min 1.0 (* .30 size) (* .37 height)))
+         (count 10))
+    (loop for i below count
+          for phase = (mod (+ (/ i (float count 1f0)) (* age rate)) 1.0)
+          for angle = (* i 2.39996)
+          for inner = (if ringp .46 .12)
+          for rad = (* size (case mode
+                               (:attract (+ inner (* (- .91 inner) (- 1.0 phase))))
+                               (:repel (+ inner (* (- .91 inner) phase)))
+                               (otherwise (+ inner (* (- .90 inner) (/ (mod i 5) 4.0))))))
+          for along = (* .94 size (- (* 2 phase) 1))
+          for side = (* (max .65 (* size .24)) (* .66 (sin angle)))
+          for shift = (if (and (eq mode :jet) (not ringp)) (* size .5 (- (* 2 phase) 1)) 0.0)
+          for lift = (if (eq mode :updraft) (* height (+ .05 (* .85 phase)))
+                         (* height (+ .10 (* .15 (mod (+ phase (* i .21)) 1.0)))))
+          for dx = (if beam (+ (* (sin a) along) (* (cos a) side))
+                       (+ (* rad (cos angle)) (* (sin a) shift)))
+          for dz = (if beam (- (* (cos a) along) (* (sin a) side))
+                       (+ (* rad (sin angle)) (* (cos a) shift)))
+          for p = (v3+ o (v3 dx lift dz))
+          collect (weave-element-item p (max .13 scale)
+                                      (if (or beam (eq mode :jet)) a angle)
+                                      tint (* fade (if (weave-arcane-p f) .98 .75))
+                                      age i element))))
+
 (defun weave-items (w lens)
   (loop for f in (active-weaves w)
         for age = (- (world-clock w) (getf f :born))
         for fade = (* (smoothstep 0.0 .22 age) (smoothstep 0.0 .35 (- (getf f :until) (world-clock w))))
-        for o = (lens-point lens (getf f :x) (getf f :z) .12)
-        for size = (getf f :size) for a = (getf f :yaw)
+        for o = (lens-point lens (getf f :x) (getf f :z) .035)
+        for size = (getf f :size) for height = (weave-art-height f)
         for arcane = (weave-arcane-p f) for elem = (weave-element w f)
         for tint = (or (dose-color elem) (if arcane (rgb .66 .38 .98) (rgb .58 .75 .72)))
+        for ringp = (eq (getf f :shape) :ring)
+        for tornado = (and (eq (getf f :mode) :orbit) (member (getf f :shape) '(:disc :ring)))
         append
         (append
-         (if (eq (getf f :shape) :beam)
-             (list (shell-inst :fx-orb (mat4-trs (v3+ o (v3 0 .48 0)) (art-yaw a)
-                                                          (scaling (max .65 (* size .24)) .55 size))
-                               tint (* (if arcane 1.9 .7) fade) :rim .7 :seed age))
-             (append (list (shell-inst :fx-ring-thin (at-scale o size 1.0 size) tint (* fade (if arcane 2.5 .85)) :seed age))
-                     (when (eq (getf f :shape) :ring)
-                       (list (shell-inst :fx-ring-thin (at-scale o (* .42 size) 1.0 (* .42 size)) tint (* 1.5 fade) :seed age)))
-                     (when (member (getf f :mode) '(:orbit :updraft))
-                       (list (volume-item :fx-volume-wind o (scaling size 2.4 size) (art-yaw (* age 1.8)) tint (* fade .48) age 1 (or elem :steam))))))
-         (loop for i below 9 for phase = (mod (+ (/ i 9.0) (* age .75)) 1.0)
-               for ang = (+ (* i 2.39996) (* age (if (eq (getf f :mode) :orbit) 3.0 .35)))
-               for r = (* size (case (getf f :mode) (:attract (- .96 (* .65 phase))) (:repel (+ .15 (* .8 phase))) (otherwise (+ .45 (* .4 phase)))))
-               for p = (if (eq (getf f :shape) :beam)
-                           (v3+ o (v3 (* (sin a) size (- (* 2 phase) 1)) (+ .35 (* .18 (sin ang))) (* (cos a) size (- (* 2 phase) 1))))
-                           (v3+ o (v3 (* r (cos ang)) (+ .21 (* (if (eq (getf f :mode) :updraft) 2.4 .45) phase)) (* r (sin ang)))))
-               collect (if (eq elem :fire)
-                           (volume-item (flame-volume-key i) p (scaling .35 .55 .35) (art-yaw ang) tint (* .72 fade) age i :fire)
-                           (shell-inst :fx-orb (at-scale p .11 .16 .11) tint (* fade (if arcane 2.0 1.1)) :rim .55 :seed (+ age i)))))))
+         (weave-art-footprint f o tint fade age)
+         (if tornado
+             ;; The actual radius stays marked by the footprint below.
+             ;; The rising atmospheric tracer has a tall readable silhouette.
+             (let* ((plume-radius (* size (if ringp 1.0 .62)))
+                    ;; Wind-borne dust and vapour lift into a visible column
+                    ;; above the paid force volume. This atmospheric art is
+                    ;; cosmetic; collision, lifetime, reach and ink stay exact.
+                    (plume-height (if ringp (max height 3.4)
+                                       (max height (+ 2.5 (* .55 size))))))
+               (vortex-art-items o plume-radius plume-height
+                                 (* age (+ .65 (* .10 (getf f :power)))) fade arcane elem
+                                 :compact t :ringp ringp
+                                 :accent-scale (max .25 (min 1.2 (* .40 size) (* .40 plume-height)))))
+             (weave-flow-items f o height tint fade age elem)))))
 
 (defun weave-installers ()
   (compose-installers

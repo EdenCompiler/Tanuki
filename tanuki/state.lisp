@@ -9,7 +9,7 @@
 ;;; Public release identity is deliberately independent of save, mod and native
 ;;; module revisions. These labels never select gameplay or serialization.
 (defparameter +public-game-title+ "Tanuki and the Quoted Moon")
-(defparameter +public-game-version+ "1.0")
+(defparameter +public-game-version+ "1.0.1")
 (defun public-game-label ()
   (format nil "~A ~A" +public-game-title+ +public-game-version+))
 

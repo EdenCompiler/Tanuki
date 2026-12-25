@@ -1,0 +1,7 @@
+# Spell Sandbox (1.0.1)
+
+Open Extras > Spell Sandbox (Arena de Magia in PT-BR). The empty Moon Dojo has no rival, waves, timer or records. There is no campaign save/load, and returning restores the suspended screen and world without carrying arena progress. Both schools use the normal game compiler/VM and are rank five. Ink is truly unlimited (cost checks and deductions bypassed, not a giant finite reserve), so both simple and expensive spells work. Existing authored pages remain the game's four examples per school.
+
+Pause to select Mandala or Loom, open the normal Grimoire, reset physical effects, or leave. Reset restarts the empty arena, removing temporary fields, particles, projectiles, physical modifications and status effects, preserving the current draft, grimoire pages and quick slots. Leaving discards sandbox-only pages and effects; campaign state and achievements are unaffected. This is not the former full-world Creative Sandbox.
+
+Regression: `tests/spell-sandbox.lisp` runs actual menu/touch input, safe preview and live spell casts. A finite-ink control confirmed an 11.0-ink Loom orbit+dye spell; the same spell completed with only 8.0 reserve in the sandbox and no deduction. Both schools, reset, 30 seconds without an opponent or time limit, return to title/campaign, and save guard passed in the SBCL game runtime. Android APK packaging and physical phone checks are separate.

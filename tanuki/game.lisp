@@ -227,7 +227,7 @@ existing callbacks. Scene metadata is never a world flag or a save reward."
                        (d (getf spec :distance)) (yaw (spell-aim-yaw g))
                        (x (+ (v3-x p) (* d (sin yaw)))) (z (+ (v3-z p) (* d (cos yaw)))))
                   (camera-with camera :target (v3 x (+ (terrain-height (game-terrain g) x z) (* .5 (getf spec :height))) z))))
-               ((or (trial-p g) (dueling-p g)) (arena-view-camera camera))
+               ((or (trial-p g) (dueling-p g) (spell-sandbox-p g)) (arena-view-camera camera))
                (t (or (room-camera g camera) (cave-interior-camera g camera) (cho-reveal-camera g (building-camera-clear g (ruin-camera g camera))))))))))
 
 ;;; --- The palette ---------------------------------------------------------------------------------------------------
@@ -893,6 +893,7 @@ turns it back on whoever threw it."
 
 (defun explore-command (g input)
   "The keys that are not movement or blows: mandala, rewind, journal, map, the bag, Cho's hint, talking, the pause menu."
+  (when (spell-sandbox-p g) (return-from explore-command (spell-sandbox-command g input)))
   (setf g (room-validate-level g))
   (when (input-pressed-p input :confirm)
     (let ((action (room-action g)))
@@ -1002,7 +1003,7 @@ turns it back on whoever threw it."
              (g (if #+leaf-mobile-build (fboundp 'r15-sim-ms) #-leaf-mobile-build nil (r15-sim-timed :move (move-player g input dt)) (move-player g input dt))) (g (if #+leaf-mobile-build (fboundp 'r15-sim-ms) #-leaf-mobile-build nil (r15-sim-timed :contacts (body-player-contact g before)) (body-player-contact g before)))
              (g (land-blows g dt)) (g (if #+leaf-mobile-build (fboundp 'r15-sim-ms) #-leaf-mobile-build nil (r15-sim-timed :bodies (body-live-step g dt)) (body-live-step g dt))) (g (if #+leaf-mobile-build (fboundp 'r15-sim-ms) #-leaf-mobile-build nil (r15-sim-timed :foes (run-foes g dt)) (run-foes g dt))) (g (if (fboundp 'r15-budgeted-frontier) (r15-sim-timed :frontier (r15-budgeted-frontier g dt)) (frontier-step g dt))) (g (if #+leaf-mobile-build (fboundp 'r15-sim-ms) #-leaf-mobile-build nil (r15-sim-timed :civil (worldsim-step g dt)) (worldsim-step g dt)))
              (g (if #+leaf-mobile-build (fboundp 'r15-sim-ms) #-leaf-mobile-build nil (r15-sim-timed :misc (react-to-events (travel-collect (gather-fragment (regen-ink g dt))))) (react-to-events (travel-collect (gather-fragment (regen-ink g dt)))))) (g (if #+leaf-mobile-build (fboundp 'r15-sim-ms) #-leaf-mobile-build nil (r15-sim-timed :journal (keep-records g dt)) (keep-records g dt))))
-        (cond ((<= (hero-hp (game-hero g)) 0) (cond ((creative-p g) (creative-respawn g)) ((or (dueling-p g) (trial-p g)) g) (t (begin-defeat g))))
+        (cond ((<= (hero-hp (game-hero g)) 0) (cond ((spell-sandbox-p g) (spell-sandbox-respawn g)) ((creative-p g) (creative-respawn g)) ((or (dueling-p g) (trial-p g)) g) (t (begin-defeat g))))
               ((game-queue g) (leave-story g))
               (t (social-flush-save (explore-command g input)))))))
 
